@@ -1,0 +1,114 @@
+import type { PlumblineConfig } from './config.js';
+import { matchModule } from './modules.js';
+import type { Edge, Project } from './project.js';
+
+/** Module-level dependency graph with the file-level edges behind each module pair. */
+export interface ModuleGraph {
+  modules: string[];
+  /** from module -> to module -> edges (file-level evidence). Self-dependencies are left out. */
+  deps: Map<string, Map<string, Edge[]>>;
+  /** Number of files per module. */
+  sizes: Map<string, number>;
+}
+
+export function buildModuleGraph(project: Project): ModuleGraph {
+  const sizes = new Map<string, number>();
+  const deps = new Map<string, Map<string, Edge[]>>();
+  for (const f of project.files.values()) {
+    sizes.set(f.module, (sizes.get(f.module) ?? 0) + 1);
+    for (const e of f.edges) {
+      const to = project.moduleOf(e.to);
+      if (to === f.module) continue;
+      let row = deps.get(f.module);
+      if (!row) deps.set(f.module, (row = new Map()));
+      let list = row.get(to);
+      if (!list) row.set(to, (list = []));
+      list.push(e);
+    }
+  }
+  return { modules: [...sizes.keys()].sort(), deps, sizes };
+}
+
+/** Cell weight: number of distinct import statements from the row module into the column module. */
+export function weight(edges: Edge[]): number {
+  return new Set(edges.map((e) => `${e.from}:${e.line}:${e.specifier}`)).size;
+}
+
+/** Strongly connected components (Tarjan). Components with more than one module are cycles. */
+export function stronglyConnected(graph: ModuleGraph): string[][] {
+  let index = 0;
+  const idx = new Map<string, number>();
+  const low = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
+  const out: string[][] = [];
+  const strong = (v: string) => {
+    idx.set(v, index);
+    low.set(v, index);
+    index++;
+    stack.push(v);
+    onStack.add(v);
+    for (const w of graph.deps.get(v)?.keys() ?? []) {
+      if (!idx.has(w)) {
+        strong(w);
+        low.set(v, Math.min(low.get(v)!, low.get(w)!));
+      } else if (onStack.has(w)) {
+        low.set(v, Math.min(low.get(v)!, idx.get(w)!));
+      }
+    }
+    if (low.get(v) === idx.get(v)) {
+      const comp: string[] = [];
+      let w: string;
+      do {
+        w = stack.pop()!;
+        onStack.delete(w);
+        comp.push(w);
+      } while (w !== v);
+      out.push(comp.sort());
+    }
+  };
+  for (const m of graph.modules) if (!idx.has(m)) strong(m);
+  return out;
+}
+
+export function findCycles(graph: ModuleGraph): string[][] {
+  return stronglyConnected(graph).filter((c) => c.length > 1);
+}
+
+/**
+ * Orders modules so that, where possible, every dependency points from a row to a column
+ * further right: users first, the things they use last. Declared layers win over inferred order.
+ */
+export function orderModules(graph: ModuleGraph, config: PlumblineConfig): string[] {
+  const comps = stronglyConnected(graph);
+  const compOf = new Map<string, number>();
+  comps.forEach((c, i) => c.forEach((m) => compOf.set(m, i)));
+  // Topological order of the condensation, dependents first (Kahn on in-degree).
+  const indeg = new Array<number>(comps.length).fill(0);
+  const succ = comps.map(() => new Set<number>());
+  for (const [from, row] of graph.deps) {
+    for (const to of row.keys()) {
+      const a = compOf.get(from)!;
+      const b = compOf.get(to)!;
+      if (a !== b && !succ[a]!.has(b)) {
+        succ[a]!.add(b);
+        indeg[b]!++;
+      }
+    }
+  }
+  const name = (i: number) => comps[i]![0]!;
+  const ready = comps.map((_, i) => i).filter((i) => indeg[i] === 0);
+  const topo = new Map<string, number>();
+  let pos = 0;
+  while (ready.length) {
+    ready.sort((a, b) => name(a).localeCompare(name(b)));
+    const i = ready.shift()!;
+    for (const m of comps[i]!) topo.set(m, pos++);
+    for (const j of succ[i]!) if (--indeg[j]! === 0) ready.push(j);
+  }
+  const layerOf = (m: string) => {
+    const i = config.layers.findIndex((layer) => layer.some((p) => matchModule(p, m)));
+    return i === -1 ? config.layers.length : i;
+  };
+  return [...graph.modules].sort((a, b) => layerOf(a) - layerOf(b) || topo.get(a)! - topo.get(b)! || a.localeCompare(b));
+}

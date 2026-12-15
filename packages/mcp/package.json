@@ -1,0 +1,16 @@
+{
+  "name": "@plumbline/mcp",
+  "version": "0.1.0",
+  "description": "MCP server that lets coding agents query the Plumbline dependency matrix and check imports against the architecture rules before writing them.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist"],
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@plumbline/core": "workspace:*",
+    "zod": "^3.25.0"
+  }
+}

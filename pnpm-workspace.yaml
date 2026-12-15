@@ -1,0 +1,4 @@
+packages:
+  - "packages/*"
+# Grammar packages ship prebuilt .wasm files; their native install scripts are not needed.
+onlyBuiltDependencies: [esbuild]

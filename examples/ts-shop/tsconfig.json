@@ -1,0 +1,4 @@
+{
+  // Path aliases are resolved by Plumbline too.
+  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["src/*"] }, },
+}

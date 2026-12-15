@@ -1,0 +1,15 @@
+{
+  "name": "@plumbline/core",
+  "version": "0.1.0",
+  "description": "Language-independent dependency analysis engine for Plumbline: tree-sitter parsing, import resolution, DSM, cycles and architecture rules.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist"],
+  "license": "UNLICENSED",
+  "dependencies": {
+    "web-tree-sitter": "~0.25.10",
+    "yaml": "^2.8.0"
+  }
+}

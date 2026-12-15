@@ -1,0 +1,56 @@
+import type { Node as SyntaxNode, QueryMatch } from 'web-tree-sitter';
+
+/** One import found in a source file, before resolution. */
+export interface ImportRef {
+  /** The import string as written, e.g. `./util`, `..pkg.mod`, `github.com/x/y`. */
+  specifier: string;
+  /** Names imported from the specifier, when the language can import submodules by name (Python). */
+  names?: string[];
+  /** 1-based line of the import. */
+  line: number;
+}
+
+/** What a resolver can see of the project. Paths are project-relative, POSIX style. */
+export interface ResolveContext {
+  /** Absolute project root. */
+  root: string;
+  /** Every source file in the project, project-relative. */
+  files: ReadonlySet<string>;
+  /** Reads a project file (for config such as tsconfig.json or go.mod). Returns undefined if missing. */
+  readFile(relPath: string): string | undefined;
+}
+
+/**
+ * A language plugin: the only part of Plumbline that knows about a specific language.
+ * Everything else (parsing, graph, matrix, rules, watching) is shared.
+ */
+export interface LanguagePlugin {
+  id: string;
+  /** File extensions this plugin handles, with leading dot. */
+  extensions: string[];
+  /** Absolute path of the tree-sitter grammar (.wasm) to use for a file extension. */
+  grammarPath(extension: string): string;
+  /** Tree-sitter query that finds imports. */
+  importsQuery(extension: string): string;
+  /** Turns one query match into import refs. Defaults to the text of every `@import.source` capture. */
+  toImports?(match: QueryMatch, root: SyntaxNode): ImportRef[];
+  /** Files whose change means every import must be resolved again (tsconfig.json, go.mod...). */
+  configFiles?: string[];
+  /**
+   * Prepare resolver state (read tsconfig paths, go.mod module...). Called on scan and when a config file changes.
+   * Returns an opaque state object handed back to `resolve`.
+   */
+  setup?(ctx: ResolveContext): unknown;
+  /** Resolve an import to project files. Return [] for external or unresolvable imports. */
+  resolve(ref: ImportRef, fromFile: string, ctx: ResolveContext, state: unknown): string[];
+}
+
+export function defaultToImports(match: QueryMatch): ImportRef[] {
+  return match.captures
+    .filter((c) => c.name === 'import.source')
+    .map((c) => ({ specifier: stripQuotes(c.node.text), line: c.node.startPosition.row + 1 }));
+}
+
+export function stripQuotes(s: string): string {
+  return s.replace(/^[`'"]+|[`'"]+$/g, '');
+}

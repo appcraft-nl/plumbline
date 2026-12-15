@@ -1,0 +1,9 @@
+# Example: a Python service in a src/ layout.
+include: [src]
+moduleDepth: 3   # src/shop/<module>
+layers:
+  - src/shop/api
+  - src/shop/services
+  - src/shop/db
+  - src/shop/models
+cycles: warn

@@ -1,0 +1,9 @@
+# Example: a Go service. Modules are folders two levels deep.
+modules:
+  server: cmd/server
+layers:
+  - server
+  - internal/handlers
+  - internal/store
+  - internal/model
+cycles: error

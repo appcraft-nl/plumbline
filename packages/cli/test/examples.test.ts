@@ -1,0 +1,122 @@
+import { cpSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildDsm, buildModuleGraph, checkGraph, checkImport, dependencies } from '@plumbline/core';
+import { openProject } from '../src/index.js';
+
+const repo = join(import.meta.dirname, '../../..');
+const example = (name: string) => join(repo, 'examples', name);
+const messages = (vs: { message: string }[]) => vs.map((v) => v.message).sort();
+
+describe('TypeScript example', () => {
+  it('resolves relative, alias, require and dynamic imports', async () => {
+    const p = await openProject(example('ts-shop'));
+    const edges = p.edges().map((e) => `${e.from} -> ${e.to}`);
+    expect(edges).toContain('src/ui/App.tsx -> src/domain/pricing.ts'); // @/ path alias
+    expect(edges).toContain('src/app/checkout.ts -> src/infra/mailer.js'); // dynamic import()
+    expect(edges).toContain('src/infra/mailer.js -> src/domain/pricing.ts'); // require()
+    expect(edges).toContain('src/infra/db.ts -> src/domain/order.ts'); // import type
+  });
+
+  it('reports the layer violation, the rule violation and the cycle', async () => {
+    const p = await openProject(example('ts-shop'));
+    const dsm = buildDsm(p);
+    expect(dsm.modules.map((m) => m.name)).toEqual(['ui', 'app', 'infra', 'domain']);
+    expect(messages(dsm.violations)).toEqual([
+      'dependency cycle between domain, infra',
+      'domain (layer 4) depends on infra (layer 3), but layers may only depend on layers below them',
+      'ui depends on domain, which breaks the rule "UI goes through the application layer"',
+    ]);
+  });
+
+  it('answers can-import before code is written', async () => {
+    const p = await openProject(example('ts-shop'));
+    expect(checkImport(p, 'src/app/new-feature.ts', 'src/domain/order.ts').allowed).toBe(true);
+    const bad = checkImport(p, 'src/ui/Cart.tsx', 'infra');
+    expect(bad.allowed).toBe(false);
+    expect(bad.fromModule).toBe('ui');
+    expect(bad.violations[0]?.reason).toMatch(/Screens/);
+    expect(checkImport(p, 'infra', 'app').wouldCreateCycle).toEqual(['infra', 'app', 'infra']);
+  });
+
+  it('lists dependents', async () => {
+    const p = await openProject(example('ts-shop'));
+    const r = dependencies(p, 'src/domain/pricing.ts', 'in')!;
+    expect(r.modules.map((m) => m.module).sort()).toEqual(['domain', 'infra', 'ui']); // domain/order.ts uses it too
+  });
+});
+
+describe('Python example', () => {
+  it('resolves absolute, relative and from-imports of submodules', async () => {
+    const p = await openProject(example('python-shop'));
+    const edges = p.edges().map((e) => `${e.from} -> ${e.to}`);
+    expect(edges).toContain('src/shop/api/routes.py -> src/shop/services/orders.py');
+    expect(edges).toContain('src/shop/api/routes.py -> src/shop/models/order.py');
+    expect(edges).toContain('src/shop/db/session.py -> src/shop/models/order.py');
+    const vs = checkGraph(buildModuleGraph(p), p.config);
+    expect(vs.filter((v) => v.severity === 'error').map((v) => v.from)).toEqual(['src/shop/models']);
+  });
+});
+
+describe('Go example', () => {
+  it('resolves module imports to package folders and is clean', async () => {
+    const p = await openProject(example('go-shop'));
+    const dsm = buildDsm(p);
+    expect(dsm.modules.map((m) => m.name)).toEqual(['server', 'internal/handlers', 'internal/store', 'internal/model']);
+    expect(dsm.violations).toEqual([]);
+    expect(dsm.stats.externalImports).toBe(2); // net/http twice
+  });
+});
+
+describe('Plumbline itself', () => {
+  it('follows its own architecture file', async () => {
+    const p = await openProject(repo);
+    const dsm = buildDsm(p);
+    expect(dsm.violations).toEqual([]);
+    expect(dsm.modules.map((m) => m.name)).toContain('core');
+  });
+});
+
+describe('incremental updates', () => {
+  let dir: string;
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('re-parses only changed files and keeps the matrix current', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'plumbline-'));
+    cpSync(example('ts-shop'), dir, { recursive: true });
+    const p = await openProject(dir);
+    const errors = () => checkGraph(buildModuleGraph(p), p.config).filter((v) => v.severity === 'error').length;
+    expect(errors()).toBe(3);
+
+    // Fix the domain -> infra import: layer violation and cycle disappear.
+    writeFileSync(join(dir, 'src/domain/order.ts'), "import { price } from './pricing';\nexport class Order { constructor(readonly id: string) { price(1); } }\n");
+    let r = await p.update(['src/domain/order.ts']);
+    expect(r.parsed).toEqual(['src/domain/order.ts']);
+    expect(r.resolved).toBe(1);
+    expect(errors()).toBe(1);
+
+    // Saving without changes is skipped.
+    r = await p.update(['src/domain/order.ts']);
+    expect(r.parsed).toEqual([]);
+
+    // A new file that the UI already imports: the dangling import now resolves.
+    writeFileSync(join(dir, 'src/ui/Cart.tsx'), "import { saveOrder } from '../infra/db';\nexport const Cart = () => saveOrder;\n");
+    r = await p.update(['src/ui/Cart.tsx']);
+    expect(r.resolved).toBe(p.files.size);
+    expect(errors()).toBe(2);
+
+    // Deleting it removes its edges.
+    unlinkSync(join(dir, 'src/ui/Cart.tsx'));
+    r = await p.update(['src/ui/Cart.tsx']);
+    expect(r.removed).toEqual(['src/ui/Cart.tsx']);
+    expect(errors()).toBe(1);
+
+    // Changing the architecture file re-evaluates everything without re-parsing.
+    writeFileSync(join(dir, 'architecture.yml'), 'include: [src]\nmodules:\n  ui: src/ui\n  app: src/app\n  domain: src/domain\n  infra: src/infra\n');
+    r = await p.update(['architecture.yml']);
+    expect(r.configChanged).toBe(true);
+    expect(r.parsed).toEqual([]);
+    expect(errors()).toBe(0);
+  });
+});

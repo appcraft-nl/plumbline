@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
+  "include": ["src"],
+  "references": [
+    { "path": "../core" }, { "path": "../lang-typescript" }, { "path": "../lang-python" },
+    { "path": "../lang-go" }, { "path": "../viz" }, { "path": "../mcp" }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "name": "plumbline",
+  "version": "0.1.0",
+  "description": "Live dependency structure matrix and architecture guardrails for developers, CI and coding agents.",
+  "type": "module",
+  "bin": {
+    "plumbline": "dist/bin.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@plumbline/core": "workspace:*",
+    "@plumbline/lang-go": "workspace:*",
+    "@plumbline/lang-python": "workspace:*",
+    "@plumbline/lang-typescript": "workspace:*",
+    "@plumbline/mcp": "workspace:*",
+    "@plumbline/viz": "workspace:*"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0"
+  }
+}
