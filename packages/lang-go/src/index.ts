@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import type { ImportRef, LanguagePlugin, ResolveContext } from '@plumbline/core';
 
 const require = createRequire(import.meta.url);
+
+// Tree-sitter queries ship as .scm files next to dist/.
+const query = (name: string) => readFileSync(new URL(`../queries/${name}`, import.meta.url), 'utf8');
 
 interface State {
   /** Module path from go.mod, e.g. github.com/acme/shop. */
@@ -33,7 +37,7 @@ export const go: LanguagePlugin = {
   extensions: ['.go'],
   configFiles: ['go.mod'],
   grammarPath: () => require.resolve('tree-sitter-go/tree-sitter-go.wasm'),
-  importsQuery: () => '(import_spec path: (_) @import.source)',
+  importsQuery: () => query('imports.scm'),
   setup(ctx: ResolveContext): State {
     const mod = ctx.readFile('go.mod')?.match(/^\s*module\s+(\S+)/m)?.[1];
     return { module: mod };

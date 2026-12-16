@@ -3,3 +3,5 @@ dist/
 *.tsbuildinfo
 plumbline-report.html
 coverage/
+dsm.html
+.claude/skills/plumbline

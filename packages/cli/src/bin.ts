@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildDsm, checkImport, dependencies, findConfigFile, watchProject, type Violation } from '@plumbline/core';
@@ -8,6 +7,7 @@ import { serveStdio } from '@plumbline/mcp';
 import { renderHtml } from '@plumbline/viz';
 import { openProject } from './index.js';
 import { pickModuleDepth, starterConfig } from './init.js';
+import { stopWatch, watch, watchDetached, type Output, type WatchOptions } from './watch.js';
 
 const HELP = `plumbline: live dependency matrix and architecture guardrails
 
@@ -17,7 +17,7 @@ Commands
   scan                    Summarise modules, dependencies and cycles (--json for the full matrix)
   check                   Check the code against architecture.yml; exits 1 on errors
   report                  Write an interactive HTML matrix (-o file, default plumbline-report.html)
-  watch                   Keep the matrix live; serves the report at http://localhost:<port>
+  watch                   Keep the matrix live in the browser at http://127.0.0.1:<port>
   deps <target>           Who depends on a file, folder or module (--out: what it depends on)
   can-import <from> <to>  May <from> import <to>? Exits 1 if not
   init                    Write a starter architecture.yml from the current structure
@@ -30,7 +30,10 @@ Options
       --format <f>        check: text, json or github (annotations)
       --strict            check: warnings also fail
   -o, --output <file>     report: output path
-  -p, --port <n>          watch: port (default 4173)
+  -p, --port <n>          watch: port (default 4173, or any free one if taken)
+      --detach            watch: run in the background (one server per root, reused) and open the browser
+      --open / --no-open  watch: open the page in the browser (default: only with --detach)
+      --stop              watch: stop the background server for this root
       --out               deps: show outgoing dependencies
 `;
 
@@ -40,6 +43,14 @@ const red = paint(31);
 const yellow = paint(33);
 const dim = paint(2);
 const bold = paint(1);
+
+const output: Output = {
+  log: (s) => console.log(s),
+  error: (s) => console.error(red(s)),
+  dim,
+  fixed: paint(32),
+  violation: (v) => printViolation(v),
+};
 
 function printViolation(v: Violation, out: (s: string) => void = console.log) {
   const tag = v.severity === 'error' ? red('error') : yellow('warn ');
@@ -62,6 +73,10 @@ async function main(argv: string[]): Promise<number> {
       output: { type: 'string', short: 'o' },
       port: { type: 'string', short: 'p' },
       out: { type: 'boolean' },
+      detach: { type: 'boolean' },
+      open: { type: 'boolean' },
+      'no-open': { type: 'boolean' },
+      stop: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -76,6 +91,7 @@ async function main(argv: string[]): Promise<number> {
     return command || values.help ? 0 : 1;
   }
   const root = resolve(values.root ?? '.');
+  if (command === 'watch' && values.stop) return stopWatch(root, output);
   const project = await openProject(root, values.config);
 
   switch (command) {
@@ -168,36 +184,13 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'watch': {
-      const port = Number(values.port ?? 4173);
-      let dsm = buildDsm(project);
-      let known = new Set(dsm.violations.map((v) => v.message));
-      const server = createServer((req, res) => {
-        if (req.url?.startsWith('/dsm.json')) {
-          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-          res.end(JSON.stringify(dsm));
-        } else {
-          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-          res.end(renderHtml(dsm, { liveUrl: '/dsm.json' }));
-        }
-      });
-      server.listen(port, '127.0.0.1');
-      console.log(`Watching ${root}: ${dsm.stats.files} files, ${dsm.stats.modules} modules, ${dsm.stats.errors} errors.`);
-      console.log(`Live matrix at http://localhost:${port}`);
-      watchProject(project, {
-        onUpdate(r) {
-          dsm = buildDsm(project);
-          const now = new Set(dsm.violations.map((v) => v.message));
-          const changed = [...r.parsed, ...r.removed];
-          console.log(dim(`${new Date().toLocaleTimeString()} updated ${changed.length} file(s) in ${r.ms.toFixed(0)} ms${r.configChanged ? ' (config reloaded)' : ''}`));
-          for (const v of dsm.violations) if (!known.has(v.message)) printViolation(v);
-          for (const m of known) if (!now.has(m)) console.log(`${paint(32)('fixed')} ${m}`);
-          known = now;
-        },
-        onError(e) {
-          console.error(red(String(e)));
-        },
-      });
-      return new Promise<number>(() => {});
+      const options: WatchOptions = {
+        root,
+        configPath: values.config && resolve(values.config),
+        port: Number(values.port ?? 4173),
+        open: values['no-open'] ? false : values.open ?? Boolean(values.detach),
+      };
+      return values.detach ? watchDetached(project, options, output) : watch(project, options, output);
     }
     case 'mcp': {
       // stdout belongs to the MCP protocol: log to stderr only.

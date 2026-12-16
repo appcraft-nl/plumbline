@@ -1,43 +1,63 @@
-// Runs in the browser. Kept as plain ES2017 so the report works without a build step.
-export const CLIENT_SCRIPT = String.raw`
+// The matrix page's script: draws window.__DSM__ and, when window.livePage is there, follows its 'dsm' events.
+// Plain ES2017 that browsers run as is; inlined by renderHtml(). Types: globals.d.ts, checked with page/tsconfig.json.
+// @ts-check
+/** @import { DsmCell } from '@plumbline/core' */
 (function () {
   var dsm = window.__DSM__;
-  var $ = function (id) { return document.getElementById(id); };
+  /** @param {string} id */
+  var $ = function (id) { return /** @type {HTMLElement} */ (document.getElementById(id)); };
+  var filterInput = /** @type {HTMLInputElement} */ ($('filter'));
+  var weightsInput = /** @type {HTMLInputElement} */ ($('showWeights'));
+  /** @param {unknown} s */
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+  /** @type {{ row: number, col: number } | null} */
   var selected = null;
+  /** @type {'live' | 'reconnecting' | null} set while a plumbline watch server feeds the page */
+  var liveStatus = null;
 
+  /** @param {number} r @param {number} c */
   function cellKey(r, c) { return r + ':' + c; }
 
   function render() {
-    var mods = dsm.modules, n = mods.length;
+    var mods = dsm.modules;
+    /** @type {Record<string, DsmCell>} */
     var byKey = {};
     var max = 1;
     dsm.cells.forEach(function (c) { byKey[cellKey(c.row, c.col)] = c; if (c.weight > max) max = c.weight; });
-    var filter = $('filter').value.trim().toLowerCase();
+    var filter = filterInput.value.trim().toLowerCase();
     var visible = mods.map(function (m, i) { return !filter || m.name.toLowerCase().indexOf(filter) !== -1 ? i : -1; }).filter(function (i) { return i !== -1; });
-    var weights = $('showWeights').checked;
+    var weights = weightsInput.checked;
 
     var s = dsm.stats;
     $('stats').innerHTML =
       stat(s.modules, 'modules') + stat(s.files, 'files') + stat(s.dependencies, 'imports') +
       stat(dsm.cycles.length, 'cycles', dsm.cycles.length ? 'warn' : '') +
       stat(s.errors, 'errors', s.errors ? 'err' : '') + stat(s.warnings, 'warnings', s.warnings ? 'warn' : '') +
-      (window.__LIVE__ ? '<div class="stat live"><b>&#9679;</b><span>live</span></div>' : '');
+      (liveStatus ? '<div class="stat live' + (liveStatus === 'live' ? '' : ' warn') + '"><b>&#9679;</b><span>' + liveStatus + '</span></div>' : '');
+
+    // Modules in a cycle: the cells between them and their row names get a cycle mark, whatever colour the cell has.
+    /** @type {Record<string, boolean>} */
+    var inCycle = {};
+    dsm.cycles.forEach(function (c) { c.forEach(function (name) { inCycle[name] = true; }); });
+    /** @param {string} name */
+    var cyc = function (name) { return inCycle[name] ? ' <span class="cyc-mark" title="In a dependency cycle">&#8635;</span>' : ''; };
 
     var h = '<thead><tr><th class="name">Module</th><th class="idx">#</th>';
-    visible.forEach(function (j) { h += '<th title="' + esc(mods[j].name) + '" data-col="' + j + '">' + (j + 1) + '</th>'; });
+    visible.forEach(function (j) {
+      h += '<th class="col" title="' + esc(mods[j].name) + '" data-col="' + j + '"><span class="vname">' + esc(mods[j].name) + '</span>' + (j + 1) + '</th>';
+    });
     h += '</tr></thead><tbody>';
     visible.forEach(function (i) {
       var m = mods[i];
-      h += '<tr data-row="' + i + '"><th class="name" title="' + esc(m.name + ' (' + m.files + ' files' + (m.layer ? ', layer ' + m.layer : '') + ')') + '">' + esc(m.name) + '</th><th class="idx">' + (i + 1) + '</th>';
+      h += '<tr data-row="' + i + '"><th class="name" title="' + esc(m.name + ' (' + m.files + ' files' + (m.layer ? ', layer ' + m.layer : '') + ')') + '">' + esc(m.name) + cyc(m.name) + '</th><th class="idx">' + (i + 1) + '</th>';
       visible.forEach(function (j) {
         if (i === j) { h += '<td class="diag"></td>'; return; }
         var c = byKey[cellKey(i, j)];
         if (!c) { h += '<td data-col="' + j + '"></td>'; return; }
-        var cls = 'dep' + (c.violation === 'error' ? ' err' : c.violation === 'warn' ? ' warn' : '') + (j < i ? ' below' : '');
+        var cls = 'dep' + (c.violation === 'error' ? ' err' : c.violation === 'warn' ? ' warn' : '') + (j < i ? ' below' : '') + (c.cyclic ? ' cyc' : '');
         var alpha = 0.35 + 0.65 * Math.log(1 + c.weight) / Math.log(1 + max);
         h += '<td class="' + cls + '" data-row="' + i + '" data-col="' + j + '" style="background:color-mix(in srgb, var(--dep) ' + Math.round(alpha * 100) + '%, transparent)" title="' +
-          esc(m.name + ' → ' + mods[j].name + ': ' + c.weight + ' import' + (c.weight === 1 ? '' : 's')) + '">' + (weights ? c.weight : '') + '</td>';
+          esc(m.name + ' → ' + mods[j].name + ': ' + c.weight + ' import' + (c.weight === 1 ? '' : 's') + (c.cyclic ? ', part of a dependency cycle' : '')) + '">' + (weights ? c.weight : '') + '</td>';
       });
       h += '</tr>';
     });
@@ -53,14 +73,17 @@ export const CLIENT_SCRIPT = String.raw`
     if (selected) showCell(selected.row, selected.col);
   }
 
+  /** @param {number} value @param {string} label @param {string} [cls] */
   function stat(value, label, cls) { return '<div class="stat ' + (cls || '') + '"><b>' + value + '</b><span>' + label + '</span></div>'; }
 
+  /** @param {DsmCell['edges']} edges [fromFile, toFile, line] */
   function edgeList(edges) {
     return '<ul class="edges">' + edges.map(function (e) {
       return '<li>' + esc(e[0]) + ':' + e[2] + ' <span class="arrow">→</span> ' + esc(e[1]) + '</li>';
     }).join('') + '</ul>';
   }
 
+  /** @param {number} r @param {number} c */
   function showCell(r, c) {
     var cell = dsm.cells.find(function (x) { return x.row === r && x.col === c; });
     if (!cell) return;
@@ -77,39 +100,40 @@ export const CLIENT_SCRIPT = String.raw`
     $('detail').innerHTML = h + edgeList(cell.edges);
   }
 
+  /** @param {number} k */
   function showViolation(k) {
     var v = dsm.violations[k];
-    var idx = {}; dsm.modules.forEach(function (m, i) { idx[m.name] = i; });
+    /** @type {Record<string, number>} */
+    var idx = {};
+    dsm.modules.forEach(function (m, i) { idx[m.name] = i; });
     if (v.kind !== 'cycle') { showCell(idx[v.from], idx[v.to]); return; }
     selected = null;
     $('detail').innerHTML = '<h2>Details</h2><p><span class="tag ' + v.severity + '">cycle</span>' + esc(v.message) + '</p>' +
-      edgeList(v.edges.map(function (e) { return [e.from, e.to, e.line]; }));
+      edgeList(v.edges.map(function (e) { return /** @type {[string, string, number]} */ ([e.from, e.to, e.line]); }));
   }
 
+  /** @param {Event} e @param {string} selector */
+  var closest = function (e, selector) { return /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(selector)); };
   $('matrix').addEventListener('mouseover', function (e) {
-    var td = e.target.closest('td,th'); if (!td) return;
+    var td = closest(e, 'td,th'); if (!td) return;
     document.querySelectorAll('.hl,.hlc').forEach(function (el) { el.classList.remove('hl', 'hlc'); });
     var tr = td.closest('tr'); if (tr && tr.dataset.row) tr.classList.add('hl');
     var col = td.dataset.col;
     if (col !== undefined) document.querySelectorAll('[data-col="' + col + '"]').forEach(function (el) { el.classList.add('hlc'); });
   });
   $('matrix').addEventListener('click', function (e) {
-    var td = e.target.closest('td.dep'); if (td) showCell(+td.dataset.row, +td.dataset.col);
+    var td = closest(e, 'td.dep'); if (td) showCell(Number(td.dataset.row), Number(td.dataset.col));
   });
   $('violations').addEventListener('click', function (e) {
-    var li = e.target.closest('li[data-v]'); if (li) showViolation(+li.dataset.v);
+    var li = closest(e, 'li[data-v]'); if (li) showViolation(Number(li.dataset.v));
   });
-  $('filter').addEventListener('input', render);
-  $('showWeights').addEventListener('change', render);
+  filterInput.addEventListener('input', render);
+  weightsInput.addEventListener('change', render);
   render();
 
-  if (window.__LIVE__) {
-    var last = dsm.generatedAt;
-    setInterval(function () {
-      fetch(window.__LIVE__, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (next) {
-        if (next.generatedAt !== last) { last = next.generatedAt; dsm = next; render(); }
-      }).catch(function () {});
-    }, 1000);
+  // Served by plumbline watch: window.livePage (live-page's client) pushes every re-analysis.
+  if (window.livePage) {
+    window.livePage.onStatus(function (s) { liveStatus = s; render(); });
+    window.livePage.on('dsm', function (next) { dsm = next; render(); });
   }
 })();
-`;

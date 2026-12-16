@@ -1,4 +1,9 @@
 packages:
-  - "packages/*"
-# Grammar packages ship prebuilt .wasm files; their native install scripts are not needed.
-onlyBuiltDependencies: [esbuild]
+  - packages/*
+
+allowBuilds:
+  esbuild: true
+  tree-sitter-go: true
+  tree-sitter-javascript: true
+  tree-sitter-python: true
+  tree-sitter-typescript: true

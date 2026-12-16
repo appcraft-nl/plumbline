@@ -1,14 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import type { ImportRef, LanguagePlugin, ResolveContext } from '@plumbline/core';
 
 const require = createRequire(import.meta.url);
 
-const QUERY = `
-(import_statement name: (dotted_name) @import.module)
-(import_statement name: (aliased_import name: (dotted_name) @import.module))
-(import_from_statement module_name: (_) @import.from) @import.stmt
-`;
+// Tree-sitter queries ship as .scm files next to dist/.
+const query = (name: string) => readFileSync(new URL(`../queries/${name}`, import.meta.url), 'utf8');
 
 interface State {
   /** Folders that act as import roots, e.g. "." and "src". */
@@ -37,7 +35,7 @@ export const python: LanguagePlugin = {
   extensions: ['.py', '.pyi'],
   configFiles: ['pyproject.toml', 'setup.cfg'],
   grammarPath: () => require.resolve('tree-sitter-python/tree-sitter-python.wasm'),
-  importsQuery: () => QUERY,
+  importsQuery: () => query('imports.scm'),
   toImports(match) {
     const out: ImportRef[] = [];
     for (const c of match.captures) {

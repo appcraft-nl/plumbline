@@ -19,7 +19,8 @@ The VS Code extension is next (see Roadmap).
 pnpm install && pnpm build
 node packages/cli/dist/bin.js check -C examples/ts-shop     # 3 deliberate violations
 node packages/cli/dist/bin.js report -C examples/ts-shop -o dsm.html
-node packages/cli/dist/bin.js watch -C examples/ts-shop     # live matrix at http://localhost:4173
+node packages/cli/dist/bin.js watch -C examples/ts-shop     # live matrix at http://127.0.0.1:4173
+node packages/cli/dist/bin.js watch --detach -C examples/ts-shop   # same, in the background; opens the browser
 ```
 
 To use `plumbline` as a command: `cd packages/cli && npm link`.
@@ -29,7 +30,8 @@ To use `plumbline` as a command: `cd packages/cli && npm link`.
 | `plumbline scan [--json]` | Modules, their dependencies and cycles (`--json`: the full matrix) |
 | `plumbline check [--format text\|json\|github] [--strict]` | Violations; exit 1 on errors (and warnings with `--strict`) |
 | `plumbline report [-o file]` | Self-contained interactive HTML matrix |
-| `plumbline watch [-p port]` | Incremental re-analysis on save, live matrix in the browser, new and fixed violations in the terminal |
+| `plumbline watch [-p port] [--open]` | Incremental re-analysis on save, live matrix in the browser, new and fixed violations in the terminal |
+| `plumbline watch --detach` / `--stop` | The same server in the background, one per root (a second run reuses it), opening the browser; stops 10 minutes after the last page closes |
 | `plumbline deps <target> [--out]` | Who depends on a file, folder or module (or what it depends on) |
 | `plumbline can-import <from> <to>` | May `from` import `to`? Works for files that don't exist yet |
 | `plumbline init` | Starter `architecture.yml` from the current structure |
@@ -72,7 +74,14 @@ Add the MCP server (this repo's [`.mcp.json`](.mcp.json) does it for Claude Code
 
 Tools: `get_architecture`, `can_import`, `check_rules`, `get_dsm`, `who_depends_on`, `dependencies_of`, `find_cycles`.
 The server watches the repo, and applies pending file changes before each answer, so an agent sees the import it just wrote.
-[`skill/plumbline/SKILL.md`](skill/plumbline/SKILL.md) tells an agent when to call which tool.
+[`skill/plumbline/SKILL.md`](skill/plumbline/SKILL.md) tells an agent when to call which tool, with the CLI as fallback.
+
+Both rely on the agent choosing to call Plumbline. To guarantee a check, this repo also wires a Claude Code
+`PostToolUse` hook ([`.claude/hooks/plumbline-check.mjs`](.claude/hooks/plumbline-check.mjs), registered in
+[`.claude/settings.json`](.claude/settings.json)): after each `Edit`/`Write` of a source file it runs `plumbline check`
+against the nearest `architecture.yml` and feeds back the violations caused by that file's imports. The skill is
+linked into `.claude/skills/plumbline`. To reuse both in another repo, copy the skill folder and the hook; the hook
+uses a `plumbline` on PATH when there is no local build.
 
 ## How it works
 
@@ -82,18 +91,23 @@ packages/
   lang-typescript/  .ts .tsx .js .jsx .mjs .cjs: import/export/require/import(), tsconfig paths, workspace packages
   lang-python/      import / from-import, relative imports, src/ layouts, submodules imported by name
   lang-go/          go.mod module path → package folders
-  viz/              DSM → self-contained HTML
+  viz/              DSM → self-contained HTML (page/: the page's HTML, CSS and script, inlined)
   mcp/              MCP server over a live project
-  cli/              the plumbline command; wires the languages together
+  cli/              the plumbline command; wires the languages together (watch: on live-page)
 skill/plumbline/    agent skill
 examples/           ts-shop, python-shop, go-shop
 ```
 
-- **Language independence.** A language plugin is a tree-sitter query, a resolver and a list of config files
+- **Language independence.** A language plugin is a tree-sitter query (`queries/imports.scm`), a resolver and a list of config files
   (`LanguagePlugin` in `packages/core/src/language.ts`). Everything else is shared. Grammars are WASM, so the same
   engine runs in Node, VS Code and a browser.
 - **Matrix.** Rows depend on columns; a cell counts import statements. Modules are ordered by declared layers,
   then topologically (cycles found with Tarjan's SCC), so a clean codebase has every mark right of the diagonal.
+- **Live page.** `plumbline watch` serves the matrix with [live-page](../live-page), a small shared library for local live
+  pages (also meant for the context-treemap and grill-with-ui skills): background start, one server per root, updates
+  pushed over server-sent events, takeover of the port when a newer server replaces it, idle shutdown. A background server restarts itself after
+  a rebuild of Plumbline (its key is a hash of the built packages), and open pages reload. Until live-page
+  is published it is linked from `../live-page` (`packages/cli/package.json`).
 - **Incremental.** Each file's imports are cached with a content hash. A save re-parses that one file and re-resolves
   its imports (about 1 ms). Adding or deleting a file re-resolves all imports without re-parsing, since it can change what
   other imports point to; changing `architecture.yml`, `tsconfig.json`, `go.mod` and similar files does the same.

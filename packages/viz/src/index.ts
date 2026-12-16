@@ -1,51 +1,35 @@
+import { readFileSync } from 'node:fs';
 import type { Dsm } from '@plumbline/core';
-import { CLIENT_SCRIPT } from './client.js';
-import { STYLES } from './styles.js';
 
 export interface RenderOptions {
   title?: string;
-  /** Poll this URL for a fresh DSM (used by `plumbline watch --serve`). */
-  liveUrl?: string;
+  /**
+   * A script that defines `window.livePage` (live-page's LIVE_CLIENT): the page then follows the server's `dsm` events.
+   * Without it the page is a static snapshot.
+   */
+  liveClient?: string;
 }
 
+// The page's files (page/), read on first use. They ship with the package next to dist/.
+let files: { html: string; css: string; js: string } | undefined;
+const page = () => {
+  const read = (name: string) => readFileSync(new URL(`../page/${name}`, import.meta.url), 'utf8');
+  return (files ??= { html: read('index.html'), css: read('styles.css'), js: read('client.js') });
+};
+
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// Script text in an inline <script>: `</script` (or `<!--`) inside it would end it early.
+const inlineScript = (js: string) => `<script>\n${js.replace(/<(?=\/script|!--)/gi, '\\u003c')}</script>`;
 
 /** A single HTML file with the matrix, violations and import details. No network access needed. */
 export function renderHtml(dsm: Dsm, options: RenderOptions = {}): string {
-  const title = options.title ?? 'Plumbline dependency matrix';
-  const data = JSON.stringify(dsm).replace(/</g, '\\u003c');
-  const live = JSON.stringify(options.liveUrl ?? null);
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)}</title>
-<style>${STYLES}</style>
-</head>
-<body>
-<header>
-  <div class="brand"><span class="mark" aria-hidden="true"></span><h1>${escapeHtml(title)}</h1></div>
-  <div id="stats" class="stats"></div>
-</header>
-<main>
-  <section class="matrix-wrap" aria-label="Dependency matrix">
-    <div class="toolbar">
-      <input id="filter" type="search" placeholder="Filter modules" aria-label="Filter modules">
-      <label><input id="showWeights" type="checkbox" checked> Weights</label>
-      <span class="legend"><i class="sw dep"></i>Dependency <i class="sw warn"></i>Warning or cycle <i class="sw err"></i>Violation</span>
-    </div>
-    <p class="hint">Each row depends on the columns marked in it. Ordered so dependencies point right of the diagonal: anything left of it points upward.</p>
-    <div class="scroller"><table id="matrix"></table></div>
-  </section>
-  <aside>
-    <section id="detail" class="panel"><h2>Details</h2><p class="muted">Click a cell or a violation.</p></section>
-    <section class="panel"><h2>Violations</h2><ul id="violations" class="vlist"></ul></section>
-  </aside>
-</main>
-<script>window.__DSM__ = ${data}; window.__LIVE__ = ${live};</script>
-<script>${CLIENT_SCRIPT}</script>
-</body>
-</html>
-`;
+  const { html, css, js } = page();
+  const title = escapeHtml(options.title ?? 'Plumbline dependency matrix');
+  const data = `<script>window.__DSM__ = ${JSON.stringify(dsm).replace(/</g, '\\u003c')};</script>`;
+  // Function replacements, so `$` in the inserted text is never read as a replacement pattern.
+  return html
+    .replaceAll('{{title}}', () => title)
+    .replace('<link rel="stylesheet" href="styles.css">', () => `<style>\n${css}</style>`)
+    .replace('<!-- data -->', () => data + (options.liveClient ? '\n' + inlineScript(options.liveClient) : ''))
+    .replace('<script src="client.js"></script>', () => inlineScript(js));
 }

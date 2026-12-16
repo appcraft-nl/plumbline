@@ -1,4 +1,3 @@
-export const STYLES = `
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1d1b;--muted:#6b6b66;--line:#e3e2dd;--dep:#2f6f8f;--warn:#c98a1b;--err:#c4382f;--hl:#eef4f7;--diag:#ecebe6;
 font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
 @media (prefers-color-scheme:dark){:root{--bg:#141413;--panel:#1d1d1b;--ink:#ecebe6;--muted:#9a9993;--line:#33322f;--dep:#6fb3d4;--warn:#e0a743;--err:#ee6a5f;--hl:#23292c;--diag:#2a2a27}}
@@ -29,6 +28,13 @@ td.diag{background:var(--diag)}
 td.dep{cursor:pointer;color:#fff;font-weight:600}
 td.dep.warn{background:var(--warn)!important}td.dep.err{background:var(--err)!important}
 td.below:not(.warn):not(.err){outline:2px solid var(--warn);outline-offset:-2px}
+thead th{vertical-align:bottom;padding-bottom:4px}
+.vname{display:block;writing-mode:vertical-rl;transform:rotate(180deg);margin:4px auto 6px;max-height:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:500}
+/* A cycle: an amber border inside the cell, a thin panel-coloured line keeping it apart from any fill */
+td.dep.cyc,tr.hl td.dep.cyc,td.hlc.dep.cyc{box-shadow:inset 0 0 0 2px var(--warn),inset 0 0 0 3px var(--panel)}
+.sw.cyc{background:transparent;box-shadow:inset 0 0 0 2px var(--warn)}
+.cyc-mark{color:var(--warn);font-weight:700}
+
 tr.hl th,tr.hl td,td.hlc{box-shadow:inset 0 0 0 999px var(--hl)}tr.hl td.dep,td.hlc.dep{box-shadow:none}
 td.sel{outline:2px solid var(--ink)!important;outline-offset:-2px}
 .muted{color:var(--muted)}
@@ -40,4 +46,3 @@ td.sel{outline:2px solid var(--ink)!important;outline-offset:-2px}
 .edges li{padding:2px 0;word-break:break-all}.edges .arrow{color:var(--muted)}
 .reason{font-style:italic;color:var(--muted)}
 .live{font-size:12px;color:var(--muted)}
-`;

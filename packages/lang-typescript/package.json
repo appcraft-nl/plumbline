@@ -12,7 +12,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "queries"
   ],
   "license": "UNLICENSED",
   "dependencies": {

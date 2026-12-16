@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import type { ImportRef, LanguagePlugin, ResolveContext } from '@plumbline/core';
@@ -6,20 +7,8 @@ const require = createRequire(import.meta.url);
 const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const JS_TO_TS: Record<string, string[]> = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
 
-const COMMON = `
-(import_statement source: (string (string_fragment) @import.source))
-(export_statement source: (string (string_fragment) @import.source))
-(call_expression
-  function: (identifier) @_fn
-  arguments: (arguments . (string (string_fragment) @import.source))
-  (#eq? @_fn "require"))
-(call_expression
-  function: (import)
-  arguments: (arguments . (string (string_fragment) @import.source)))
-`;
-const TS_ONLY = `
-(import_require_clause source: (string (string_fragment) @import.source))
-`;
+// Tree-sitter queries ship as .scm files next to dist/.
+const query = (name: string) => readFileSync(new URL(`../queries/${name}`, import.meta.url), 'utf8');
 
 interface State {
   baseUrl?: string;
@@ -135,7 +124,7 @@ export const typescript: LanguagePlugin = {
     return require.resolve('tree-sitter-javascript/tree-sitter-javascript.wasm');
   },
   importsQuery(ext) {
-    return ['.ts', '.tsx', '.mts', '.cts'].includes(ext) ? COMMON + TS_ONLY : COMMON;
+    return query('imports.scm') + (['.ts', '.tsx', '.mts', '.cts'].includes(ext) ? query('imports-ts.scm') : '');
   },
   setup,
   resolve(ref: ImportRef, fromFile: string, ctx: ResolveContext, raw: unknown): string[] {
