@@ -49,6 +49,9 @@ td.up:not(.warn):not(.err){outline:2px solid var(--warn);outline-offset:-2px}
 thead th{vertical-align:bottom;padding-bottom:4px}
 .vname{display:block;writing-mode:vertical-rl;transform:rotate(180deg);margin:4px auto;max-height:108px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:500}
 .open-band .vname{font-weight:650}
+button[data-open-file]{color:var(--dep);text-align:left;text-decoration:underline;text-underline-offset:2px}
+button[data-open-file]:not(.file){padding:0}
+button[data-open-file]:hover{color:var(--ink)}
 /* A cycle: an amber border inside the cell, a thin panel-coloured line keeping it apart from any fill */
 td.dep.cyc,tr.hl td.dep.cyc,td.hlc.dep.cyc{box-shadow:inset 0 0 0 2px var(--warn),inset 0 0 0 3px var(--panel)}
 .sw.cyc{background:transparent;box-shadow:inset 0 0 0 2px var(--warn)}

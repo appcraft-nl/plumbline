@@ -21,6 +21,21 @@
     if (version !== null && v !== version) location.reload();
     version = v;
   });
+  var openStatus = /** @type {HTMLElement} */ (document.getElementById('file-open-status'));
+  document.addEventListener('click', async function (e) {
+    if (!(e.target instanceof Element)) return;
+    var button = e.target.closest('button[data-open-file]');
+    if (!(button instanceof HTMLButtonElement)) return;
+    openStatus.hidden = true;
+    try {
+      var response = await fetch('/open-file?path=' + button.dataset.openFile, { method: 'POST' });
+      if (response.ok) return;
+      openStatus.textContent = response.status === 404 ? 'This file is no longer available.' : 'The default application could not open this file.';
+    } catch {
+      openStatus.textContent = 'Could not reach the live matrix server.';
+    }
+    openStatus.hidden = false;
+  });
   window.livePage = {
     on: function (event, fn) { source.addEventListener(event, function (e) { fn(JSON.parse(e.data)); }); },
     onStatus: function (fn) { statusFns.push(fn); fn(status); }

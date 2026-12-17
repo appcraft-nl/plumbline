@@ -9,6 +9,7 @@ import { buildDsm, watchProject, type Dsm } from '@plumbline/core';
 import { renderHtml } from '@plumbline/viz';
 import { openProject } from './index.js';
 import { launch, stop } from './live/launch.js';
+import { openFile } from './live/open-file.js';
 import { openInBrowser } from './live/open.js';
 import { serve } from './live/serve.js';
 import { dim, green, printViolation, red } from './print.js';
@@ -53,7 +54,11 @@ export async function watch(o: WatchOptions): Promise<never> {
     code: builds(),
     port: o.port,
     page: () => html,
-    handle(_req, res, url) {
+    handle(req, res, url) {
+      if (url.pathname === '/open-file') {
+        openFile(req, res, project.root, project.files, url.searchParams.get('path'));
+        return true;
+      }
       if (url.pathname !== STATS) return false;
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(dsm.stats));
       return true;

@@ -42,6 +42,14 @@
   /** @param {DsmNode} node */
   function label(node) { return node.path.slice(node.path.lastIndexOf('/') + 1); }
 
+  /** @param {string} path @param {string} name @param {string} [cls] */
+  function fileLabel(path, name, cls) {
+    var attr = cls ? ' class="' + cls + '"' : '';
+    if (!window.livePage) return '<span' + attr + '>' + esc(name) + '</span>';
+    return '<button type="button"' + attr + ' data-open-file="' + esc(encodeURIComponent(path)) +
+      '" title="Open ' + esc(path) + '" aria-label="Open ' + esc(name) + '">' + esc(name) + '</button>';
+  }
+
   function indexData() {
     nodes.clear();
     /** @param {DsmNode[]} group */
@@ -111,8 +119,10 @@
 
     var h = '<thead><tr><th scope="col" class="name">Path</th>';
     visible.forEach(function (entry, j) {
+      var node = entry.node;
+      var name = node.kind === 'file' ? fileLabel(node.path, label(node), 'vname') : '<span class="vname">' + esc(label(node)) + '</span>';
       h += '<th scope="col" class="col' + (entry.open ? ' open-band' : '') + '" title="' + esc(entry.node.path) +
-        '" data-col="' + j + '"><span class="vname">' + esc(label(entry.node)) + '</span></th>';
+        '" data-col="' + j + '">' + name + '</th>';
     });
     h += '</tr></thead><tbody>';
     visible.forEach(function (entry, i) {
@@ -121,7 +131,7 @@
       var name = esc(label(node));
       var control = node.kind === 'folder'
         ? '<button type="button" class="folder" data-folder="' + i + '" aria-expanded="' + entry.open + '">' + name + '</button>'
-        : '<span class="file">' + name + '</span>';
+        : fileLabel(node.path, label(node), 'file');
       h += '<tr data-row="' + i + '"' + (entry.open ? ' class="open-row"' : '') + '><th scope="row" class="name" title="' +
         esc(title) + '" style="--depth:' + entry.depth + '">' + control +
         (node.cyclic ? '<span class="cyc-mark" title="In a sibling dependency cycle"> ↻</span>' : '') + '</th>';
@@ -175,7 +185,7 @@
   /** @param {DsmCell['edges']} edges */
   function edgeList(edges) {
     return '<ul class="edges">' + edges.map(function (e) {
-      return '<li>' + esc(e[0]) + ':' + e[2] + ' <span class="arrow">→</span> ' + esc(e[1]) + '</li>';
+      return '<li>' + fileLabel(e[0], e[0] + ':' + e[2]) + ' <span class="arrow">→</span> ' + fileLabel(e[1], e[1]) + '</li>';
     }).join('') + '</ul>';
   }
 
@@ -187,7 +197,9 @@
     var c = visible.findIndex(function (entry) { return entry.node.path === from; });
     matrix.querySelector('tr[data-row="' + r + '"] td[data-col="' + c + '"]')?.classList.add('sel');
     var cell = cells.get(cellKey(from, to));
-    var h = '<h2>Details</h2><p><b>' + esc(from) + '</b> → <b>' + esc(to) + '</b></p>';
+    var fromLabel = nodes.get(from)?.kind === 'file' ? fileLabel(from, from) : esc(from);
+    var toLabel = nodes.get(to)?.kind === 'file' ? fileLabel(to, to) : esc(to);
+    var h = '<h2>Details</h2><p><b>' + fromLabel + '</b> → <b>' + toLabel + '</b></p>';
     if (!cell) { $('detail').innerHTML = h + '<p>No imports.</p>'; return; }
     h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + '</p>';
     if (cell.cyclic) h += '<p><span class="tag warn">cycle</span>These sibling paths are in the same dependency cycle.</p>';
