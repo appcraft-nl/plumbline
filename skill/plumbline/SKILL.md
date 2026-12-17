@@ -1,14 +1,24 @@
 ---
 name: plumbline
-description: Keep code inside the repo's declared architecture. Use before adding imports across folders, when moving or creating files, when asked about dependencies, layering, cycles or coupling, or to produce a dependency matrix (DSM) report.
+description: "live | stop — Dependency matrix and architecture checks"
 argument-hint: "[live | stop]"
 ---
 
 # Plumbline: architecture guardrails
 
+When the user sends only `$plumbline` or `/plumbline`, reply with the usage below and end the turn without running a command. If the invocation accompanies a task, use the workflow for that task.
+
+```text
+$plumbline live  Open the live dependency matrix in your browser.
+$plumbline stop  Stop the live matrix server.
+```
+
 `architecture.yml` declares the intended layers and rules by folder path, each rule with a reason. Plumbline checks the real
 imports against it (TypeScript/JavaScript, Python, Go). Use the Plumbline MCP tools when they are available,
 otherwise the CLI commands below.
+
+Use this workflow for cross-folder imports, file moves or creation, and questions about dependencies, layering, cycles,
+or coupling.
 
 ## Workflow
 
@@ -24,11 +34,12 @@ otherwise the CLI commands below.
 
 ## Live matrix for the user
 
-When the user wants to see the dependency matrix, or runs `/plumbline live`: run `plumbline watch --detach`. It starts
-a background server for this repo (or reuses the running one), opens the matrix in the browser, prints its URL and a
-one-line summary, and returns. The page updates on every save. Give the user the URL and the summary; don't open the
-page yourself. `/plumbline stop` runs `plumbline watch --stop`; otherwise the server stops 10 minutes after the last
-page closes. Add `--no-open` when there is no browser (a remote or headless machine).
+When the user wants to see the dependency matrix, or runs `$plumbline live` or `/plumbline live`, run
+`plumbline watch --detach`. It starts or reuses a background server for this repo, opens the matrix in the browser,
+prints its URL and a one-line summary, and returns. The page updates on every save. Give the user the URL and summary.
+Let the CLI handle opening the browser.
+`$plumbline stop` and `/plumbline stop` run `plumbline watch --stop`. Otherwise the server stops 10 minutes after the
+last page closes. Add `--no-open` when there is no browser (a remote or headless machine).
 
 ## CLI (no MCP server)
 
