@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { Language, Parser, Query } from 'web-tree-sitter';
 import type { ImportRef, LanguagePlugin } from './language.js';
 import { defaultToImports } from './language.js';
@@ -27,7 +28,8 @@ export async function extractImports(plugin: LanguagePlugin, extension: string, 
   const key = `${plugin.id}:${extension}`;
   let query = queries.get(key);
   if (!query) {
-    query = new Query(language, plugin.importsQuery(extension));
+    const source = plugin.importsQueryFiles(extension).map((f) => readFileSync(f, 'utf8')).join('\n');
+    query = new Query(language, source);
     queries.set(key, query);
   }
   const parser = new Parser();

@@ -2,12 +2,13 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildDsm, checkImport, dependencies, findConfigFile, watchProject, type Violation } from '@plumbline/core';
+import { buildDsm, checkImport, dependencies, findConfigFile, watchProject } from '@plumbline/core';
 import { serveStdio } from '@plumbline/mcp';
 import { renderHtml } from '@plumbline/viz';
 import { openProject } from './index.js';
 import { pickModuleDepth, starterConfig } from './init.js';
-import { stopWatch, watch, watchDetached, type Output, type WatchOptions } from './watch.js';
+import { bold, dim, printViolation, red, yellow } from './print.js';
+import { stopWatch, watch, watchDetached, type WatchOptions } from './watch.js';
 
 const HELP = `plumbline: live dependency matrix and architecture guardrails
 
@@ -36,29 +37,6 @@ Options
       --stop              watch: stop the background server for this root
       --out               deps: show outgoing dependencies
 `;
-
-const color = process.stdout.isTTY && !process.env.NO_COLOR;
-const paint = (code: number) => (s: string) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
-const red = paint(31);
-const yellow = paint(33);
-const dim = paint(2);
-const bold = paint(1);
-
-const output: Output = {
-  log: (s) => console.log(s),
-  error: (s) => console.error(red(s)),
-  dim,
-  fixed: paint(32),
-  violation: (v) => printViolation(v),
-};
-
-function printViolation(v: Violation, out: (s: string) => void = console.log) {
-  const tag = v.severity === 'error' ? red('error') : yellow('warn ');
-  out(`${tag} ${v.message}`);
-  if (v.reason) out(`      ${dim(v.reason)}`);
-  for (const e of v.edges.slice(0, 5)) out(`      ${dim(`${e.from}:${e.line} -> ${e.to}`)}`);
-  if (v.edges.length > 5) out(`      ${dim(`...and ${v.edges.length - 5} more`)}`);
-}
 
 async function main(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -91,7 +69,16 @@ async function main(argv: string[]): Promise<number> {
     return command || values.help ? 0 : 1;
   }
   const root = resolve(values.root ?? '.');
-  if (command === 'watch' && values.stop) return stopWatch(root, output);
+  if (command === 'watch') {
+    if (values.stop) return stopWatch(root);
+    const options: WatchOptions = {
+      root,
+      configPath: values.config && resolve(values.config),
+      port: Number(values.port ?? 4173),
+      open: values['no-open'] ? false : values.open ?? Boolean(values.detach),
+    };
+    return values.detach ? watchDetached(options) : watch(options);
+  }
   const project = await openProject(root, values.config);
 
   switch (command) {
@@ -182,15 +169,6 @@ async function main(argv: string[]): Promise<number> {
       writeFileSync(path, starterConfig(buildDsm(project), depth));
       console.log(`Wrote ${path}. Edit the layers to match the architecture you intend, then run \`plumbline check\`.`);
       return 0;
-    }
-    case 'watch': {
-      const options: WatchOptions = {
-        root,
-        configPath: values.config && resolve(values.config),
-        port: Number(values.port ?? 4173),
-        open: values['no-open'] ? false : values.open ?? Boolean(values.detach),
-      };
-      return values.detach ? watchDetached(project, options, output) : watch(project, options, output);
     }
     case 'mcp': {
       // stdout belongs to the MCP protocol: log to stderr only.

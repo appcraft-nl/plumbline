@@ -4,7 +4,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // End to end: the built CLI, a copy of the TypeScript example, and the page's event stream.
 const repo = join(import.meta.dirname, '../../..');
@@ -38,10 +38,7 @@ function subscribe(url: string) {
   return { dsms, close: () => req.destroy() };
 }
 
-async function until(cond: () => boolean, ms = 10_000) {
-  for (const end = Date.now() + ms; !cond(); await new Promise((r) => setTimeout(r, 50)))
-    if (Date.now() > end) throw new Error('timed out');
-}
+const eventually = (assertion: () => void) => vi.waitFor(assertion, { timeout: 10_000, interval: 50 });
 
 describe('plumbline watch --detach', () => {
   it('serves a live matrix in the background and pushes each re-analysis', async () => {
@@ -54,12 +51,11 @@ describe('plumbline watch --detach', () => {
     expect(html).toContain('window.livePage');
 
     const page = subscribe(url!);
-    await until(() => page.dsms.length > 0);
-    expect(page.dsms[0]!.stats.errors).toBe(3);
+    await eventually(() => expect(page.dsms[0]?.stats.errors).toBe(3));
 
     // A new screen that reaches into infra breaks the UI rule once more.
     writeFileSync(join(root, 'src/ui/Orders.tsx'), "import { db } from '../infra/db';\nexport const Orders = () => db;\n");
-    await until(() => page.dsms.at(-1)!.stats.errors > 3);
+    await eventually(() => expect(page.dsms.at(-1)!.stats.errors).toBeGreaterThan(3));
     page.close();
   });
 

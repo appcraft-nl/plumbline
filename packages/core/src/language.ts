@@ -30,8 +30,8 @@ export interface LanguagePlugin {
   extensions: string[];
   /** Absolute path of the tree-sitter grammar (.wasm) to use for a file extension. */
   grammarPath(extension: string): string;
-  /** Tree-sitter query that finds imports. */
-  importsQuery(extension: string): string;
+  /** Absolute paths of the tree-sitter query files (.scm) that find imports for a file extension; read and joined in order. */
+  importsQueryFiles(extension: string): string[];
   /** Turns one query match into import refs. Defaults to the text of every `@import.source` capture. */
   toImports?(match: QueryMatch, root: SyntaxNode): ImportRef[];
   /** Files whose change means every import must be resolved again (tsconfig.json, go.mod...). */
