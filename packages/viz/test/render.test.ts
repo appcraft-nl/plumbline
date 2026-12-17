@@ -17,12 +17,14 @@ describe('renderHtml', () => {
     expect(html).toContain('ui\\u003c/script>'); // data can't close the script element
     expect(html).toMatch(/<script>\n\/\/ The matrix page[^<]*var dsm = window.__DSM__;/);
     expect(html).not.toMatch(/<link|<script src/); // nothing to fetch
-    expect(html).not.toContain('livePage = {');
+    expect(html).not.toContain('EventSource');
   });
 
-  it('adds the live client before the page script when given', () => {
-    const html = renderHtml(dsm, { liveClient: 'window.livePage = {};' });
-    expect(html.indexOf('window.livePage = {};')).toBeGreaterThan(-1);
-    expect(html.indexOf('window.livePage = {};')).toBeLessThan(html.indexOf('var dsm = window.__DSM__'));
+  it('adds the live client before the page script when served live', () => {
+    const html = renderHtml(dsm, { live: true });
+    const live = html.indexOf("new EventSource('/events')");
+    expect(live).toBeGreaterThan(-1);
+    expect(live).toBeLessThan(html.indexOf('var dsm = window.__DSM__'));
+    expect(html).not.toContain('<!-- live -->');
   });
 });

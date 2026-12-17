@@ -7,8 +7,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDsm, watchProject, type Dsm } from '@plumbline/core';
 import { renderHtml } from '@plumbline/viz';
-import { filesHash, launch, LIVE_CLIENT, openInBrowser, serve, stop } from 'live-page';
 import { openProject } from './index.js';
+import { launch, stop } from './live/launch.js';
+import { openInBrowser } from './live/open.js';
+import { serve } from './live/serve.js';
 import { dim, green, printViolation, red } from './print.js';
 
 export interface WatchOptions {
@@ -23,8 +25,8 @@ const BIN = fileURLToPath(new URL('./bin.js', import.meta.url));
 const STATS = '/stats.json';
 
 // The code a server runs: what this package and the @plumbline packages it uses ship (their package.json `files`:
-// dist plus files read at runtime, such as viz/page and lang-*/queries). A rebuild changes the key (so `watch --detach`
-// replaces an older server) and makes a running server restart itself (restartOnChange).
+// dist plus files read at runtime, such as viz/page and lang-*/queries). A rebuild makes another version, so
+// `watch --detach` replaces an older server and a running one restarts itself.
 const builds = (): string[] => {
   const shipped = (dir: string): string[] => {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
@@ -37,20 +39,19 @@ const builds = (): string[] => {
 };
 
 // One server per root; a running one for another architecture file or another build is replaced.
-const serverId = (root: string) => 'plumbline-' + createHash('sha1').update(root).digest('hex').slice(0, 12);
-const serverKey = (o: WatchOptions, code: string[]) => JSON.stringify([filesHash(code), o.configPath ?? null]);
+const serverId = (root: string) => createHash('sha1').update(root).digest('hex').slice(0, 12);
+const serverKey = (o: WatchOptions) => JSON.stringify(o.configPath ?? null);
 
 /** Serves the live matrix until stopped (Ctrl-C, `watch --stop`, or no page open for 10 minutes when detached). */
 export async function watch(o: WatchOptions): Promise<never> {
   const project = await openProject(o.root, o.configPath);
   let dsm = buildDsm(project);
-  let html = renderHtml(dsm, { liveClient: LIVE_CLIENT });
-  const code = builds();
+  let html = renderHtml(dsm, { live: true });
   const live = await serve({
     id: serverId(o.root),
-    key: serverKey(o, code),
+    key: serverKey(o),
+    code: builds(),
     port: o.port,
-    restartOnChange: code,
     page: () => html,
     handle(_req, res, url) {
       if (url.pathname !== STATS) return false;
@@ -67,7 +68,7 @@ export async function watch(o: WatchOptions): Promise<never> {
   watchProject(project, {
     onUpdate(r) {
       dsm = buildDsm(project);
-      html = renderHtml(dsm, { liveClient: LIVE_CLIENT });
+      html = renderHtml(dsm, { live: true });
       live.publish('dsm', dsm);
       const now = new Set(dsm.violations.map((v) => v.message));
       const changed = r.parsed.length + r.removed.length;
@@ -84,7 +85,7 @@ export async function watch(o: WatchOptions): Promise<never> {
 /** Starts the live matrix in the background, or reuses the one running for this root, and returns. */
 export async function watchDetached(o: WatchOptions): Promise<number> {
   const argv = [BIN, 'watch', '-C', o.root, '-p', String(o.port), ...(o.configPath ? ['-c', o.configPath] : [])];
-  const { url, reused, log } = await launch({ id: serverId(o.root), key: serverKey(o, builds()), argv, open: o.open });
+  const { url, reused, log } = await launch({ id: serverId(o.root), key: serverKey(o), code: builds(), argv, open: o.open });
   // The server has analysed the project already: ask it rather than scanning again here.
   const s = (await (await fetch(new URL(STATS, url))).json()) as Dsm['stats'];
   console.log(`Live matrix at ${url}${reused ? ' (already running)' : ''}`);

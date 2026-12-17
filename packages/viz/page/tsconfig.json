@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": ["client.js", "globals.d.ts"]
+  "include": ["live.js", "client.js", "globals.d.ts"]
 }

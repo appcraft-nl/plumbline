@@ -131,7 +131,7 @@
   weightsInput.addEventListener('change', render);
   render();
 
-  // Served by plumbline watch: window.livePage (live-page's client) pushes every re-analysis.
+  // Served by plumbline watch: window.livePage (live.js) pushes every re-analysis.
   if (window.livePage) {
     window.livePage.onStatus(function (s) { liveStatus = s; render(); });
     window.livePage.on('dsm', function (next) { dsm = next; render(); });

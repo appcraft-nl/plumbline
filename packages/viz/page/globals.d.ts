@@ -1,4 +1,4 @@
-// What the page script finds on window: the matrix renderHtml() inlines, and live-page's client when served live.
+// What the page scripts find on window: the matrix renderHtml() inlines, and live.js's client when served live.
 import type { Dsm } from '@plumbline/core';
 
 declare global {

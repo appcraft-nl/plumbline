@@ -3,18 +3,15 @@ import type { Dsm } from '@plumbline/core';
 
 export interface RenderOptions {
   title?: string;
-  /**
-   * A script that defines `window.livePage` (live-page's LIVE_CLIENT): the page then follows the server's `dsm` events.
-   * Without it the page is a static snapshot.
-   */
-  liveClient?: string;
+  /** Served by `plumbline watch`: the page follows the server's `dsm` events (page/live.js). Else a static snapshot. */
+  live?: boolean;
 }
 
 // The page's files (page/), read on first use. They ship with the package next to dist/.
-let files: { html: string; css: string; js: string } | undefined;
+let files: { html: string; css: string; js: string; live: string } | undefined;
 const page = () => {
   const read = (name: string) => readFileSync(new URL(`../page/${name}`, import.meta.url), 'utf8');
-  return (files ??= { html: read('index.html'), css: read('styles.css'), js: read('client.js') });
+  return (files ??= { html: read('index.html'), css: read('styles.css'), js: read('client.js'), live: read('live.js') });
 };
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -29,13 +26,14 @@ const fill = (html: string, marker: string, text: string) => {
 
 /** A single HTML file with the matrix, violations and import details. No network access needed. */
 export function renderHtml(dsm: Dsm, options: RenderOptions = {}): string {
-  const { html, css, js } = page();
+  const { html, css, js, live } = page();
   const title = escapeHtml(options.title ?? 'Plumbline dependency matrix');
   const data = `<script>window.__DSM__ = ${JSON.stringify(dsm).replace(/</g, '\\u003c')};</script>`;
   const parts: [marker: string, text: string][] = [
     ['{{title}}', title],
     ['<link rel="stylesheet" href="styles.css">', `<style>\n${css}</style>`],
-    ['<!-- data -->', data + (options.liveClient ? '\n' + inlineScript(options.liveClient) : '')],
+    ['<!-- data -->', data],
+    ['<!-- live -->', options.live ? inlineScript(live) : ''],
     ['<script src="client.js"></script>', inlineScript(js)],
   ];
   return parts.reduce((out, [marker, text]) => fill(out, marker, text), html);

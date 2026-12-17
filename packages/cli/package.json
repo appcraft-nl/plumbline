@@ -24,8 +24,7 @@
     "@plumbline/lang-python": "workspace:*",
     "@plumbline/lang-typescript": "workspace:*",
     "@plumbline/mcp": "workspace:*",
-    "@plumbline/viz": "workspace:*",
-    "live-page": "link:../../../live-page"
+    "@plumbline/viz": "workspace:*"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0"

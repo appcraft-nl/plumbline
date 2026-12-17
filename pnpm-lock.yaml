@@ -215,9 +215,6 @@ importers:
       '@plumbline/viz':
         specifier: workspace:*
         version: link:../viz
-      live-page:
-        specifier: link:../../../live-page
-        version: link:../../../live-page
     devDependencies:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.0

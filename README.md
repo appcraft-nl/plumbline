@@ -91,9 +91,9 @@ packages/
   lang-typescript/  .ts .tsx .js .jsx .mjs .cjs: import/export/require/import(), tsconfig paths, workspace packages
   lang-python/      import / from-import, relative imports, src/ layouts, submodules imported by name
   lang-go/          go.mod module path → package folders
-  viz/              DSM → self-contained HTML (page/: the page's HTML, CSS and script, inlined)
+  viz/              DSM → self-contained HTML (page/: the page's HTML, CSS and scripts, inlined)
   mcp/              MCP server over a live project
-  cli/              the plumbline command; wires the languages together (watch: on live-page)
+  cli/              the plumbline command; wires the languages together (live/: the watch server)
 skill/plumbline/    agent skill
 examples/           ts-shop, python-shop, go-shop
 ```
@@ -103,11 +103,10 @@ examples/           ts-shop, python-shop, go-shop
   engine runs in Node, VS Code and a browser.
 - **Matrix.** Rows depend on columns; a cell counts import statements. Modules are ordered by declared layers,
   then topologically (cycles found with Tarjan's SCC), so a clean codebase has every mark right of the diagonal.
-- **Live page.** `plumbline watch` serves the matrix with [live-page](../live-page), a small shared library for local live
-  pages (also meant for the context-treemap and grill-with-ui skills): background start, one server per root, updates
-  pushed over server-sent events, takeover of the port when a newer server replaces it, idle shutdown. A background server restarts itself after
-  a rebuild of Plumbline (its key is a hash of the built packages), and open pages reload. Until live-page
-  is published it is linked from `../live-page` (`packages/cli/package.json`).
+- **Live page.** `plumbline watch` serves the matrix from a small local server (`packages/cli/src/live/`, with the
+  page's side in `packages/viz/page/live.js`): background start, one server per root, updates pushed over server-sent
+  events, takeover of the port when a newer server replaces it, idle shutdown. A background server restarts itself
+  after a rebuild of Plumbline (its version includes a hash of the built packages), and open pages reload.
 - **Incremental.** Each file's imports are cached with a content hash. A save re-parses that one file and re-resolves
   its imports (about 1 ms). Adding or deleting a file re-resolves all imports without re-parsing, since it can change what
   other imports point to; changing `architecture.yml`, `tsconfig.json`, `go.mod` and similar files does the same.
