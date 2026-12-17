@@ -126,7 +126,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
         module: m.name,
         files: m.files,
         ...(m.layer ? { layer: m.layer } : {}),
-        dependsOn: Object.fromEntries(dsm.cells.filter((c) => c.row === i).sort((a, b) => a.col - b.col).map((c) => [names[c.col], c.weight])),
+        dependsOn: Object.fromEntries(dsm.cells.filter((c) => c.from === i).sort((a, b) => a.to - b.to).map((c) => [names[c.to], c.weight])),
       }));
       return text({ stats: dsm.stats, modules: rows, cycles: dsm.cycles });
     },

@@ -46,6 +46,6 @@ From the repo root; `npx plumbline` if it is not on PATH.
 
 ## Reading a dependency matrix (DSM)
 
-Rows depend on columns; a cell counts imports. Dependencies should sit right of the diagonal: a mark left of it
+Columns depend on rows; a cell counts imports. Dependencies should sit below the diagonal: a mark above it
 points against the intended direction. Red marks break a rule, amber marks are cycles or warnings. When reporting,
 share the HTML report and name the worst violations with their file:line evidence.

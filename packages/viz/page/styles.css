@@ -27,7 +27,7 @@ th.idx{position:sticky;left:var(--namew,200px);background:var(--panel);z-index:1
 td.diag{background:var(--diag)}
 td.dep{cursor:pointer;color:#fff;font-weight:600}
 td.dep.warn{background:var(--warn)!important}td.dep.err{background:var(--err)!important}
-td.below:not(.warn):not(.err){outline:2px solid var(--warn);outline-offset:-2px}
+td.up:not(.warn):not(.err){outline:2px solid var(--warn);outline-offset:-2px}
 thead th{vertical-align:bottom;padding-bottom:4px}
 .vname{display:block;writing-mode:vertical-rl;transform:rotate(180deg);margin:4px auto 6px;max-height:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:500}
 /* A cycle: an amber border inside the cell, a thin panel-coloured line keeping it apart from any fill */

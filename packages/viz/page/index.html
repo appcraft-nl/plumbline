@@ -18,7 +18,7 @@
       <label><input id="showWeights" type="checkbox" checked> Weights</label>
       <span class="legend"><i class="sw dep"></i>Dependency <i class="sw warn"></i>Warning <i class="sw err"></i>Violation <i class="sw cyc"></i>In a cycle</span>
     </div>
-    <p class="hint">Each row depends on the columns marked in it. Ordered so dependencies point right of the diagonal: anything left of it points upward.</p>
+    <p class="hint">Each column depends on the rows marked in it. Top layer first, so dependencies sit below the diagonal: anything above it points upward.</p>
     <div class="scroller"><table id="matrix"></table></div>
   </section>
   <aside>

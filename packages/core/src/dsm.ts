@@ -4,10 +4,10 @@ import type { Project } from './project.js';
 import { checkGraph, checkPair, findPath, layerIndex, type Violation } from './rules.js';
 
 export interface DsmCell {
-  /** Row index: the module that depends. */
-  row: number;
-  /** Column index: the module it depends on. */
-  col: number;
+  /** Index in `modules` of the module that depends. */
+  from: number;
+  /** Index in `modules` of the module it depends on. */
+  to: number;
   weight: number;
   /** Worst violation on this dependency, if any. */
   violation?: Severity;
@@ -17,7 +17,7 @@ export interface DsmCell {
   edges: [string, string, number][];
 }
 
-/** The dependency structure matrix as plain JSON: rows depend on columns. */
+/** The dependency structure matrix as plain JSON: modules in layer order (top layer first) and the dependencies between them. */
 export interface Dsm {
   root: string;
   generatedAt: string;
@@ -42,7 +42,7 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
       const cyclic = cycleOf.has(from) && cycleOf.get(from) === cycleOf.get(to);
       const severity = v.some((x) => x.severity === 'error') ? 'error' : v.length ? 'warn' : cyclic && project.config.cycles !== 'off' ? project.config.cycles : undefined;
       cells.push({
-        row: pos.get(from)!, col: pos.get(to)!, weight: weight(edges),
+        from: pos.get(from)!, to: pos.get(to)!, weight: weight(edges),
         ...(severity ? { violation: severity } : {}),
         ...(cyclic ? { cyclic: true } : {}),
         edges: edges.map((e) => [e.from, e.to, e.line]),

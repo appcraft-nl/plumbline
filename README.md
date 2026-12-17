@@ -101,8 +101,9 @@ examples/           ts-shop, python-shop, go-shop
 - **Language independence.** A language plugin is a tree-sitter query (`queries/imports.scm`), a resolver and a list of config files
   (`LanguagePlugin` in `packages/core/src/language.ts`). Everything else is shared. Grammars are WASM, so the same
   engine runs in Node, VS Code and a browser.
-- **Matrix.** Rows depend on columns; a cell counts import statements. Modules are ordered by declared layers,
-  then topologically (cycles found with Tarjan's SCC), so a clean codebase has every mark right of the diagonal.
+- **Matrix.** Columns depend on rows; a cell counts import statements. Modules are ordered by declared layers, top
+  layer first, then topologically (cycles found with Tarjan's SCC), so a clean codebase has every mark below the
+  diagonal.
 - **Live page.** `plumbline watch` serves the matrix from a small local server (`packages/cli/src/live/`, with the
   page's side in `packages/viz/page/live.js`): background start, one server per root, updates pushed over server-sent
   events, takeover of the port when a newer server replaces it, idle shutdown. A background server restarts itself

@@ -91,8 +91,8 @@ async function main(argv: string[]): Promise<number> {
       const s = dsm.stats;
       console.log(`${bold(String(s.files))} files in ${bold(String(s.modules))} modules, ${s.dependencies} internal imports, ${s.externalImports} external`);
       for (const [i, m] of dsm.modules.entries()) {
-        const deps = dsm.cells.filter((c) => c.row === i).sort((a, b) => a.col - b.col);
-        const list = deps.map((c) => `${dsm.modules[c.col]!.name}${dim(`(${c.weight})`)}`).join(', ');
+        const deps = dsm.cells.filter((c) => c.from === i).sort((a, b) => a.to - b.to);
+        const list = deps.map((c) => `${dsm.modules[c.to]!.name}${dim(`(${c.weight})`)}`).join(', ');
         console.log(`  ${m.name} ${dim(`${m.files} files`)}${list ? ` -> ${list}` : ''}`);
       }
       for (const c of dsm.cycles) console.log(yellow(`cycle: ${c.join(' <-> ')}`));
