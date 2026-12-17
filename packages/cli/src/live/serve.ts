@@ -2,7 +2,7 @@
 // at /events (the page's side is viz/page/live.js). It writes the state file launch() looks for, tells a launching
 // process its URL, stops when no page has been open for idleMs, and replaces itself with a fresh run when its own code
 // is rebuilt.
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { filesHash, filesStamp } from './files.js';
 import { spawnServer } from './spawn.js';
@@ -46,6 +46,21 @@ export interface LiveServer {
 const HEARTBEAT_MS = 20e3;
 const POLL_MS = 1000;
 
+/** Listens on 127.0.0.1:`port`; rejects when that fails (a taken port), so it can be tried again. */
+export const listen = (server: Server, port: number) =>
+  new Promise<void>((resolve, reject) => {
+    // Each attempt removes both its handlers, so retries don't pile up listeners.
+    const onError = (e: Error) => {
+      server.off('listening', onListening);
+      reject(e);
+    };
+    const onListening = () => {
+      server.off('error', onError);
+      resolve();
+    };
+    server.once('error', onError).once('listening', onListening).listen(port, '127.0.0.1');
+  });
+
 const message = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
 export async function serve(o: ServeOptions): Promise<LiveServer> {
@@ -82,22 +97,15 @@ export async function serve(o: ServeOptions): Promise<LiveServer> {
     } else res.writeHead(404).end();
   });
 
-  const listen = (p: number) =>
-    new Promise<void>((resolve, reject) => {
-      server.once('error', reject).listen(p, '127.0.0.1', () => {
-        server.off('error', reject);
-        resolve();
-      });
-    });
   // The server this one replaces may hold its port a moment after SIGTERM; when it stays taken, or the preferred port is
   // taken, any free port.
   for (const end = Date.now() + 3000; ; ) {
     const want = takeOver || preferred;
-    const e = await listen(want).then(() => null, (e: NodeJS.ErrnoException) => e);
+    const e = await listen(server, want).then(() => null, (e: NodeJS.ErrnoException) => e);
     if (!e) break;
     if (e.code !== 'EADDRINUSE' || !want) throw e;
     if (!takeOver || Date.now() > end) {
-      await listen(0);
+      await listen(server, 0);
       break;
     }
     await new Promise((r) => setTimeout(r, 50));
@@ -157,7 +165,7 @@ export async function serve(o: ServeOptions): Promise<LiveServer> {
       const next = await spawnServer({ argv: [...process.execArgv, ...process.argv.slice(1)], port, log: logPath(id), append: true });
       if (next) return void stopBySelf(); // the new server has written its own state; close() leaves it
       console.error('The changed code did not start a server; this one keeps running.');
-      await listen(port);
+      await listen(server, port);
       keepAlive();
       restarting = false;
     }, POLL_MS);

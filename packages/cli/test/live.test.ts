@@ -1,11 +1,12 @@
 // The background live server behind `plumbline watch`, with a minimal page (fixtures/live-server.mjs, on the build).
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { filesHash, filesStamp } from '../src/live/files.js';
 import { launch, stop } from '../src/live/launch.js';
+import { listen } from '../src/live/serve.js';
 import { readState, statePath } from '../src/live/state.js';
 import { subscribe } from './events.js';
 
@@ -87,6 +88,18 @@ describe('serve', () => {
     await get(new URL('bump', url).href);
     await eventually(() => expect(sub.events[2]).toEqual(['count', 1]));
     sub.close();
+  });
+
+  it('leaves no listener behind when it retries a taken port', async () => {
+    const blocker = createServer();
+    await listen(blocker, 0);
+    const port = (blocker.address() as { port: number }).port;
+    const server = createServer();
+    const count = () => [server.listenerCount('listening'), server.listenerCount('error')];
+    const fresh = count(); // an HTTP server has a 'listening' listener of its own
+    for (let i = 0; i < 12; i++) await expect(listen(server, port)).rejects.toThrow(/EADDRINUSE/);
+    expect(count()).toEqual(fresh);
+    blocker.close();
   });
 
   it('refuses requests for another host name (DNS rebinding)', async () => {
