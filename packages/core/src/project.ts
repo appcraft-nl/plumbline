@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { CONFIG_FILES, DEFAULT_EXCLUDE_DIRS, loadConfig, type PlumblineConfig } from './config.js';
 import type { ImportRef, LanguagePlugin, ResolveContext } from './language.js';
-import { isIncluded, moduleOf } from './modules.js';
+import { covers, isExcluded, moduleOf } from './modules.js';
 import { extractImports } from './parser.js';
 
 /** A resolved dependency from one project file to another. */
@@ -126,7 +126,7 @@ export class Project {
     }
 
     if (configChanged) {
-      // Explicit module mapping or include/exclude may have changed: rescan the file set.
+      // Declared paths or exclusions may have changed: rescan the file set.
       for (const rel of [...this.files.keys()]) if (!this.isSourceFile(rel)) this.files.delete(rel);
       for (const rel of this.walk()) if (!this.files.has(rel) && (await this.parseFile(rel))) parsed.push(rel);
       this.setupPlugins();
@@ -165,7 +165,11 @@ export class Project {
   }
 
   isSourceFile(rel: string): boolean {
-    return this.byExt.has(extname(rel)) && !rel.split('/').some((d) => DEFAULT_EXCLUDE_DIRS.has(d) || d.startsWith('.')) && isIncluded(rel, this.config);
+    const plugin = this.byExt.get(extname(rel));
+    return !!plugin
+      && !rel.split('/').some((d) => DEFAULT_EXCLUDE_DIRS.has(d) || d.startsWith('.'))
+      && !plugin.testPatterns?.some((pattern) => covers(pattern, rel))
+      && !isExcluded(rel, this.config);
   }
 
   private context(): ResolveContext {
@@ -244,21 +248,15 @@ export class Project {
       for (const e of entries) {
         if (e.isDirectory()) {
           if (DEFAULT_EXCLUDE_DIRS.has(e.name) || e.name.startsWith('.')) continue;
-          visit(join(absDir, e.name));
+          const dir = join(absDir, e.name);
+          if (!isExcluded(toPosix(relative(this.root, dir)), this.config)) visit(dir);
         } else if (e.isFile()) {
           const rel = toPosix(relative(this.root, join(absDir, e.name)));
           if (this.isSourceFile(rel)) out.push(rel);
         }
       }
     };
-    const roots = this.config.include.map((inc) => join(this.root, inc));
-    for (const r of roots) {
-      if (!existsSync(r)) continue;
-      if (statSync(r).isFile()) {
-        const rel = toPosix(relative(this.root, r));
-        if (this.isSourceFile(rel)) out.push(rel);
-      } else visit(r);
-    }
-    return [...new Set(out)].sort();
+    visit(this.root);
+    return out.sort();
   }
 }

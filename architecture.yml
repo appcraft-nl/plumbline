@@ -1,25 +1,10 @@
 # Plumbline checks its own architecture with this file (`pnpm check:self`).
-include: [packages]
-exclude: ["**/test/**", "**/*.test.ts", "**/dist/**"]
-
-modules:
-  cli: packages/cli
-  mcp: packages/mcp
-  viz: packages/viz
-  lang-typescript: packages/lang-typescript
-  lang-python: packages/lang-python
-  lang-go: packages/lang-go
-  core: packages/core
+exclude: [examples, vitest.config.ts]
 
 layers:
-  - cli                                                     # wires everything together
-  - [mcp, viz, lang-typescript, lang-python, lang-go]       # independent adapters and plugins
-  - core                                                    # language-independent engine
-
-rules:
-  - name: language plugins only talk to the core
-    from: "lang-*"
-    allow: [core]
-    reason: A new language must be addable without touching anything but its own plugin.
+  - packages/cli                                            # wires everything together
+  - [packages/mcp, packages/viz, packages/lang-*]           # independent adapters and plugins; a new language must
+                                                            # be addable without touching anything but its own plugin
+  - packages/core                                           # language-independent engine
 
 cycles: error

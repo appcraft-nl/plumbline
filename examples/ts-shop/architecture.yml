@@ -1,18 +1,12 @@
 # Example: a small layered TypeScript app with two deliberate problems.
-include: [src]
-modules:
-  ui: src/ui
-  app: src/app
-  domain: src/domain
-  infra: src/infra
 layers:
-  - ui
-  - app
-  - infra
-  - domain
+  - src/ui
+  - src/app
+  - src/infra
+  - src/domain
 rules:
   - name: UI goes through the application layer
-    from: ui
-    allow: [app]
+    from: src/ui
+    allow: [src/app]
     reason: Screens must not reach into persistence or business rules directly.
 cycles: error

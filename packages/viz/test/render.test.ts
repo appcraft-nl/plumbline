@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Dsm } from '@plumbline/core';
 import { renderHtml } from '../src/index.js';
 
-const dsm = {
-  generatedAt: 't', stats: { files: 1, modules: 1, dependencies: 0, externalImports: 0, errors: 0, warnings: 0 },
-  modules: [{ name: 'ui</script><b>', files: 1 }], cells: [], violations: [], cycles: [],
-} as unknown as Dsm;
+const dsm: Dsm = {
+  root: '/example', generatedAt: 't', stats: { files: 1, folders: 0, dependencies: 0, externalImports: 0, errors: 0, warnings: 0 },
+  nodes: [{ path: 'ui</script><b>', kind: 'file', children: [], files: 1 }], cells: [], violations: [], cycles: [], hints: [],
+};
 
 describe('renderHtml', () => {
   it('writes one self-contained page: styles, data and script inlined', () => {

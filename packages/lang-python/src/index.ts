@@ -28,6 +28,7 @@ function probe(dir: string, dotted: string, files: ReadonlySet<string>): string 
 
 export const python: LanguagePlugin = {
   id: 'python',
+  testPatterns: ['**/test_*.py', '**/*_test.py', '**/test/**', '**/tests/**'],
   extensions: ['.py', '.pyi'],
   configFiles: ['pyproject.toml', 'setup.cfg'],
   grammarPath: () => require.resolve('tree-sitter-python/tree-sitter-python.wasm'),

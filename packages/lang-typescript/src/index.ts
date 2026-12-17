@@ -112,6 +112,7 @@ function resolveWorkspacePackage(spec: string, state: State, files: ReadonlySet<
 
 export const typescript: LanguagePlugin = {
   id: 'typescript',
+  testPatterns: ['**/*.test.*', '**/*.spec.*', '**/test/**', '**/tests/**', '**/__tests__/**'],
   extensions: SOURCE_EXTS,
   configFiles: ['tsconfig.json', 'jsconfig.json', 'package.json'],
   grammarPath(ext) {

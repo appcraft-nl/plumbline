@@ -1,8 +1,6 @@
-# Example: a Go service. Modules are folders two levels deep.
-modules:
-  server: cmd/server
+# Example: a Go service.
 layers:
-  - server
+  - cmd/server
   - internal/handlers
   - internal/store
   - internal/model

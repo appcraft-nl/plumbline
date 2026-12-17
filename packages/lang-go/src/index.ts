@@ -30,6 +30,7 @@ function filesIn(dir: string, files: ReadonlySet<string>): string[] {
 
 export const go: LanguagePlugin = {
   id: 'go',
+  testPatterns: ['**/*_test.go', '**/test/**', '**/tests/**'],
   extensions: ['.go'],
   configFiles: ['go.mod'],
   grammarPath: () => require.resolve('tree-sitter-go/tree-sitter-go.wasm'),

@@ -14,15 +14,20 @@
 <main>
   <section class="matrix-wrap" aria-label="Dependency matrix">
     <div class="toolbar">
-      <input id="filter" type="search" placeholder="Filter modules" aria-label="Filter modules">
+      <input id="filter" type="search" placeholder="Filter paths" aria-label="Filter paths">
       <label><input id="showWeights" type="checkbox" checked> Weights</label>
-      <span class="legend"><i class="sw dep"></i>Dependency <i class="sw warn"></i>Warning <i class="sw err"></i>Violation <i class="sw cyc"></i>In a cycle</span>
+      <span class="legend">
+        <span><i class="sw dep"></i>Dependency</span>
+        <span><i class="sw warn"></i>Warning</span>
+        <span><i class="sw err"></i>Violation</span>
+        <span><i class="sw cyc"></i>In a cycle</span>
+      </span>
     </div>
-    <p class="hint">Each column depends on the rows marked in it. Top layer first, so dependencies sit below the diagonal: anything above it points upward.</p>
+    <p class="hint">Columns depend on rows. Open folders to see dependencies between their files and subfolders.</p>
     <div class="scroller"><table id="matrix"></table></div>
   </section>
   <aside>
-    <section id="detail" class="panel"><h2>Details</h2><p class="muted">Click a cell or a violation.</p></section>
+    <section id="detail" class="panel" aria-live="polite"><h2>Details</h2><p class="muted">Select a cell or a violation.</p></section>
     <section class="panel"><h2>Violations</h2><ul id="violations" class="vlist"></ul></section>
   </aside>
 </main>

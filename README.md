@@ -2,7 +2,7 @@
 
 A live dependency structure matrix (DSM) and architecture guardrail for developers, CI and coding agents.
 
-You declare the intended architecture once in `architecture.yml`: layers, modules and rules, each with a reason.
+You declare the intended architecture once in `architecture.yml`: layers of folders, and rules with a reason.
 Plumbline parses the code with tree-sitter, resolves every import, and checks the real dependencies against
 those rules. The same rules then act as a guardrail in three places:
 
@@ -27,12 +27,12 @@ To use `plumbline` as a command: `cd packages/cli && npm link`.
 
 | Command | What it does |
 | --- | --- |
-| `plumbline scan [--json]` | Modules, their dependencies and cycles (`--json`: the full matrix) |
+| `plumbline scan [--json]` | File and folder paths, their dependencies and cycles (`--json` returns the matrix tree and cells) |
 | `plumbline check [--format text\|json\|github] [--strict]` | Violations; exit 1 on errors (and warnings with `--strict`) |
 | `plumbline report [-o file]` | Self-contained interactive HTML matrix |
 | `plumbline watch [-p port] [--open]` | Incremental re-analysis on save, live matrix in the browser, new and fixed violations in the terminal |
 | `plumbline watch --detach` / `--stop` | The same server in the background, one per root (a second run reuses it), opening the browser; stops 10 minutes after the last page closes |
-| `plumbline deps <target> [--out]` | Who depends on a file, folder or module (or what it depends on) |
+| `plumbline deps <target> [--out]` | Imports into a file or folder from elsewhere, or imports out of it with `--out` |
 | `plumbline can-import <from> <to>` | May `from` import `to`? Works for files that don't exist yet |
 | `plumbline init` | Starter `architecture.yml` from the current structure |
 | `plumbline mcp` | MCP server on stdio |
@@ -42,25 +42,28 @@ All commands take `-C <root>` and `-c <architecture file>`.
 ## architecture.yml
 
 ```yaml
-include: [src]                       # folders to analyse (default: everything)
-exclude: ["**/*.test.ts"]            # node_modules, .git, dist, build... are always skipped
-modules:                             # optional explicit modules; first match wins
-  ui: src/ui
-  infra: [src/db, src/http]
-moduleDepth: 2                       # other files are grouped by their first N folders
-layers:                              # top to bottom: depend only on layers below
-  - ui
-  - app
-  - [billing, shipping]              # siblings: must not depend on each other
-  - domain
+exclude: [examples]                   # additional paths or globs to skip
+layers:                              # top to bottom, by path: depend only on layers below
+  - src/ui
+  - src/app
+  - [src/billing, src/shipping]      # siblings: must not depend on each other
+  - src/domain
 rules:
   - name: UI goes through the application layer
-    from: ui                         # module name or glob (lang-*)
-    allow: [app]                     # or deny: [...]
+    from: src/ui                     # path or glob (packages/lang-*)
+    allow: [src/app]                 # or deny: [...]
     severity: error                  # or warn
     reason: Screens must not reach into persistence directly.
-cycles: error                        # error | warn | off
+cycles: warn                         # optional, defaults to warn; also accepts error or off
 ```
+
+Plumbline checks dependencies between architecture paths. A path covers everything below it, and each file belongs
+to the most specific path named in `layers` or `rules`. Globs resolve to concrete paths, so `packages/lang-*` names
+each plugin separately. Other files are grouped by their first two folders. Root files without a declaration are grouped under `.`.
+
+Build output, dot folders and common test files are skipped by default. Each language supplies its own patterns,
+such as `*.test.ts`, `*_test.go`, `test_*.py`, and files under `test/` and `tests/`. Cycles between architecture paths
+warn by default. `check` and MCP `get_architecture` point out rules already covered by layers for the scanned paths.
 
 Plumbline's own [`architecture.yml`](architecture.yml) is a real example; CI checks it on every PR.
 
@@ -98,12 +101,14 @@ skill/plumbline/    agent skill
 examples/           ts-shop, python-shop, go-shop
 ```
 
-- **Language independence.** A language plugin is a tree-sitter query (`queries/imports.scm`), a resolver and a list of config files
+- **Language independence.** A language plugin supplies tree-sitter queries (`queries/imports.scm`), a resolver, test globs and a list of config files
   (`LanguagePlugin` in `packages/core/src/language.ts`). Everything else is shared. Grammars are WASM, so the same
   engine runs in Node, VS Code and a browser.
-- **Matrix.** Columns depend on rows; a cell counts import statements. Modules are ordered by declared layers, top
-  layer first, then topologically (cycles found with Tarjan's SCC), so a clean codebase has every mark below the
-  diagonal.
+- **Matrix.** Columns depend on rows. Each cell counts import statements between two sibling paths. Click a folder
+  to open its rows and columns, and select a cell to see the file and line evidence. The top level starts open, and
+  a chain of folders with one child opens together. The browser remembers which folders you open per project.
+  Siblings are ordered by layer, then by dependency order. A tinted row and column mark an open folder, and amber
+  borders identify sibling cycles. Violation colors reflect the checks between architecture paths.
 - **Live page.** `plumbline watch` serves the matrix from a small local server (`packages/cli/src/live/`, with the
   page's side in `packages/viz/page/live.js`): background start, one server per root, updates pushed over server-sent
   events, takeover of the port when a newer server replaces it, idle shutdown. A background server restarts itself

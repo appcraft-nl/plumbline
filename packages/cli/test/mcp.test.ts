@@ -7,8 +7,8 @@ import { openProject } from '../src/index.js';
 
 const example = join(import.meta.dirname, '../../../examples/ts-shop');
 
-async function connect() {
-  const project = await openProject(example);
+async function connect(project?: Awaited<ReturnType<typeof openProject>>) {
+  project ??= await openProject(example);
   const server = createServer(project);
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0' });
@@ -38,7 +38,24 @@ describe('MCP server', () => {
     const { call } = await connect();
     expect((await call('check_rules')).errors).toBe(3);
     const dsm = await call('get_dsm');
-    expect(dsm.modules[0]).toMatchObject({ module: 'ui', dependsOn: { app: 1, domain: 1 } });
-    expect((await call('get_architecture')).layers).toHaveLength(4);
+    expect(dsm.nodes[0].children[0].path).toBe('src/ui');
+    expect(dsm.cells).toContainEqual({ from: 'src/ui', to: 'src/app', weight: 1 });
+    expect(dsm.cells).toContainEqual({ from: 'src/ui', to: 'src/domain', weight: 1, violation: 'error' });
+    expect((await call('get_architecture')).layers[0]).toEqual({ layer: 1, paths: ['src/ui'] });
+    expect((await call('check_rules', { onlyPath: 'src/ui/App.tsx' })).violations).toHaveLength(1);
+    expect((await call('dependencies_of', { target: 'src/ui' })).paths).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: 'src/domain/pricing.ts' }),
+    ]));
+    expect((await call('find_cycles'))[0].paths).toEqual(['src/domain', 'src/infra']);
+  });
+
+  it('explains which rules are already covered by layers', async () => {
+    const project = await openProject(example);
+    await project.setConfig({
+      ...project.config,
+      rules: [...project.config.rules, { name: 'domain stays below infra', from: 'src/domain', deny: ['src/infra'] }],
+    });
+    const { call } = await connect(project);
+    expect((await call('get_architecture')).hints).toEqual([expect.stringContaining('domain stays below infra')]);
   });
 });

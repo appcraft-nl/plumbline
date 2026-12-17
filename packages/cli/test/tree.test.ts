@@ -1,0 +1,100 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildDsm, dependencies, parseConfig } from '@plumbline/core';
+import { openProject } from '../src/index.js';
+
+const roots: string[] = [];
+const bin = join(import.meta.dirname, '../dist/bin.js');
+const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [bin, '-C', root, ...args], { encoding: 'utf8' });
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { force: true, recursive: true });
+});
+
+async function fixture(files: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), 'plumbline-tree-'));
+  roots.push(root);
+  for (const [path, content] of Object.entries(files)) {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
+  return openProject(root);
+}
+
+describe('scan defaults', () => {
+  it('skips each language’s test files in scans and incremental updates', async () => {
+    const skipped = ['demo.test.ts', 'demo.spec.js', 'test/helpers.ts', 'tests/helpers.py', 'main_test.go', 'test_main.py'];
+    const project = await fixture({
+      'main.ts': '', 'main.go': 'package main', 'main.py': '',
+      ...Object.fromEntries(skipped.map((path) => [path, ''])),
+    });
+    expect([...project.files.keys()]).toEqual(['main.go', 'main.py', 'main.ts']);
+    expect((await project.update(skipped)).parsed).toEqual([]);
+  });
+
+  it('hints at redundant rules even without an offending import', async () => {
+    const project = await fixture({
+      'architecture.yml': 'layers: [ui, domain]\nrules:\n  - name: domain is independent\n    from: domain\n    deny: ui\n  - from: ui\n    deny: domain\n',
+      'ui/index.ts': '', 'domain/index.ts': '',
+    });
+    const dsm = buildDsm(project);
+    expect(dsm.hints).toEqual([expect.stringContaining('domain is independent')]);
+    expect(dsm.violations).toEqual([]);
+    const check = cli(project.root, 'check', '--json');
+    expect(check.status, check.stderr).toBe(0);
+    expect(JSON.parse(check.stdout).hints).toEqual(dsm.hints);
+    expect(cli(project.root, 'check', '--format', 'github').stdout).toContain('::notice title=Plumbline rule::');
+  });
+});
+
+describe('folder tree', () => {
+  it('aggregates dependencies at their shared parent and marks sibling cycles', async () => {
+    const project = await fixture({
+      'architecture.yml': 'layers: [src/ui, src/domain]\n',
+      'src/domain/a.ts': "import './b';\nimport '../ui/screen';\n",
+      'src/domain/b.ts': "import './a';\nimport '../ui/screen';\n",
+      'src/ui/screen.ts': "import '../domain/b';\n",
+      'z/view.ts': "import '../src/ui/screen';\n",
+      'entry.ts': "import './z/view';\n",
+    });
+    const dsm = buildDsm(project);
+    expect(dsm.nodes.map((n) => n.path)).toEqual(['src', 'entry.ts', 'z']);
+    expect(dsm.nodes[0]?.children.map((n) => n.path)).toEqual(['src/ui', 'src/domain']);
+    expect(dsm.cells).toHaveLength(6);
+    expect(dsm.cells).toContainEqual(expect.objectContaining({
+      from: 'src/domain', to: 'src/ui', weight: 2, violation: 'error', cyclic: true,
+    }));
+    expect(dsm.cells).toContainEqual(expect.objectContaining({
+      from: 'src/domain/a.ts', to: 'src/domain/b.ts', weight: 1, cyclic: true,
+    }));
+    expect(dsm.violations.map((v) => v.from)).toEqual(['src/domain', 'src/domain']);
+    expect(dependencies(project, 'src', 'in')).toMatchObject({
+      target: 'src', kind: 'folder', paths: [{ path: 'z/view.ts' }],
+    });
+    expect(dependencies(project, 'src/missing.ts', 'out')).toBeUndefined();
+    const scan = cli(project.root, 'scan', '--json');
+    expect(scan.status, scan.stderr).toBe(0);
+    expect(JSON.parse(scan.stdout).nodes).toEqual(dsm.nodes);
+    const result = cli(project.root, 'deps', 'src', '--json');
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual(dependencies(project, 'src', 'in'));
+    const check = cli(project.root, 'can-import', 'src/domain/new.ts', 'src/ui/screen.ts', '--json');
+    expect(check.status).toBe(1);
+    expect(JSON.parse(check.stdout)).toMatchObject({
+      from: 'src/domain/new.ts', to: 'src/ui/screen.ts', allowed: false,
+    });
+  });
+
+  it('initializes layers with scanned folder paths in dependency order', async () => {
+    const project = await fixture({ 'src/z/a.ts': "import '../a/b';\n", 'src/a/b.ts': '', 'src/c/c.ts': '' });
+    const init = cli(project.root, 'init');
+    expect(init.status, init.stderr).toBe(0);
+    const architecture = parseConfig(readFileSync(join(project.root, 'architecture.yml'), 'utf8'));
+    expect(architecture.layers.flat()).toEqual(['src/c', 'src/z', 'src/a']);
+    expect(architecture.exclude).toEqual([]);
+    expect(architecture.cycles).toBe('warn');
+  });
+});

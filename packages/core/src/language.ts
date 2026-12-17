@@ -28,6 +28,8 @@ export interface LanguagePlugin {
   id: string;
   /** File extensions this plugin handles, with leading dot. */
   extensions: string[];
+  /** Project-relative globs for test files this plugin skips. */
+  testPatterns?: string[];
   /** Absolute path of the tree-sitter grammar (.wasm) to use for a file extension. */
   grammarPath(extension: string): string;
   /** Absolute paths of the tree-sitter query files (.scm) that find imports for a file extension; read and joined in order. */

@@ -34,7 +34,7 @@ describe('plumbline-check hook', () => {
   });
 
   it('accepts a path relative to the working folder', () => {
-    expect(run('shop/src/infra/db.ts')?.reason).toContain('dependency cycle between domain, infra');
+    expect(run('shop/src/infra/db.ts')?.reason).toContain('dependency cycle between src/domain, src/infra');
   });
 
   it('stays silent for a clean file, a file that is not source code, and a file outside any architecture', () => {

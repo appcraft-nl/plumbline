@@ -2,11 +2,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildDsm, checkImport, dependencies, findConfigFile, watchProject } from '@plumbline/core';
+import { buildDsm, checkImport, dependencies, findConfigFile, watchProject, type DsmCell, type DsmNode } from '@plumbline/core';
 import { serveStdio } from '@plumbline/mcp';
 import { renderHtml } from '@plumbline/viz';
 import { openProject } from './index.js';
-import { pickModuleDepth, starterConfig } from './init.js';
+import { starterConfig, startingFolders } from './init.js';
 import { bold, dim, printViolation, red, yellow } from './print.js';
 import { stopWatch, watch, watchDetached, type WatchOptions } from './watch.js';
 
@@ -15,11 +15,11 @@ const HELP = `plumbline: live dependency matrix and architecture guardrails
 Usage: plumbline <command> [options]
 
 Commands
-  scan                    Summarise modules, dependencies and cycles (--json for the full matrix)
+  scan                    Summarise paths, dependencies and cycles (--json for the full matrix)
   check                   Check the code against architecture.yml; exits 1 on errors
   report                  Write an interactive HTML matrix (-o file, default plumbline-report.html)
   watch                   Keep the matrix live in the browser at http://127.0.0.1:<port>
-  deps <target>           Who depends on a file, folder or module (--out: what it depends on)
+  deps <target>           Who depends on a file or folder (--out: what it depends on)
   can-import <from> <to>  May <from> import <to>? Exits 1 if not
   init                    Write a starter architecture.yml from the current structure
   mcp                     Run the MCP server on stdio (stays live while files change)
@@ -89,12 +89,22 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       const s = dsm.stats;
-      console.log(`${bold(String(s.files))} files in ${bold(String(s.modules))} modules, ${s.dependencies} internal imports, ${s.externalImports} external`);
-      for (const [i, m] of dsm.modules.entries()) {
-        const deps = dsm.cells.filter((c) => c.from === i).sort((a, b) => a.to - b.to);
-        const list = deps.map((c) => `${dsm.modules[c.to]!.name}${dim(`(${c.weight})`)}`).join(', ');
-        console.log(`  ${m.name} ${dim(`${m.files} files`)}${list ? ` -> ${list}` : ''}`);
+      console.log(`${bold(String(s.files))} files in ${bold(String(s.folders))} folders, ${s.dependencies} internal imports, ${s.externalImports} external`);
+      const bySource = new Map<string, DsmCell[]>();
+      for (const cell of dsm.cells) {
+        let row = bySource.get(cell.from);
+        if (!row) bySource.set(cell.from, row = []);
+        row.push(cell);
       }
+      function printNodes(nodes: DsmNode[], indent: string) {
+        for (const node of nodes) {
+          const deps = bySource.get(node.path) ?? [];
+          const list = deps.map((c) => `${c.to}${dim(`(${c.weight})`)}`).join(', ');
+          console.log(`${indent}${node.path}${node.kind === 'folder' ? '/' : ''}${node.cyclic ? yellow(' ↻') : ''}${list ? ` -> ${list}` : ''}`);
+          printNodes(node.children, indent + '  ');
+        }
+      }
+      printNodes(dsm.nodes, '  ');
       for (const c of dsm.cycles) console.log(yellow(`cycle: ${c.join(' <-> ')}`));
       return 0;
     }
@@ -103,7 +113,7 @@ async function main(argv: string[]): Promise<number> {
       const format = values.json ? 'json' : values.format ?? 'text';
       const failing = dsm.violations.filter((v) => v.severity === 'error' || values.strict);
       if (format === 'json') {
-        console.log(JSON.stringify({ stats: dsm.stats, violations: dsm.violations }, null, 2));
+        console.log(JSON.stringify({ stats: dsm.stats, violations: dsm.violations, hints: dsm.hints }, null, 2));
       } else if (format === 'github') {
         for (const v of dsm.violations) {
           const level = v.severity === 'error' ? 'error' : 'warning';
@@ -111,11 +121,13 @@ async function main(argv: string[]): Promise<number> {
           const where = e ? ` file=${e.from},line=${e.line}` : '';
           console.log(`::${level}${where},title=Plumbline ${v.kind}::${v.message}${v.reason ? ` (${v.reason})` : ''}`);
         }
+        for (const hint of dsm.hints) console.log(`::notice title=Plumbline rule::${hint.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
       } else {
         if (!project.config.path) console.log(dim('No architecture.yml found: only cycles are checked. Run `plumbline init` to create one.'));
         for (const v of dsm.violations) printViolation(v);
+        for (const hint of dsm.hints) console.log(dim(`hint: ${hint}`));
         const { errors, warnings } = dsm.stats;
-        console.log(errors || warnings ? `\n${errors} error(s), ${warnings} warning(s) in ${dsm.stats.files} files` : `No violations in ${dsm.stats.files} files across ${dsm.stats.modules} modules.`);
+        console.log(errors || warnings ? `\n${errors} error(s), ${warnings} warning(s) in ${dsm.stats.files} files` : `No violations in ${dsm.stats.files} files.`);
       }
       return failing.length ? 1 : 0;
     }
@@ -127,10 +139,10 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'deps': {
       const target = args[0];
-      if (!target) throw new Error('deps needs a target: a file, folder or module');
+      if (!target) throw new Error('deps needs a file or folder path');
       const r = dependencies(project, target, values.out ? 'out' : 'in');
       if (!r) {
-        console.error(`No file or module named "${target}".`);
+        console.error(`No scanned file or folder at "${target}".`);
         return 1;
       }
       if (values.json) {
@@ -138,9 +150,9 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       console.log(`${values.out ? 'Dependencies of' : 'Dependents of'} ${r.kind} ${bold(r.target)}:`);
-      if (!r.modules.length) console.log(dim('  none'));
-      for (const m of r.modules) {
-        console.log(`  ${m.module} ${dim(`(${m.imports.length})`)}`);
+      if (!r.paths.length) console.log(dim('  none'));
+      for (const m of r.paths) {
+        console.log(`  ${m.path} ${dim(`(${m.imports.length})`)}`);
         for (const e of m.imports.slice(0, 10)) console.log(`    ${dim(`${e.from}:${e.line} -> ${e.to}`)}`);
       }
       return 0;
@@ -151,7 +163,7 @@ async function main(argv: string[]): Promise<number> {
       const r = checkImport(project, from, to);
       if (values.json) console.log(JSON.stringify(r, null, 2));
       else {
-        console.log(r.allowed ? `yes: ${r.fromModule} may depend on ${r.toModule}` : red(`no: ${r.fromModule} must not depend on ${r.toModule}`));
+        console.log(r.allowed ? `yes: ${r.from} may depend on ${r.to}` : red(`no: ${r.from} must not depend on ${r.to}`));
         for (const v of r.violations) printViolation(v);
         if (r.wouldCreateCycle) console.log(yellow(`creates a cycle: ${r.wouldCreateCycle.join(' -> ')}`));
       }
@@ -164,9 +176,9 @@ async function main(argv: string[]): Promise<number> {
         return 1;
       }
       const path = join(root, 'architecture.yml');
-      const depth = pickModuleDepth(project);
-      await project.setConfig({ ...project.config, moduleDepth: depth });
-      writeFileSync(path, starterConfig(buildDsm(project), depth));
+      // One layer gives all starting folders equal priority for topological ordering.
+      await project.setConfig({ ...project.config, layers: [startingFolders(project)] });
+      writeFileSync(path, starterConfig(project));
       console.log(`Wrote ${path}. Edit the layers to match the architecture you intend, then run \`plumbline check\`.`);
       return 0;
     }

@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
-  buildDsm, buildModuleGraph, checkGraph, checkImport, dependencies, findCycles,
+  buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, findCycles, normalizeTarget, ruleHints,
   type Project, type Violation,
 } from '@plumbline/core';
 import { z } from 'zod';
@@ -20,6 +20,8 @@ function describeViolation(v: Violation) {
   return {
     severity: v.severity,
     kind: v.kind,
+    from: v.from,
+    to: v.to,
     message: v.message,
     ...(v.reason ? { reason: v.reason } : {}),
     ...(v.cycle ? { cycle: v.cycle } : {}),
@@ -34,8 +36,8 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
     { name: 'plumbline', version: options.version ?? '0.1.0' },
     {
       instructions:
-        'Plumbline knows this codebase\'s module structure and its declared architecture rules. ' +
-        'Before adding an import that crosses into another folder or module, call can_import. ' +
+        'Plumbline knows this codebase\'s folder structure and its declared architecture rules. ' +
+        'Before adding an import that crosses into another folder, call can_import. ' +
         'Call get_architecture to learn the layers and rules, and check_rules after editing to confirm nothing broke.',
     },
   );
@@ -47,21 +49,22 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
     'get_architecture',
     {
       title: 'Get architecture rules',
-      description: 'The intended architecture from the repo\'s architecture file: modules, layers (top to bottom) and dependency rules with their reasons. Read this before structural changes.',
+      description: 'The intended architecture: layers in order and dependency rules with their reasons. Read this before structural changes.',
       inputSchema: {},
     },
     async () => {
       await refresh();
       const c = project.config;
+      const graph = buildModuleGraph(project);
       return text({
         configFile: c.path ?? null,
-        layers: c.layers.map((l, i) => ({ layer: i + 1, modules: l })),
-        layerRule: c.layers.length ? 'A module may only depend on modules in layers below it; modules in the same layer must not depend on each other.' : undefined,
+        layers: c.layers.map((paths, i) => ({ layer: i + 1, paths })),
+        layerRule: c.layers.length ? 'A path covers everything below it. Dependencies between layered paths must point to a lower layer.' : undefined,
         rules: c.rules,
         cycles: c.cycles,
-        explicitModules: c.modules,
-        moduleDepth: c.moduleDepth,
-        modules: [...new Set([...project.files.values()].map((f) => f.module))].sort(),
+        exclude: c.exclude,
+        paths: graph.modules,
+        hints: ruleHints(graph, c),
       });
     },
   );
@@ -70,24 +73,21 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
     'can_import',
     {
       title: 'Check an import before writing it',
-      description: 'Answers whether code in `from` may depend on `to` under the architecture rules, and whether it would create a dependency cycle. Each may be a file path (existing or planned), a folder or a module name.',
+      description: 'Checks a proposed dependency between file or folder paths, including planned files, against architecture rules and cycles.',
       inputSchema: {
-        from: z.string().describe('File, folder or module that would contain the import'),
-        to: z.string().describe('File, folder or module that would be imported'),
+        from: z.string().describe('File or folder path that would contain the import'),
+        to: z.string().describe('File or folder path that would be imported'),
       },
     },
     async ({ from, to }) => {
       await refresh();
       const r = checkImport(project, from, to);
       return text({
-        allowed: r.allowed,
-        fromModule: r.fromModule,
-        toModule: r.toModule,
+        ...r,
         violations: r.violations.map(describeViolation),
-        ...(r.wouldCreateCycle ? { wouldCreateCycle: r.wouldCreateCycle.join(' -> ') } : {}),
         advice: r.allowed
-          ? r.wouldCreateCycle ? 'Allowed by the rules, but it closes a dependency cycle. Prefer moving the shared code down a layer.' : 'Allowed.'
-          : 'Not allowed. Move the code to a module that may depend on the target, invert the dependency (interface in the lower module), or ask the user to change the architecture file.',
+          ? r.wouldCreateCycle ? 'Allowed with a dependency cycle. Consider moving the shared code down a layer.' : 'Allowed.'
+          : 'Move the source to a path permitted to use the target, invert the dependency, or ask the user to revise the architecture.',
       });
     },
   );
@@ -97,12 +97,15 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
     {
       title: 'Check the codebase against the architecture',
       description: 'Lists every layer, rule and cycle violation in the current code, with the imports (file:line) that cause each.',
-      inputSchema: { onlyModule: z.string().optional().describe('Only report violations involving this module') },
+      inputSchema: { onlyPath: z.string().optional().describe('Only report violations involving this file or folder path') },
     },
-    async ({ onlyModule }) => {
+    async ({ onlyPath }) => {
       await refresh();
       let vs = checkGraph(buildModuleGraph(project), project.config);
-      if (onlyModule) vs = vs.filter((v) => v.from === onlyModule || v.to === onlyModule || v.cycle?.includes(onlyModule));
+      if (onlyPath) {
+        const path = normalizeTarget(project, onlyPath);
+        vs = vs.filter((v) => v.edges.some((e) => containsPath(path, e.from) || containsPath(path, e.to)));
+      }
       return text({
         errors: vs.filter((v) => v.severity === 'error').length,
         warnings: vs.filter((v) => v.severity === 'warn').length,
@@ -115,38 +118,34 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
     'get_dsm',
     {
       title: 'Get the dependency structure matrix',
-      description: 'The module-level dependency matrix: modules in dependency order and, for each module, the modules it depends on with import counts.',
+      description: 'The folder and file tree in layer and dependency order, with import counts and cycle flags between siblings.',
       inputSchema: {},
     },
     async () => {
       await refresh();
       const dsm = buildDsm(project);
-      const names = dsm.modules.map((m) => m.name);
-      const rows = dsm.modules.map((m, i) => ({
-        module: m.name,
-        files: m.files,
-        ...(m.layer ? { layer: m.layer } : {}),
-        dependsOn: Object.fromEntries(dsm.cells.filter((c) => c.from === i).sort((a, b) => a.to - b.to).map((c) => [names[c.to], c.weight])),
-      }));
-      return text({ stats: dsm.stats, modules: rows, cycles: dsm.cycles });
+      return text({
+        stats: dsm.stats, nodes: dsm.nodes, cycles: dsm.cycles,
+        cells: dsm.cells.map(({ from, to, weight, violation, cyclic }) => ({ from, to, weight, violation, cyclic })),
+      });
     },
   );
 
   for (const [name, direction, title, description] of [
-    ['who_depends_on', 'in', 'Who depends on this', 'Files and modules that import the target (a file, folder or module). Use it to judge the impact of a change.'],
-    ['dependencies_of', 'out', 'What this depends on', 'Files and modules the target (a file, folder or module) imports.'],
+    ['who_depends_on', 'in', 'Who depends on this', 'Files that import the target file or folder. Use it to judge the impact of a change.'],
+    ['dependencies_of', 'out', 'What this depends on', 'Files imported by the target file or folder.'],
   ] as const) {
     server.registerTool(
       name,
-      { title, description, inputSchema: { target: z.string().describe('File path, folder or module name') } },
+      { title, description, inputSchema: { target: z.string().describe('File or folder path') } },
       async ({ target }) => {
         await refresh();
         const r = dependencies(project, target, direction);
-        if (!r) return { ...text(`No file or module named "${target}". Call get_dsm to list modules.`), isError: true };
+        if (!r) return { ...text(`No scanned file or folder at "${target}". Call get_dsm to list paths.`), isError: true };
         return text({
           target: r.target,
           kind: r.kind,
-          modules: r.modules.map((m) => ({ module: m.module, count: m.imports.length, imports: m.imports.slice(0, 30).map((e) => `${e.from}:${e.line} -> ${e.to}`) })),
+          paths: r.paths.map((m) => ({ path: m.path, count: m.imports.length, imports: m.imports.slice(0, 30).map((e) => `${e.from}:${e.line} -> ${e.to}`) })),
         });
       },
     );
@@ -154,12 +153,12 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
 
   server.registerTool(
     'find_cycles',
-    { title: 'Find dependency cycles', description: 'Groups of modules that depend on each other, directly or indirectly.', inputSchema: {} },
+    { title: 'Find dependency cycles', description: 'Groups of architecture paths that depend on each other, directly or indirectly.', inputSchema: {} },
     async () => {
       await refresh();
       const graph = buildModuleGraph(project);
       return text(findCycles(graph).map((cycle) => ({
-        modules: cycle,
+        paths: cycle,
         imports: cycle.flatMap((a) => cycle.flatMap((b) => graph.deps.get(a)?.get(b) ?? [])).slice(0, 30).map((e) => `${e.from}:${e.line} -> ${e.to}`),
       })));
     },

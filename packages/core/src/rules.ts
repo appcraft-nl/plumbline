@@ -1,6 +1,6 @@
-import type { PlumblineConfig, Severity } from './config.js';
+import type { PlumblineConfig, Rule, Severity } from './config.js';
 import { findCycles, type ModuleGraph } from './graph.js';
-import { matchModule } from './modules.js';
+import { covers, layerIndex } from './modules.js';
 import type { Edge } from './project.js';
 
 export interface Violation {
@@ -18,8 +18,31 @@ export interface Violation {
   edges: Edge[];
 }
 
-export function layerIndex(config: PlumblineConfig, module: string): number {
-  return config.layers.findIndex((layer) => layer.some((p) => matchModule(p, module)));
+function denies(rule: Rule, to: string): boolean {
+  return rule.deny?.some((p) => covers(p, to)) ?? false;
+}
+
+function forbids(rule: Rule, to: string): boolean {
+  return denies(rule, to) || (rule.allow !== undefined && !rule.allow.some((p) => covers(p, to)));
+}
+
+/** Rules whose prohibited pairs are already covered by layers among the scanned paths. */
+export function ruleHints(graph: ModuleGraph, config: PlumblineConfig): string[] {
+  if (!config.layers.length) return [];
+  const paths = graph.modules.map((path) => ({ path, layer: layerIndex(config, path) }));
+  return config.rules.flatMap((rule, index) => {
+    const sources = paths.filter(({ path }) => covers(rule.from, path));
+    const targets = paths.filter(({ path }) => forbids(rule, path));
+    let redundant = false;
+    for (const from of sources) {
+      for (const to of targets) {
+        if (from.path === to.path) continue;
+        if (from.layer < 0 || to.layer < 0 || to.layer > from.layer) return [];
+        redundant = true;
+      }
+    }
+    return redundant ? [`Rule ${index + 1} (${rule.name ?? rule.from}) is already covered by the layers for scanned paths.`] : [];
+  });
 }
 
 /** Checks one module-level dependency against layers and rules. Edges are attached as evidence. */
@@ -42,11 +65,9 @@ export function checkPair(config: PlumblineConfig, from: string, to: string, edg
     }
   }
   for (const rule of config.rules) {
-    if (!matchModule(rule.from, from)) continue;
-    const denied = rule.deny?.some((p) => matchModule(p, to)) ?? false;
-    const notAllowed = rule.allow ? !rule.allow.some((p) => matchModule(p, to)) : false;
-    if (denied || notAllowed) {
-      const label = rule.name ?? (denied ? `${rule.from} must not depend on ${rule.deny!.join(', ')}` : `${rule.from} may only depend on ${rule.allow!.join(', ')}`);
+    if (!covers(rule.from, from)) continue;
+    if (forbids(rule, to)) {
+      const label = rule.name ?? (denies(rule, to) ? `${rule.from} must not depend on ${rule.deny!.join(', ')}` : `${rule.from} may only depend on ${rule.allow!.join(', ')}`);
       out.push({
         kind: 'rule', severity: rule.severity ?? 'error', from, to, edges, reason: rule.reason,
         message: `${from} depends on ${to}, which breaks the rule "${label}"`,

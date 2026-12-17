@@ -2,7 +2,7 @@ import { cpSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildDsm, buildModuleGraph, checkGraph, checkImport, dependencies } from '@plumbline/core';
+import { buildDsm, buildModuleGraph, checkGraph, checkImport, dependencies, orderModules } from '@plumbline/core';
 import { openProject } from '../src/index.js';
 
 const repo = join(import.meta.dirname, '../../..');
@@ -22,28 +22,28 @@ describe('TypeScript example', () => {
   it('reports the layer violation, the rule violation and the cycle', async () => {
     const p = await openProject(example('ts-shop'));
     const dsm = buildDsm(p);
-    expect(dsm.modules.map((m) => m.name)).toEqual(['ui', 'app', 'infra', 'domain']);
+    expect(dsm.nodes[0]?.children.map((m) => m.path)).toEqual(['src/ui', 'src/app', 'src/infra', 'src/domain']);
     expect(messages(dsm.violations)).toEqual([
-      'dependency cycle between domain, infra',
-      'domain (layer 4) depends on infra (layer 3), but layers may only depend on layers below them',
-      'ui depends on domain, which breaks the rule "UI goes through the application layer"',
+      'dependency cycle between src/domain, src/infra',
+      'src/domain (layer 4) depends on src/infra (layer 3), but layers may only depend on layers below them',
+      'src/ui depends on src/domain, which breaks the rule "UI goes through the application layer"',
     ]);
   });
 
   it('answers can-import before code is written', async () => {
     const p = await openProject(example('ts-shop'));
     expect(checkImport(p, 'src/app/new-feature.ts', 'src/domain/order.ts').allowed).toBe(true);
-    const bad = checkImport(p, 'src/ui/Cart.tsx', 'infra');
+    const bad = checkImport(p, 'src/ui/Cart.tsx', 'src/infra');
     expect(bad.allowed).toBe(false);
-    expect(bad.fromModule).toBe('ui');
+    expect(bad.fromPaths).toEqual(['src/ui']);
     expect(bad.violations[0]?.reason).toMatch(/Screens/);
-    expect(checkImport(p, 'infra', 'app').wouldCreateCycle).toEqual(['infra', 'app', 'infra']);
+    expect(checkImport(p, 'src/infra', 'src/app').wouldCreateCycle).toEqual(['src/infra', 'src/app', 'src/infra']);
   });
 
   it('lists dependents', async () => {
     const p = await openProject(example('ts-shop'));
     const r = dependencies(p, 'src/domain/pricing.ts', 'in')!;
-    expect(r.modules.map((m) => m.module).sort()).toEqual(['domain', 'infra', 'ui']); // domain/order.ts uses it too
+    expect(r.paths.map((m) => m.path).sort()).toEqual(['src/domain/order.ts', 'src/infra/mailer.js', 'src/ui/App.tsx']);
   });
 });
 
@@ -63,7 +63,8 @@ describe('Go example', () => {
   it('resolves module imports to package folders and is clean', async () => {
     const p = await openProject(example('go-shop'));
     const dsm = buildDsm(p);
-    expect(dsm.modules.map((m) => m.name)).toEqual(['server', 'internal/handlers', 'internal/store', 'internal/model']);
+    expect(dsm.nodes.map((m) => m.path)).toEqual(['cmd', 'internal']);
+    expect(dsm.nodes[1]?.children.map((m) => m.path)).toEqual(['internal/handlers', 'internal/store', 'internal/model']);
     expect(dsm.violations).toEqual([]);
     expect(dsm.stats.externalImports).toBe(2); // net/http twice
   });
@@ -74,7 +75,9 @@ describe('Plumbline itself', () => {
     const p = await openProject(repo);
     const dsm = buildDsm(p);
     expect(dsm.violations).toEqual([]);
-    expect(dsm.modules.map((m) => m.name)).toContain('core');
+    expect(orderModules(buildModuleGraph(p), p.config)).toEqual([
+      'packages/cli', 'packages/lang-go', 'packages/lang-python', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
+    ]);
   });
 });
 
@@ -113,7 +116,7 @@ describe('incremental updates', () => {
     expect(errors()).toBe(1);
 
     // Changing the architecture file re-evaluates everything without re-parsing.
-    writeFileSync(join(dir, 'architecture.yml'), 'include: [src]\nmodules:\n  ui: src/ui\n  app: src/app\n  domain: src/domain\n  infra: src/infra\n');
+    writeFileSync(join(dir, 'architecture.yml'), 'cycles: off\n');
     r = await p.update(['architecture.yml']);
     expect(r.configChanged).toBe(true);
     expect(r.parsed).toEqual([]);

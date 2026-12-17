@@ -60,7 +60,7 @@ export async function watch(o: WatchOptions): Promise<never> {
     },
   });
   live.publish('dsm', dsm);
-  console.log(`Watching ${o.root}: ${dsm.stats.files} files, ${dsm.stats.modules} modules, ${dsm.stats.errors} errors.`);
+  console.log(`Watching ${o.root}: ${dsm.stats.files} files, ${dsm.stats.folders} folders, ${dsm.stats.errors} errors.`);
   console.log(`Live matrix at ${live.url}`);
   if (o.open) openInBrowser(live.url);
 
@@ -89,7 +89,7 @@ export async function watchDetached(o: WatchOptions): Promise<number> {
   // The server has analysed the project already: ask it rather than scanning again here.
   const s = (await (await fetch(new URL(STATS, url))).json()) as Dsm['stats'];
   console.log(`Live matrix at ${url}${reused ? ' (already running)' : ''}`);
-  console.log(`${s.files} files, ${s.modules} modules, ${s.errors} errors, ${s.warnings} warnings.`);
+  console.log(`${s.files} files, ${s.folders} folders, ${s.errors} errors, ${s.warnings} warnings.`);
   console.log(dim(`Runs in the background until no page has been open for 10 minutes, or \`plumbline watch --stop\`. Log: ${log}`));
   return 0;
 }

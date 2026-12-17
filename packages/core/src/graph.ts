@@ -1,5 +1,5 @@
 import type { PlumblineConfig } from './config.js';
-import { matchModule } from './modules.js';
+import { layerIndex } from './modules.js';
 import type { Edge, Project } from './project.js';
 
 /** Module-level dependency graph with the file-level edges behind each module pair. */
@@ -35,7 +35,9 @@ export function weight(edges: Edge[]): number {
 }
 
 /** Strongly connected components (Tarjan). Components with more than one module are cycles. */
-export function stronglyConnected(graph: ModuleGraph): string[][] {
+type Adjacency = Pick<ModuleGraph, 'modules' | 'deps'>;
+
+export function stronglyConnected(graph: Adjacency): string[][] {
   let index = 0;
   const idx = new Map<string, number>();
   const low = new Map<string, number>();
@@ -71,7 +73,7 @@ export function stronglyConnected(graph: ModuleGraph): string[][] {
   return out;
 }
 
-export function findCycles(graph: ModuleGraph): string[][] {
+export function findCycles(graph: Adjacency): string[][] {
   return stronglyConnected(graph).filter((c) => c.length > 1);
 }
 
@@ -80,13 +82,27 @@ export function findCycles(graph: ModuleGraph): string[][] {
  * further right: users first, the things they use last. Declared layers win over inferred order.
  */
 export function orderModules(graph: ModuleGraph, config: PlumblineConfig): string[] {
-  const comps = stronglyConnected(graph);
+  return orderPaths(graph, (path) => {
+    const index = layerIndex(config, path);
+    return index === -1 ? Infinity : index;
+  });
+}
+
+export function orderPaths(graph: Adjacency, layerOf: (path: string) => number): string[] {
+  const layers = new Map(graph.modules.map((path) => [path, layerOf(path)]));
+  // Cross-layer edges cannot change ordering. Ignore them when ranking nodes of equal priority.
+  const deps: Adjacency['deps'] = new Map();
+  for (const [from, row] of graph.deps) {
+    const peers = new Map([...row].filter(([to]) => layers.get(from) === layers.get(to)));
+    if (peers.size) deps.set(from, peers);
+  }
+  const comps = stronglyConnected({ modules: graph.modules, deps });
   const compOf = new Map<string, number>();
   comps.forEach((c, i) => c.forEach((m) => compOf.set(m, i)));
   // Topological order of the condensation, dependents first (Kahn on in-degree).
   const indeg = new Array<number>(comps.length).fill(0);
   const succ = comps.map(() => new Set<number>());
-  for (const [from, row] of graph.deps) {
+  for (const [from, row] of deps) {
     for (const to of row.keys()) {
       const a = compOf.get(from)!;
       const b = compOf.get(to)!;
@@ -106,9 +122,5 @@ export function orderModules(graph: ModuleGraph, config: PlumblineConfig): strin
     for (const m of comps[i]!) topo.set(m, pos++);
     for (const j of succ[i]!) if (--indeg[j]! === 0) ready.push(j);
   }
-  const layerOf = (m: string) => {
-    const i = config.layers.findIndex((layer) => layer.some((p) => matchModule(p, m)));
-    return i === -1 ? config.layers.length : i;
-  };
-  return [...graph.modules].sort((a, b) => layerOf(a) - layerOf(b) || topo.get(a)! - topo.get(b)! || a.localeCompare(b));
+  return [...graph.modules].sort((a, b) => layers.get(a)! - layers.get(b)! || topo.get(a)! - topo.get(b)!);
 }
