@@ -225,9 +225,14 @@
     var c = visible.findIndex(function (entry) { return entry.node.path === from; });
     matrix.querySelector('tr[data-row="' + r + '"] td[data-col="' + c + '"]')?.classList.add('sel');
     var cell = cells.get(cellKey(from, to));
-    var fromLabel = nodes.get(from)?.kind === 'file' ? fileLabel(from, from) : esc(from);
-    var toLabel = nodes.get(to)?.kind === 'file' ? fileLabel(to, to) : esc(to);
-    var h = '<h2>Details</h2><p><b>' + fromLabel + '</b> → <b>' + toLabel + '</b></p>';
+    var fromFile = nodes.get(from)?.kind === 'file';
+    var toFile = nodes.get(to)?.kind === 'file';
+    var h = '<h2>Details</h2>';
+    if (!cell?.edges.length || !fromFile || !toFile) {
+      var fromLabel = fromFile ? fileLabel(from, from) : esc(from);
+      var toLabel = toFile ? fileLabel(to, to) : esc(to);
+      h += '<p><b>' + fromLabel + '</b> → <b>' + toLabel + '</b></p>';
+    }
     if (!cell) { detail.innerHTML = h + '<p>No imports.</p>'; return; }
     h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + '</p>';
     if (cell.cyclic) h += '<p><span class="tag warn">cycle</span>These sibling paths are in the same dependency cycle.</p>';

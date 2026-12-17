@@ -130,4 +130,26 @@ describe('renderHtml', () => {
     expect(fetch).toHaveBeenCalledWith('/open-file?path=' + path, { method: 'POST' });
     expect(detail.innerHTML).toBe(details);
   });
+
+  it.each([
+    { to: 'shared.ts', kind: 'file', summary: false },
+    { to: 'lib', kind: 'folder', summary: true },
+  ] as const)('shows import evidence and the expected summary for a $kind cell', ({ to, kind, summary }) => {
+    const targetPath = kind === 'folder' ? 'lib/shared.ts' : to;
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [
+        { path: 'index.ts', kind: 'file', children: [], files: 1 },
+        { path: to, kind, children: kind === 'folder' ? [{ path: targetPath, kind: 'file', children: [], files: 1 }] : [], files: 1 },
+      ],
+      cells: [{ from: 'index.ts', to, weight: 1, violations: [], edges: [['index.ts', targetPath, 8]] }],
+    };
+    const { Button, click, detail } = renderPage(tree);
+    click(new Button({ pair: '0', row: '1' }));
+    expect(detail.innerHTML).toContain('1 import');
+    expect(detail.innerHTML).toContain('>index.ts:8</button>');
+    expect(detail.innerHTML.split('>' + targetPath + '</button>')).toHaveLength(2);
+    expect(detail.innerHTML.includes('>index.ts</button>')).toBe(summary);
+    expect(detail.innerHTML.includes('<b>lib</b>')).toBe(summary);
+  });
 });
