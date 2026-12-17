@@ -22,10 +22,13 @@ function renderPage(data: Dsm, live = false) {
   const rowButton = new Button({ folder: '0' });
   const storage = new Map<string, string>();
   const fetch = vi.fn(async () => ({ ok: true }));
-  const listeners = new Map<string, (event: { target: Button }) => void>();
+  type PageEvent = Partial<Omit<PointerEvent & KeyboardEvent, 'target'>> & { target?: Button };
+  const listeners = new Map<string, (event: PageEvent) => void>();
+  const listen = (id: string, type: string, handler: (event: PageEvent) => void) => listeners.set(id + ':' + type, handler);
+  const dispatch = (id: string, type: string, event: PageEvent = {}) => listeners.get(id + ':' + type)?.(event);
   const element = (id: string) => ({
     innerHTML: '', value: '', checked: true,
-    addEventListener(type: string, handler: (event: { target: Button }) => void) { listeners.set(id + ':' + type, handler); },
+    addEventListener(type: string, handler: (event: PageEvent) => void) { listen(id, type, handler); },
     querySelector(selector: string) {
       if (selector.startsWith('thead ')) return columnButton;
       if (selector.startsWith('tbody ')) return rowButton;
@@ -35,19 +38,41 @@ function renderPage(data: Dsm, live = false) {
   const matrix = element('matrix');
   const detail = element('detail');
   const doc = element('document');
+  const layoutStyle = new Map<string, string>();
+  const handleAttributes = new Map<string, string>();
+  let capturedPointer: number | undefined;
+  const elements: Record<string, ReturnType<typeof element> & Record<string, unknown>> = {
+    matrix, detail,
+    'matrix-layout': { ...element('matrix-layout'), style: { setProperty: layoutStyle.set.bind(layoutStyle) } },
+    'sidebar-resize': {
+      ...element('sidebar-resize'),
+      setAttribute: handleAttributes.set.bind(handleAttributes),
+      setPointerCapture(pointerId: number) { capturedPointer = pointerId; },
+      hasPointerCapture(pointerId: number) { return capturedPointer === pointerId; },
+    },
+  };
+  const viewport = { clientWidth: 1200 };
   const context = {
-    window: {},
-    document: { ...doc, getElementById: (id: string) => id === 'matrix' ? matrix : id === 'detail' ? detail : element(id) },
+    window: element('window'),
+    document: { ...doc, documentElement: viewport, getElementById: (id: string) => elements[id] ?? element(id) },
     localStorage: { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) },
     EventSource: class { addEventListener() {} },
     Element: Button, HTMLButtonElement: Button, fetch,
   };
   for (const match of renderHtml(data, { live }).matchAll(/<script>([\s\S]*?)<\/script>/g)) runInNewContext(match[1], context);
   const click = (target: Button) => {
-    listeners.get('matrix:click')?.({ target });
-    listeners.get('document:click')?.({ target });
+    dispatch('matrix', 'click', { target });
+    dispatch('document', 'click', { target });
   };
-  return { Button, columnButton, rowButton, storage, matrix, detail, click, fetch };
+  const resizeViewport = (width: number) => {
+    viewport.clientWidth = width;
+    dispatch('window', 'resize');
+  };
+  return {
+    Button, columnButton, rowButton, storage, matrix, detail, click, fetch,
+    layoutStyle, handleAttributes, dispatch, resizeViewport,
+    releasePointer() { capturedPointer = undefined; },
+  };
 }
 
 describe('renderHtml', () => {
@@ -69,6 +94,52 @@ describe('renderHtml', () => {
     expect(live).toBeGreaterThan(-1);
     expect(live).toBeLessThan(html.indexOf('var dsm = window.__DSM__'));
     expect(html).not.toContain('<!-- live -->');
+  });
+
+  it.each([false, true])('resizes the sidebar by dragging the separator (live: %s)', (live) => {
+    const { dispatch, layoutStyle, handleAttributes, releasePointer } = renderPage(dsm, live);
+    const pointer = { pointerId: 1, isPrimary: true, button: 0 };
+    const dragTo = (clientX: number) => dispatch('sidebar-resize', 'pointermove', { ...pointer, clientX });
+
+    expect(renderHtml(dsm, { live })).toMatch(/id="sidebar-resize"[^>]*role="separator"[^>]*aria-controls="sidebar"/);
+    expect(layoutStyle.get('--sidebar-width')).toBe('360px');
+    dragTo(740);
+    expect(layoutStyle.get('--sidebar-width')).toBe('360px');
+
+    dispatch('sidebar-resize', 'pointerdown', { ...pointer, clientX: 800 });
+    dragTo(740);
+    expect(layoutStyle.get('--sidebar-width')).toBe('420px');
+    expect(handleAttributes.get('aria-valuenow')).toBe('420');
+    dragTo(400);
+    expect(layoutStyle.get('--sidebar-width')).toBe('600px');
+    dragTo(1000);
+    expect(layoutStyle.get('--sidebar-width')).toBe('240px');
+    releasePointer();
+    dragTo(740);
+    expect(layoutStyle.get('--sidebar-width')).toBe('240px');
+  });
+
+  it('resizes the sidebar by keyboard and clamps it when the viewport shrinks', () => {
+    const { dispatch, layoutStyle, handleAttributes, resizeViewport } = renderPage(dsm);
+    const preventDefault = vi.fn();
+    const press = (key: string) => dispatch('sidebar-resize', 'keydown', { key, preventDefault });
+
+    press('Tab');
+    expect(preventDefault).not.toHaveBeenCalled();
+    press('ArrowLeft');
+    expect(layoutStyle.get('--sidebar-width')).toBe('380px');
+    press('ArrowRight');
+    expect(layoutStyle.get('--sidebar-width')).toBe('360px');
+    press('Home');
+    expect(layoutStyle.get('--sidebar-width')).toBe('240px');
+    press('End');
+    expect(layoutStyle.get('--sidebar-width')).toBe('600px');
+    expect(preventDefault).toHaveBeenCalledTimes(4);
+    resizeViewport(1050);
+    expect(handleAttributes.get('aria-valuemax')).toBe('525');
+    expect(layoutStyle.get('--sidebar-width')).toBe('525px');
+    resizeViewport(1200);
+    expect(layoutStyle.get('--sidebar-width')).toBe('600px');
   });
 
   it('collapses and expands both axes from a column header', () => {

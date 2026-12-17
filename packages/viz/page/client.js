@@ -253,6 +253,63 @@
       (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + edgeList(edges);
   }
 
+  function setupSidebarResize() {
+    var layout = $('matrix-layout');
+    var handle = $('sidebar-resize');
+    var minWidth = 240;
+    var preferredWidth = 360;
+    var startX = 0;
+    var startWidth = preferredWidth;
+
+    function maxWidth() {
+      return Math.max(minWidth, Math.floor(document.documentElement.clientWidth / 2));
+    }
+
+    /** @param {number} width */
+    function clampWidth(width) {
+      return Math.min(maxWidth(), Math.max(minWidth, Math.round(width)));
+    }
+
+    function applyWidth() {
+      var width = clampWidth(preferredWidth);
+      layout.style.setProperty('--sidebar-width', width + 'px');
+      handle.setAttribute('aria-valuemax', String(maxWidth()));
+      handle.setAttribute('aria-valuenow', String(width));
+    }
+
+    /** @param {number} width */
+    function resizeTo(width) {
+      preferredWidth = clampWidth(width);
+      applyWidth();
+    }
+
+    handle.addEventListener('pointerdown', function (e) {
+      if (!e.isPrimary || e.button !== 0) return;
+      startX = e.clientX;
+      startWidth = clampWidth(preferredWidth);
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', function (e) {
+      if (!handle.hasPointerCapture(e.pointerId)) return;
+      resizeTo(startWidth + startX - e.clientX);
+    });
+    handle.addEventListener('keydown', function (e) {
+      var width = clampWidth(preferredWidth);
+      switch (e.key) {
+        case 'ArrowLeft': width += 20; break;
+        case 'ArrowRight': width -= 20; break;
+        case 'Home': width = minWidth; break;
+        case 'End': width = maxWidth(); break;
+        default: return;
+      }
+      e.preventDefault();
+      resizeTo(width);
+    });
+    handle.setAttribute('aria-valuemin', String(minWidth));
+    window.addEventListener('resize', applyWidth);
+    applyWidth();
+  }
+
   /** @param {Event} e @param {string} selector */
   var closest = function (e, selector) { return /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(selector)); };
   matrix.addEventListener('mouseover', function (e) {
@@ -287,6 +344,7 @@
   });
   filterInput.addEventListener('input', render);
   weightsInput.addEventListener('change', render);
+  setupSidebarResize();
   indexData();
   render();
 

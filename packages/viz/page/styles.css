@@ -7,8 +7,16 @@ header{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:center;justify-cont
 .mark{width:3px;height:22px;background:var(--ink);position:relative}.mark:after{content:"";position:absolute;left:-4px;bottom:-6px;width:11px;height:8px;background:var(--ink);clip-path:polygon(50% 100%,0 0,100% 0)}
 .stats{display:flex;gap:20px;flex-wrap:wrap}.stat b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.stat span{color:var(--muted);font-size:12px}
 .stat.err b{color:var(--err)}.stat.warn b{color:var(--warn)}
-main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:16px 24px}
-@media (max-width:1000px){main{grid-template-columns:1fr}}
+main{display:grid;grid-template-columns:minmax(0,1fr) 16px var(--sidebar-width,360px);padding:16px 24px}
+#sidebar{min-width:0;overflow-wrap:anywhere}
+#sidebar-resize{position:relative;cursor:col-resize;touch-action:none;user-select:none}
+#sidebar-resize::before{content:"";position:absolute;inset:0 auto 0 7px;width:2px;border-radius:2px;background:var(--line)}
+#sidebar-resize:is(:hover,:active,:focus-visible)::before{background:var(--dep)}
+#sidebar-resize:focus-visible{outline:2px solid var(--dep);outline-offset:-2px;border-radius:4px}
+@media (max-width:1000px){
+  main{grid-template-columns:minmax(0,1fr);gap:16px}
+  #sidebar-resize{display:none}
+}
 @media (max-width:540px){
   header,main{padding-inline:16px}
   .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px;width:100%}

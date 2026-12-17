@@ -11,7 +11,7 @@
   <div class="brand"><span class="mark" aria-hidden="true"></span><h1>{{title}}</h1></div>
   <div id="stats" class="stats"></div>
 </header>
-<main>
+<main id="matrix-layout">
   <section class="matrix-wrap" aria-label="Dependency matrix">
     <div class="toolbar">
       <input id="filter" type="search" placeholder="Filter paths" aria-label="Filter paths">
@@ -27,7 +27,9 @@
     <p id="file-open-status" class="hint" role="status" hidden></p>
     <div class="scroller"><table id="matrix"></table></div>
   </section>
-  <aside>
+  <div id="sidebar-resize" role="separator" aria-controls="sidebar" aria-orientation="vertical"
+    aria-label="Details and violations" tabindex="0"></div>
+  <aside id="sidebar">
     <section id="detail" class="panel" aria-live="polite"><h2>Details</h2><p class="muted">Select a file, cell or violation.</p></section>
     <section class="panel"><h2>Violations</h2><ul id="violations" class="vlist"></ul></section>
   </aside>
