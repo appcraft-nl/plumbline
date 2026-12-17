@@ -24,6 +24,12 @@ async function fixture(files: Record<string, string>) {
   return openProject(root);
 }
 
+it('prints CLI help and exits successfully', () => {
+  const help = cli(import.meta.dirname, '--help');
+  expect(help.status, help.stderr).toBe(0);
+  expect(help.stdout).toContain('Usage: plumbline <command> [options]');
+});
+
 describe('scan defaults', () => {
   it('skips each language’s test files in scans and incremental updates', async () => {
     const skipped = ['demo.test.ts', 'demo.spec.js', 'test/helpers.ts', 'tests/helpers.py', 'main_test.go', 'test_main.py'];

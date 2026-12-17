@@ -7,11 +7,12 @@
   /** @param {string} id */
   var $ = function (id) { return /** @type {HTMLElement} */ (document.getElementById(id)); };
   var matrix = $('matrix');
+  var detail = $('detail');
   var filterInput = /** @type {HTMLInputElement} */ ($('filter'));
   var weightsInput = /** @type {HTMLInputElement} */ ($('showWeights'));
   /** @param {unknown} s */
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
-  /** @type {{ from: string, to: string } | null} */
+  /** @type {{ from: string, to: string } | { path: string } | null} */
   var selected = null;
   /** @type {'live' | 'reconnecting' | null} */
   var liveStatus = null;
@@ -44,10 +45,15 @@
 
   /** @param {string} path @param {string} name @param {string} [cls] */
   function fileLabel(path, name, cls) {
-    var attr = cls ? ' class="' + cls + '"' : '';
-    if (!window.livePage) return '<span' + attr + '>' + esc(name) + '</span>';
-    return '<button type="button"' + attr + ' data-open-file="' + esc(encodeURIComponent(path)) +
-      '" title="Open ' + esc(path) + '" aria-label="Open ' + esc(name) + '">' + esc(name) + '</button>';
+    var encoded = esc(encodeURIComponent(path));
+    var controls = '<button type="button" class="file-link" data-file="' + encoded +
+      '" title="Show dependencies for ' + esc(path) + '">' + esc(name) + '</button>';
+    if (window.livePage) {
+      var open = 'Open ' + esc(path) + ' in editor';
+      controls += '<button type="button" class="edit-file" data-open-file="' + encoded +
+        '" title="' + open + '" aria-label="' + open + '"><span aria-hidden="true">&#9998;</span></button>';
+    }
+    return cls ? '<span class="file-header ' + cls + '">' + controls + '</span>' : controls;
   }
 
   function indexData() {
@@ -88,8 +94,8 @@
     return result;
   }
 
-  /** @param {number} index */
-  function toggle(index) {
+  /** @param {number} index @param {boolean} fromColumn */
+  function toggle(index, fromColumn) {
     var entry = visible[index];
     /** @type {DsmNode | null} */
     var node = entry.node;
@@ -102,7 +108,7 @@
     try { localStorage.setItem(storageKey, JSON.stringify(Array.from(expanded))); } catch { /* Optional persistence. */ }
     render();
     var next = visible.findIndex(function (item) { return item.node.path === path; });
-    var button = matrix.querySelector('button[data-folder="' + next + '"]');
+    var button = matrix.querySelector((fromColumn ? 'thead' : 'tbody') + ' button[data-folder="' + next + '"]');
     if (button instanceof HTMLButtonElement) button.focus({ preventScroll: true });
   }
 
@@ -120,9 +126,11 @@
     var h = '<thead><tr><th scope="col" class="name">Path</th>';
     visible.forEach(function (entry, j) {
       var node = entry.node;
-      var name = node.kind === 'file' ? fileLabel(node.path, label(node), 'vname') : '<span class="vname">' + esc(label(node)) + '</span>';
-      h += '<th scope="col" class="col' + (entry.open ? ' open-band' : '') + '" title="' + esc(entry.node.path) +
-        '" data-col="' + j + '">' + name + '</th>';
+      var control = node.kind === 'folder'
+        ? '<button type="button" class="folder vname" data-folder="' + j + '" aria-expanded="' + entry.open + '">' + esc(label(node)) + '</button>'
+        : fileLabel(node.path, label(node), 'vname');
+      h += '<th scope="col" class="col' + (entry.open ? ' open-band' : '') + '" title="' + esc(node.path) +
+        '" data-col="' + j + '" style="--depth:' + entry.depth + '">' + control + '</th>';
     });
     h += '</tr></thead><tbody>';
     visible.forEach(function (entry, i) {
@@ -166,10 +174,11 @@
     });
     $('violations').innerHTML = vl || '<li class="muted">No violations.</li>';
     if (selected) {
-      if (nodes.has(selected.from) && nodes.has(selected.to)) showPair(selected.from, selected.to);
+      if ('path' in selected && nodes.has(selected.path)) showFile(selected.path);
+      else if ('from' in selected && nodes.has(selected.from) && nodes.has(selected.to)) showPair(selected.from, selected.to);
       else {
         selected = null;
-        $('detail').innerHTML = '<h2>Details</h2><p class="muted">Select a cell or a violation.</p>';
+        detail.innerHTML = '<h2>Details</h2><p class="muted">Select a file, cell or violation.</p>';
       }
     }
   }
@@ -189,6 +198,25 @@
     }).join('') + '</ul>';
   }
 
+  /** @param {string} path */
+  function showFile(path) {
+    selected = { path: path };
+    matrix.querySelector('td.sel')?.classList.remove('sel');
+    /** @type {DsmCell['edges']} */
+    var outgoing = [];
+    /** @type {DsmCell['edges']} */
+    var incoming = [];
+    for (var cell of dsm.cells) {
+      for (var edge of cell.edges) {
+        if (edge[0] === path) outgoing.push(edge);
+        if (edge[1] === path) incoming.push(edge);
+      }
+    }
+    detail.innerHTML = '<h2 tabindex="-1">Dependencies</h2><p><b>' + esc(path) + '</b></p>' +
+      '<h3>Imports</h3>' + (outgoing.length ? edgeList(outgoing) : '<p class="muted">No imports.</p>') +
+      '<h3>Imported by</h3>' + (incoming.length ? edgeList(incoming) : '<p class="muted">No files import this file.</p>');
+  }
+
   /** @param {string} from @param {string} to */
   function showPair(from, to) {
     selected = { from: from, to: to };
@@ -200,14 +228,14 @@
     var fromLabel = nodes.get(from)?.kind === 'file' ? fileLabel(from, from) : esc(from);
     var toLabel = nodes.get(to)?.kind === 'file' ? fileLabel(to, to) : esc(to);
     var h = '<h2>Details</h2><p><b>' + fromLabel + '</b> → <b>' + toLabel + '</b></p>';
-    if (!cell) { $('detail').innerHTML = h + '<p>No imports.</p>'; return; }
+    if (!cell) { detail.innerHTML = h + '<p>No imports.</p>'; return; }
     h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + '</p>';
     if (cell.cyclic) h += '<p><span class="tag warn">cycle</span>These sibling paths are in the same dependency cycle.</p>';
     cell.violations.forEach(function (i) {
       var v = dsm.violations[i];
       h += '<p>' + violationLabel(v) + (v.reason ? '<br><span class="reason">' + esc(v.reason) + '</span>' : '') + '</p>';
     });
-    $('detail').innerHTML = h + edgeList(cell.edges);
+    detail.innerHTML = h + edgeList(cell.edges);
   }
 
   /** @param {number} k */
@@ -216,7 +244,7 @@
     selected = null;
     matrix.querySelector('td.sel')?.classList.remove('sel');
     var edges = v.edges.map(function (e) { return /** @type {[string, string, number]} */ ([e.from, e.to, e.line]); });
-    $('detail').innerHTML = '<h2>Details</h2><p>' + violationLabel(v) + '</p>' +
+    detail.innerHTML = '<h2>Details</h2><p>' + violationLabel(v) + '</p>' +
       (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + edgeList(edges);
   }
 
@@ -235,11 +263,18 @@
   matrix.addEventListener('click', function (e) {
     var button = closest(e, 'button');
     if (!button) return;
-    if (button.dataset.folder !== undefined) toggle(Number(button.dataset.folder));
+    if (button.dataset.folder !== undefined) toggle(Number(button.dataset.folder), button.closest('thead') !== null);
+    if (button.dataset.file !== undefined) showFile(decodeURIComponent(button.dataset.file));
     if (button.dataset.pair !== undefined) {
       var row = closest(e, 'tr');
       showPair(visible[Number(button.dataset.pair)].node.path, visible[Number(row?.dataset.row)].node.path);
     }
+  });
+  detail.addEventListener('click', function (e) {
+    var path = closest(e, 'button[data-file]')?.dataset.file;
+    if (path === undefined) return;
+    showFile(decodeURIComponent(path));
+    detail.querySelector('h2')?.focus();
   });
   $('violations').addEventListener('click', function (e) {
     var button = closest(e, 'button[data-violation]');
