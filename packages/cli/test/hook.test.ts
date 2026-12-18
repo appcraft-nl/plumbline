@@ -1,18 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bin, example, tempDir } from './helpers.js';
 
-const bin = join(import.meta.dirname, '../dist/bin.js');
-const repo = join(import.meta.dirname, '../../..');
 let project = '';
 
 beforeAll(() => {
-  project = mkdtempSync(join(tmpdir(), 'plumbline-hook-'));
+  project = tempDir('hook');
   mkdirSync(join(project, '.git'));
-  cpSync(join(repo, 'examples/ts-shop'), join(project, 'shop'), { recursive: true });
-  cpSync(join(repo, 'examples/ts-shop'), join(project, 'alternate'), { recursive: true });
+  cpSync(example('ts-shop'), join(project, 'shop'), { recursive: true });
+  cpSync(example('ts-shop'), join(project, 'alternate'), { recursive: true });
   renameSync(join(project, 'alternate/architecture.yml'), join(project, 'alternate/plumbline.yaml'));
   writeFileSync(join(project, 'loose.ts'), "import './shop/src/infra/db';\n");
 });

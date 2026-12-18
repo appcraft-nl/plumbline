@@ -1,12 +1,10 @@
-import { cpSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildDsm, buildModuleGraph, checkGraph, checkImport, dependencies, orderModules } from '@plumbline/core';
 import { openProject } from '../src/index.js';
+import { example, repo, tempDir } from './helpers.js';
 
-const repo = join(import.meta.dirname, '../../..');
-const example = (name: string) => join(repo, 'examples', name);
 const messages = (vs: { message: string }[]) => vs.map((v) => v.message).sort();
 
 describe('TypeScript example', () => {
@@ -86,7 +84,7 @@ describe('incremental updates', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it('re-parses only changed files and keeps the matrix current', async () => {
-    dir = mkdtempSync(join(tmpdir(), 'plumbline-'));
+    dir = tempDir('example');
     cpSync(example('ts-shop'), dir, { recursive: true });
     const p = await openProject(dir);
     const errors = () => checkGraph(buildModuleGraph(p), p.config).filter((v) => v.severity === 'error').length;

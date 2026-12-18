@@ -1,5 +1,5 @@
 // Terminal output: colours (off when not a TTY or with NO_COLOR) and how a violation is printed.
-import type { Violation } from '@plumbline/core';
+import { formatEdge, type Violation } from '@plumbline/core';
 
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code: number) => (s: string) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
@@ -9,10 +9,11 @@ export const yellow = paint(33);
 export const dim = paint(2);
 export const bold = paint(1);
 
-export function printViolation(v: Violation, out: (s: string) => void = console.log) {
+export function printViolation(v: Violation) {
+  const out = console.log;
   const tag = v.severity === 'error' ? red('error') : yellow('warn ');
   out(`${tag} ${v.message}`);
   if (v.reason) out(`      ${dim(v.reason)}`);
-  for (const e of v.edges.slice(0, 5)) out(`      ${dim(`${e.from}:${e.line} -> ${e.to}`)}`);
+  for (const e of v.edges.slice(0, 5)) out(`      ${dim(formatEdge(e))}`);
   if (v.edges.length > 5) out(`      ${dim(`...and ${v.edges.length - 5} more`)}`);
 }

@@ -1,14 +1,14 @@
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '@plumbline/mcp';
 import { openProject } from '../src/index.js';
+import { example } from './helpers.js';
 
-const example = join(import.meta.dirname, '../../../examples/ts-shop');
+const shop = example('ts-shop');
 
 async function connect(project?: Awaited<ReturnType<typeof openProject>>) {
-  project ??= await openProject(example);
+  project ??= await openProject(shop);
   const server = createServer(project);
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0' });
@@ -50,7 +50,7 @@ describe('MCP server', () => {
   });
 
   it('explains which rules are already covered by layers', async () => {
-    const project = await openProject(example);
+    const project = await openProject(shop);
     await project.setConfig({
       ...project.config,
       rules: [...project.config.rules, { name: 'domain stays below infra', from: 'src/domain', deny: ['src/infra'] }],

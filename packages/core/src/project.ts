@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, extname, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { CONFIG_FILES, isSkippedDir, loadConfig, type PlumblineConfig } from './config.js';
 import type { ImportRef, LanguagePlugin, ResolveContext } from './language.js';
 import { covers, isExcluded, moduleOf } from './modules.js';
 import { extractImports } from './parser.js';
+import { relativeInside, toPosix } from './posix.js';
 
 /** A resolved dependency from one project file to another. */
 export interface Edge {
@@ -14,6 +15,9 @@ export interface Edge {
   specifier: string;
   line: number;
 }
+
+/** How an edge is shown to people and agents: `from:line -> to`. */
+export const formatEdge = (e: Pick<Edge, 'from' | 'to' | 'line'>) => `${e.from}:${e.line} -> ${e.to}`;
 
 export interface FileFacts {
   path: string;
@@ -41,8 +45,6 @@ export interface ProjectOptions {
   /** Path of the architecture file; found automatically when omitted. */
   configPath?: string;
 }
-
-const toPosix = (p: string) => p.split(sep).join('/');
 
 /**
  * The live model of a codebase: per-file import facts plus resolved edges.
@@ -97,8 +99,8 @@ export class Project {
     const pluginConfigFiles = new Set(this.plugins.flatMap((p) => p.configFiles ?? []));
 
     for (const p of changedPaths) {
-      const rel = toPosix(relative(this.root, resolve(this.root, p)));
-      if (rel.startsWith('..')) continue;
+      const rel = relativeInside(this.root, resolve(this.root, p));
+      if (rel === undefined) continue;
       const name = basename(rel);
       if (CONFIG_FILES.includes(rel) || (this.configPath && resolve(this.root, rel) === this.configPath)) {
         this.config = loadConfig(this.root, this.configPath);

@@ -1,12 +1,13 @@
-import { extname, relative, resolve, sep } from 'node:path';
+import { extname, resolve } from 'node:path';
 import { buildModuleGraph, type ModuleGraph } from './graph.js';
 import { containsPath } from './modules.js';
+import { relativeInside } from './posix.js';
 import type { Project } from './project.js';
 import { checkPair, findPath, type Violation } from './rules.js';
 
 export function normalizeTarget(project: Project, target: string): string {
-  const path = relative(project.root, resolve(project.root, target.replace(/\\/g, '/'))).split(sep).join('/');
-  if (path === '..' || path.startsWith('../')) throw new Error(`Path is outside the project: ${target}`);
+  const path = relativeInside(project.root, resolve(project.root, target.replace(/\\/g, '/')));
+  if (path === undefined) throw new Error(`Path is outside the project: ${target}`);
   return path || '.';
 }
 

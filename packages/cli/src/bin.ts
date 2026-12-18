@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildDsm, checkImport, dependencies, findConfigFile, watchProject, type DsmCell, type DsmNode } from '@plumbline/core';
+import { buildDsm, checkImport, dependencies, findConfigFile, formatEdge, watchProject, type DsmCell, type DsmNode } from '@plumbline/core';
 import { openProject } from './index.js';
 import { runHook } from './hook.js';
 import { starterConfig, startingFolders } from './init.js';
@@ -157,7 +157,7 @@ async function main(argv: string[]): Promise<number> {
       if (!r.paths.length) console.log(dim('  none'));
       for (const m of r.paths) {
         console.log(`  ${m.path} ${dim(`(${m.imports.length})`)}`);
-        for (const e of m.imports.slice(0, 10)) console.log(`    ${dim(`${e.from}:${e.line} -> ${e.to}`)}`);
+        for (const e of m.imports.slice(0, 10)) console.log(`    ${dim(formatEdge(e))}`);
       }
       return 0;
     }

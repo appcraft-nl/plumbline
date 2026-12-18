@@ -1,14 +1,14 @@
 // The background live server behind `plumbline watch`, with a minimal page (fixtures/live-server.mjs, on the build).
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { filesHash, filesStamp } from '../src/live/files.js';
 import { launch, stop } from '../src/live/launch.js';
 import { listen } from '../src/live/serve.js';
 import { readState, statePath } from '../src/live/state.js';
 import { subscribe } from './events.js';
+import { eventually, tempDir } from './helpers.js';
 
 const fixture = join(import.meta.dirname, 'fixtures/live-server.mjs');
 const crash = join(import.meta.dirname, 'fixtures/live-crash.mjs');
@@ -34,8 +34,6 @@ const alive = (pid: number) => {
     return false;
   }
 };
-const eventually = (assertion: () => void, timeout = 5000) => vi.waitFor(assertion, { timeout, interval: 25 });
-const tempDir = () => mkdtempSync(join(tmpdir(), 'plumbline-live-test-'));
 
 // GET with an explicit Host header, which fetch does not allow.
 function get(url: string, host?: string): Promise<{ status: number; body: string }> {
@@ -134,7 +132,7 @@ describe('stop', () => {
 
 describe('code', () => {
   it('hashes and stamps the files under the given paths, leaving out declarations and source maps', () => {
-    const dir = tempDir();
+    const dir = tempDir('live-test');
     writeFileSync(join(dir, 'a.js'), 'one');
     const [hash, stamp] = [filesHash([dir]), filesStamp([dir])];
     writeFileSync(join(dir, 'a.d.ts'), 'types');
@@ -149,7 +147,7 @@ describe('code', () => {
 
   it('replaces a launched server with a fresh run of its command when its code changes', async () => {
     const id = newId();
-    const dir = tempDir();
+    const dir = tempDir('live-test');
     writeFileSync(join(dir, 'build.js'), 'v1');
     const first = await start(id, 'a', { FIXTURE_CODE: dir }, [dir]);
     expect(first.reused).toBe(false);
@@ -167,7 +165,7 @@ describe('code', () => {
 
   it('keeps running when the changed code does not start', async () => {
     const id = newId();
-    const dir = tempDir();
+    const dir = tempDir('live-test');
     writeFileSync(join(dir, 'build.js'), 'v1');
     const first = await start(id, 'a', { FIXTURE_CODE: dir }, [dir]);
     writeFileSync(join(dir, 'build.js'), 'crash');

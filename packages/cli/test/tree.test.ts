@@ -1,20 +1,19 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildDsm, dependencies, parseConfig } from '@plumbline/core';
 import { openProject } from '../src/index.js';
+import { bin, tempDir } from './helpers.js';
 
 const roots: string[] = [];
-const bin = join(import.meta.dirname, '../dist/bin.js');
 const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [bin, '-C', root, ...args], { encoding: 'utf8' });
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { force: true, recursive: true });
 });
 
 async function fixture(files: Record<string, string>) {
-  const root = mkdtempSync(join(tmpdir(), 'plumbline-tree-'));
+  const root = tempDir('tree');
   roots.push(root);
   for (const [path, content] of Object.entries(files)) {
     const file = join(root, path);

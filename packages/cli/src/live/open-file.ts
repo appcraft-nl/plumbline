@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { join } from 'node:path';
+import { relativeInside } from '@plumbline/core';
 
 /** Opens a file from the live matrix using its system file association. */
 export function openFile(
@@ -29,8 +30,7 @@ export function openFile(
   try {
     const project = realpathSync(root);
     target = realpathSync(join(project, path));
-    const location = relative(project, target);
-    if (location === '..' || location.startsWith('..' + sep) || isAbsolute(location) || !statSync(target).isFile()) {
+    if (relativeInside(project, target) === undefined || !statSync(target).isFile()) {
       res.writeHead(404).end();
       return;
     }

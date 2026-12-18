@@ -7,5 +7,6 @@ export * from './graph.js';
 export * from './rules.js';
 export * from './dsm.js';
 export * from './paths.js';
+export * from './posix.js';
 export * from './watch.js';
 export { matchGlob } from './glob.js';

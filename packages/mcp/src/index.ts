@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
-  buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, findCycles, normalizeTarget, ruleHints,
+  buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, findCycles, formatEdge, normalizeTarget, ruleHints,
   type Project, type Violation,
 } from '@plumbline/core';
 import { z } from 'zod';
@@ -25,7 +25,7 @@ function describeViolation(v: Violation) {
     message: v.message,
     ...(v.reason ? { reason: v.reason } : {}),
     ...(v.cycle ? { cycle: v.cycle } : {}),
-    imports: v.edges.slice(0, 20).map((e) => `${e.from}:${e.line} -> ${e.to}`),
+    imports: v.edges.slice(0, 20).map(formatEdge),
     ...(v.edges.length > 20 ? { moreImports: v.edges.length - 20 } : {}),
   };
 }
@@ -145,7 +145,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
         return text({
           target: r.target,
           kind: r.kind,
-          paths: r.paths.map((m) => ({ path: m.path, count: m.imports.length, imports: m.imports.slice(0, 30).map((e) => `${e.from}:${e.line} -> ${e.to}`) })),
+          paths: r.paths.map((m) => ({ path: m.path, count: m.imports.length, imports: m.imports.slice(0, 30).map(formatEdge) })),
         });
       },
     );
@@ -159,7 +159,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       const graph = buildModuleGraph(project);
       return text(findCycles(graph).map((cycle) => ({
         paths: cycle,
-        imports: cycle.flatMap((a) => cycle.flatMap((b) => graph.deps.get(a)?.get(b) ?? [])).slice(0, 30).map((e) => `${e.from}:${e.line} -> ${e.to}`),
+        imports: cycle.flatMap((a) => cycle.flatMap((b) => graph.deps.get(a)?.get(b) ?? [])).slice(0, 30).map(formatEdge),
       })));
     },
   );

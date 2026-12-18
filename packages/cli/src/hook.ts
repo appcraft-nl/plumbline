@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { buildModuleGraph, checkGraph, findConfigFile } from '@plumbline/core';
+import { dirname, extname, join, relative, resolve } from 'node:path';
+import { buildModuleGraph, checkGraph, findConfigFile, relativeInside, toPosix } from '@plumbline/core';
 import { defaultPlugins, openProject } from './index.js';
 
 interface HookEvent {
@@ -53,8 +53,7 @@ export async function runHook(rootOption?: string, configOption?: string): Promi
       } catch {
         continue; // A removed or moved-away file has no outgoing imports to check.
       }
-      const rel = relative(root, file);
-      if (isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep)) continue;
+      if (relativeInside(root, file) === undefined) continue;
       if (!defaultPlugins.some((plugin) => plugin.extensions.includes(extname(file)))) continue;
       const config = configOption ? realpathSync(resolve(configOption)) : nearestConfig(file, root);
       if (!config) continue;
@@ -68,7 +67,7 @@ export async function runHook(rootOption?: string, configOption?: string): Promi
       const project = await openProject(configOption ? root : dirname(config), config);
       const violations = checkGraph(buildModuleGraph(project), project.config);
       for (const file of files) {
-        const path = relative(project.root, file).split(sep).join('/');
+        const path = relativeInside(project.root, file)!;
         const lines: string[] = [];
         for (const violation of violations) {
           const edges = violation.edges.filter((edge) => edge.from === path);
@@ -76,7 +75,7 @@ export async function runHook(rootOption?: string, configOption?: string): Promi
           const where = edges.map((edge) => `${edge.from}:${edge.line} imports '${edge.specifier}'`);
           lines.push(`- [${violation.severity}] ${violation.message}${violation.reason ? ` (${violation.reason})` : ''}\n  ${where.join('\n  ')}`);
         }
-        if (lines.length) sections.push(`Plumbline: ${path} has imports that break ${relative(root, config).split(sep).join('/')}:\n${lines.join('\n')}`);
+        if (lines.length) sections.push(`Plumbline: ${path} has imports that break ${toPosix(relative(root, config))}:\n${lines.join('\n')}`);
       }
     }
     if (sections.length) {
