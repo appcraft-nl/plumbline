@@ -1,189 +1,156 @@
-import { runInNewContext } from 'node:vm';
-import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { Window } from 'happy-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Dsm } from '@plumbline/core';
 import { renderHtml } from '../src/index.js';
-
 const dsm: Dsm = {
   root: '/example', generatedAt: 't', stats: { files: 1, folders: 0, dependencies: 0, externalImports: 0, errors: 0, warnings: 0 },
   nodes: [{ path: 'ui</script><b>', kind: 'file', children: [], files: 1 }], cells: [], violations: [], cycles: [], hints: [],
 };
 
+const pageFile = (name: string) => readFileSync(new URL(`../page/${name}`, import.meta.url), 'utf8');
+/** The page's inline scripts, unescaped. */
+const scripts = (html: string) => [...html.matchAll(/<script>\n([\s\S]*?)<\/script>/g)].map((m) => m[1].replaceAll('\\u003c', '<'));
+
+const windows: Window[] = [];
+afterEach(async () => {
+  for (const w of windows.splice(0)) await w.happyDOM.close();
+});
+
+/** The rendered page in a real DOM (happy-dom), its scripts run, with fetch and the live event stream stubbed. */
 function renderPage(data: Dsm, live = false) {
-  class Button {
-    focus = vi.fn();
-    constructor(public dataset: Record<string, string>, private column = false) {}
-    closest(selector: string) {
-      if (selector === 'thead') return this.column ? {} : null;
-      if (selector === 'button[data-open-file]' && !this.dataset.openFile) return null;
-      return this;
-    }
-  }
-  const columnButton = new Button({ folder: '0' }, true);
-  const rowButton = new Button({ folder: '0' });
-  const storage = new Map<string, string>();
-  const fetch = vi.fn(async () => ({ ok: true }));
-  type PageEvent = Partial<Omit<PointerEvent & KeyboardEvent, 'target'>> & { target?: Button };
-  const listeners = new Map<string, (event: PageEvent) => void>();
-  const listen = (id: string, type: string, handler: (event: PageEvent) => void) => listeners.set(id + ':' + type, handler);
-  const dispatch = (id: string, type: string, event: PageEvent = {}) => listeners.get(id + ':' + type)?.(event);
-  const element = (id: string) => ({
-    innerHTML: '', value: '', checked: true,
-    addEventListener(type: string, handler: (event: PageEvent) => void) { listen(id, type, handler); },
-    querySelector(selector: string) {
-      if (selector.startsWith('thead ')) return columnButton;
-      if (selector.startsWith('tbody ')) return rowButton;
-      return null;
-    },
+  const window = new Window({
+    url: 'http://127.0.0.1/',
+    settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true },
   });
-  const matrixClasses = new Map<string, Set<string>>();
-  function matrixItem(selector: string) {
-    let classes = matrixClasses.get(selector);
-    if (!classes) matrixClasses.set(selector, classes = new Set());
-    const current = classes;
-    return Object.assign(new Button({}), { classList: {
-      add(...names: string[]) { names.forEach((name) => current.add(name)); },
-      remove(...names: string[]) { names.forEach((name) => current.delete(name)); },
-    } });
-  }
-  const matrixElement = element('matrix');
-  const matrix = {
-    ...matrixElement,
-    querySelector(selector: string) {
-      if (selector.startsWith('tr[')) return matrixItem(selector);
-      return matrixElement.querySelector(selector);
-    },
-    querySelectorAll(selector: string) {
-      if (selector.startsWith('[data-col=')) return [matrixItem(selector)];
-      const classes = selector.split(',').map((name) => name.slice(1));
-      return [...matrixClasses].filter(([, names]) => classes.some((name) => names.has(name)))
-        .map(([key]) => matrixItem(key));
-    },
+  windows.push(window);
+  let viewport = 1200;
+  Object.defineProperty(window.HTMLHtmlElement.prototype, 'clientWidth', { get: () => viewport, configurable: true });
+  const fetch = vi.fn(async () => ({ ok: true }));
+  const streams = new Map<string, (event: { data: string }) => void>();
+  const reload = vi.fn();
+  Object.assign(window, {
+    fetch,
+    EventSource: class { addEventListener(type: string, fn: (event: { data: string }) => void) { streams.set(type, fn); } },
+  });
+  Object.defineProperty(window.location, 'reload', { value: reload });
+  const { document } = window;
+  document.write(renderHtml(data, { live }));
+
+  const $ = (selector: string) => {
+    const element = document.querySelector(selector);
+    if (!element) throw new Error(`No element matches ${selector}`);
+    return element as unknown as HTMLElement;
   };
-  const filter = element('filter');
-  const detail = element('detail');
-  const doc = element('document');
-  const layoutStyle = new Map<string, string>();
-  const handleAttributes = new Map<string, string>();
-  let capturedPointer: number | undefined;
-  const elements: Record<string, ReturnType<typeof element> & Record<string, unknown>> = {
-    matrix, detail, filter,
-    'matrix-layout': { ...element('matrix-layout'), style: { setProperty: layoutStyle.set.bind(layoutStyle) } },
-    'sidebar-resize': {
-      ...element('sidebar-resize'),
-      setAttribute: handleAttributes.set.bind(handleAttributes),
-      setPointerCapture(pointerId: number) { capturedPointer = pointerId; },
-      hasPointerCapture(pointerId: number) { return capturedPointer === pointerId; },
-    },
-  };
-  const viewport = { clientWidth: 1200 };
-  const context = {
-    window: element('window'),
-    document: { ...doc, documentElement: viewport, getElementById: (id: string) => elements[id] ?? element(id) },
-    localStorage: { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) },
-    EventSource: class { addEventListener() {} },
-    Element: Button, HTMLButtonElement: Button, fetch,
-  };
-  for (const match of renderHtml(data, { live }).matchAll(/<script>([\s\S]*?)<\/script>/g)) runInNewContext(match[1], context);
-  const click = (target: Button) => {
-    dispatch('matrix', 'click', { target });
-    dispatch('document', 'click', { target });
-  };
-  const resizeViewport = (width: number) => {
-    viewport.clientWidth = width;
-    dispatch('window', 'resize');
-  };
+  const matrix = $('#matrix');
+  const detail = $('#detail');
+  const handle = $('#sidebar-resize');
+  const has = (selector: string, name: string) => $('#matrix ' + selector).classList.contains(name);
   return {
-    Button, columnButton, rowButton, storage, matrix, detail, click, fetch, filter, matrixClasses,
-    layoutStyle, handleAttributes, dispatch, resizeViewport,
-    releasePointer() { capturedPointer = undefined; },
+    window, document, matrix, detail, handle, fetch, reload, $, has,
+    /** Every element of column `col` carries `name`. */
+    column: (col: number, name: string) => [...matrix.querySelectorAll(`[data-col="${col}"]`)].every((el) => el.classList.contains(name)),
+    sidebarWidth: () => $('#matrix-layout').style.getPropertyValue('--sidebar-width'),
+    storage: () => window.localStorage,
+    click: (selector: string) => $(selector).click(),
+    /** The cell button in column `col` of row `row`. */
+    cell: (col: number, row: number) => `#matrix tr[data-row="${row}"] button[data-pair="${col}"]`,
+    filter(value: string) {
+      const input = $('#filter') as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new window.Event('input') as unknown as Event);
+    },
+    pointer(type: string, clientX: number) {
+      handle.dispatchEvent(new window.PointerEvent(type, { pointerId: 1, isPrimary: true, button: 0, clientX }) as unknown as Event);
+    },
+    key(key: string) {
+      const event = new window.KeyboardEvent('keydown', { key, cancelable: true });
+      handle.dispatchEvent(event as unknown as Event);
+      return event.defaultPrevented;
+    },
+    resizeViewport(width: number) {
+      viewport = width;
+      window.dispatchEvent(new window.Event('resize'));
+    },
+    send: (event: string, value: unknown) => streams.get(event)!({ data: JSON.stringify(value) }),
   };
 }
 
 describe('renderHtml', () => {
-  it('writes one self-contained page: styles, data and script inlined', () => {
+  it('writes one self-contained page: styles, data and the page script inlined', () => {
     const html = renderHtml(dsm, { title: 'A & $& B' });
     expect(html).toMatch(/^<!DOCTYPE html>/);
     expect(html).toContain('<title>A &#38; $&#38; B</title>'); // escaped, and `$&` is not a replacement pattern
-    expect(html).toMatch(/<style>[^<]*--dep:/);
-    expect(html).toContain('window.__DSM__ = {');
+    expect(html).toContain(`<style>\n${pageFile('styles.css')}`);
     expect(html).toContain('ui\\u003c/script>'); // data can't close the script element
-    expect(html).toMatch(/<script>\n\/\/ The matrix page[^<]*let dsm = window.__DSM__;/);
+    expect(scripts(html)).toContain(pageFile('client.js'));
+    expect(scripts(html)).not.toContain(pageFile('live.js'));
     expect(html).not.toMatch(/<link|<script src/); // nothing to fetch
-    expect(html).not.toContain('EventSource');
   });
 
   it('adds the live client before the page script when served live', () => {
-    const html = renderHtml(dsm, { live: true });
-    const live = html.indexOf("new EventSource('/events')");
-    expect(live).toBeGreaterThan(-1);
-    expect(live).toBeLessThan(html.indexOf('let dsm = window.__DSM__'));
-    expect(html).not.toContain('<!-- live -->');
+    const inlined = scripts(renderHtml(dsm, { live: true }));
+    expect(inlined.indexOf(pageFile('live.js'))).toBeGreaterThan(-1);
+    expect(inlined.indexOf(pageFile('live.js'))).toBeLessThan(inlined.indexOf(pageFile('client.js')));
+  });
+
+  it('carries the data to the page unchanged', () => {
+    const { window } = renderPage(dsm);
+    expect((window as unknown as { __DSM__: Dsm }).__DSM__).toEqual(dsm);
   });
 
   it('reloads only when the server sends a different version', () => {
-    const listeners = new Map<string, (event: { data: string }) => void>();
-    const reload = vi.fn();
-    const html = renderHtml(dsm, { live: true });
-    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-      .find((match) => match[1].includes("new EventSource('/events')"))![1];
-    runInNewContext(script, {
-      EventSource: class { addEventListener = listeners.set.bind(listeners); },
-      document: { getElementById() {}, addEventListener() {} },
-      location: { reload }, window: {},
-    });
-    const version = (value: string) => listeners.get('version')!({ data: JSON.stringify(value) });
-
-    version('a');
-    version('a');
+    const { send, reload } = renderPage(dsm, true);
+    send('version', 'a');
+    send('version', 'a');
     expect(reload).not.toHaveBeenCalled();
-    version('b');
+    send('version', 'b');
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('renders each matrix the server publishes', () => {
+    const { send, matrix } = renderPage(dsm, true);
+    send('dsm', { ...dsm, nodes: [{ path: 'next.ts', kind: 'file', children: [], files: 1 }] });
+    expect(matrix.innerHTML).toContain('next.ts');
+  });
+
   it.each([false, true])('resizes the sidebar by dragging the separator (live: %s)', (live) => {
-    const { dispatch, layoutStyle, handleAttributes, releasePointer } = renderPage(dsm, live);
-    const pointer = { pointerId: 1, isPrimary: true, button: 0 };
-    const dragTo = (clientX: number) => dispatch('sidebar-resize', 'pointermove', { ...pointer, clientX });
+    const { pointer, sidebarWidth, handle } = renderPage(dsm, live);
+    expect(handle.getAttribute('role')).toBe('separator');
+    expect(handle.getAttribute('aria-controls')).toBe('sidebar');
+    expect(sidebarWidth()).toBe('360px');
+    pointer('pointermove', 740);
+    expect(sidebarWidth()).toBe('360px');
 
-    expect(renderHtml(dsm, { live })).toMatch(/id="sidebar-resize"[^>]*role="separator"[^>]*aria-controls="sidebar"/);
-    expect(layoutStyle.get('--sidebar-width')).toBe('360px');
-    dragTo(740);
-    expect(layoutStyle.get('--sidebar-width')).toBe('360px');
-
-    dispatch('sidebar-resize', 'pointerdown', { ...pointer, clientX: 800 });
-    dragTo(740);
-    expect(layoutStyle.get('--sidebar-width')).toBe('420px');
-    expect(handleAttributes.get('aria-valuenow')).toBe('420');
-    dragTo(400);
-    expect(layoutStyle.get('--sidebar-width')).toBe('600px');
-    dragTo(1000);
-    expect(layoutStyle.get('--sidebar-width')).toBe('240px');
-    releasePointer();
-    dragTo(740);
-    expect(layoutStyle.get('--sidebar-width')).toBe('240px');
+    pointer('pointerdown', 800);
+    pointer('pointermove', 740);
+    expect(sidebarWidth()).toBe('420px');
+    expect(handle.getAttribute('aria-valuenow')).toBe('420');
+    pointer('pointermove', 400);
+    expect(sidebarWidth()).toBe('600px');
+    pointer('pointermove', 1000);
+    expect(sidebarWidth()).toBe('240px');
+    handle.releasePointerCapture(1);
+    pointer('pointermove', 740);
+    expect(sidebarWidth()).toBe('240px');
   });
 
   it('resizes the sidebar by keyboard and clamps it when the viewport shrinks', () => {
-    const { dispatch, layoutStyle, handleAttributes, resizeViewport } = renderPage(dsm);
-    const preventDefault = vi.fn();
-    const press = (key: string) => dispatch('sidebar-resize', 'keydown', { key, preventDefault });
-
-    press('Tab');
-    expect(preventDefault).not.toHaveBeenCalled();
-    press('ArrowLeft');
-    expect(layoutStyle.get('--sidebar-width')).toBe('380px');
-    press('ArrowRight');
-    expect(layoutStyle.get('--sidebar-width')).toBe('360px');
-    press('Home');
-    expect(layoutStyle.get('--sidebar-width')).toBe('240px');
-    press('End');
-    expect(layoutStyle.get('--sidebar-width')).toBe('600px');
-    expect(preventDefault).toHaveBeenCalledTimes(4);
+    const { key, sidebarWidth, handle, resizeViewport } = renderPage(dsm);
+    expect(key('Tab')).toBe(false);
+    expect(key('ArrowLeft')).toBe(true);
+    expect(sidebarWidth()).toBe('380px');
+    key('ArrowRight');
+    expect(sidebarWidth()).toBe('360px');
+    key('Home');
+    expect(sidebarWidth()).toBe('240px');
+    key('End');
+    expect(sidebarWidth()).toBe('600px');
     resizeViewport(1050);
-    expect(handleAttributes.get('aria-valuemax')).toBe('525');
-    expect(layoutStyle.get('--sidebar-width')).toBe('525px');
+    expect(handle.getAttribute('aria-valuemax')).toBe('525');
+    expect(sidebarWidth()).toBe('525px');
     resizeViewport(1200);
-    expect(layoutStyle.get('--sidebar-width')).toBe('600px');
+    expect(sidebarWidth()).toBe('600px');
   });
 
   it('collapses and expands both axes from a column header', () => {
@@ -193,21 +160,21 @@ describe('renderHtml', () => {
         { path: 'src/index.ts', kind: 'file', children: [], files: 1 },
       ] }],
     };
-    const { columnButton, rowButton, storage, matrix, click } = renderPage(tree);
+    const { matrix, click, storage, document } = renderPage(tree);
+    const column = '#matrix thead button[data-folder="0"]';
+    const folders = (expanded: boolean) => matrix.querySelectorAll(`button[data-folder="0"][aria-expanded="${expanded}"]`).length;
 
-    expect(matrix.innerHTML.match(/data-folder="0" aria-expanded="true"/g)).toHaveLength(2);
-    expect(matrix.innerHTML.match(/--depth:1/g)).toHaveLength(2);
-    expect(matrix.innerHTML.match(/>index\.ts<\//g)).toHaveLength(2);
-    click(columnButton);
-    expect(matrix.innerHTML.match(/data-folder="0" aria-expanded="false"/g)).toHaveLength(2);
+    expect(folders(true)).toBe(2);
+    expect(matrix.querySelectorAll('button[data-file="src%2Findex.ts"]')).toHaveLength(2);
+    click(column);
+    expect(folders(false)).toBe(2);
     expect(matrix.innerHTML).not.toContain('index.ts');
-    expect(storage.get('plumbline:folders:/example')).toBe('[["src",false]]');
-    expect(columnButton.focus).toHaveBeenCalledWith({ preventScroll: true });
-    expect(rowButton.focus).not.toHaveBeenCalled();
+    expect(storage().getItem('plumbline:folders:/example')).toBe('[["src",false]]');
+    expect(document.activeElement).toBe(document.querySelector(column)); // focus stays on the re-rendered header
 
-    click(columnButton);
-    expect(matrix.innerHTML.match(/data-folder="0" aria-expanded="true"/g)).toHaveLength(2);
-    expect(matrix.innerHTML.match(/>index\.ts<\//g)).toHaveLength(2);
+    click(column);
+    expect(folders(true)).toBe(2);
+    expect(matrix.querySelectorAll('button[data-file="src%2Findex.ts"]')).toHaveLength(2);
   });
 
   it('shows incoming and outgoing dependencies from a file label, including folder-level edges', () => {
@@ -224,24 +191,23 @@ describe('renderHtml', () => {
         { from: 'lib', to: 'index.ts', weight: 1, edges: [{ from: 'lib/shared.ts', to: 'index.ts', line: 7 }] },
       ],
     };
-    const { Button, matrix, click, detail, fetch } = renderPage(tree);
-    expect(matrix.innerHTML.match(/data-file="index.ts"/g)).toHaveLength(2);
-    expect(matrix.innerHTML).not.toContain('data-open-file');
-    click(new Button({ file: 'index.ts' }));
-    expect(detail.innerHTML).toMatch(/Imports[\s\S]*index\.ts:3[\s\S]*Imported by[\s\S]*lib\/shared\.ts:7/);
+    const { matrix, click, detail, fetch } = renderPage(tree);
+    expect(matrix.querySelectorAll('button[data-file="index.ts"]')).toHaveLength(2);
+    expect(matrix.querySelector('[data-open-file]')).toBeNull();
+    click('#matrix button[data-file="index.ts"]');
+    expect(detail.textContent).toMatch(/Imports.*index\.ts:3.*Imported by.*lib\/shared\.ts:7/s);
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it('opens the editor only from the pencil button in the live matrix', () => {
-    const { Button, matrix, detail, click, fetch } = renderPage(dsm, true);
+    const { matrix, detail, click, fetch } = renderPage(dsm, true);
     const path = encodeURIComponent(dsm.nodes[0].path);
-    expect(matrix.innerHTML).toContain(`data-file="${path}"`);
-    expect(matrix.innerHTML).toContain(`data-open-file="${path}"`);
-    click(new Button({ file: path }));
-    expect(detail.innerHTML).toContain('No imports.');
+    expect(matrix.querySelector(`[data-file="${path}"]`)).not.toBeNull();
+    click(`#matrix button[data-file="${path}"]`);
+    expect(detail.textContent).toContain('No imports.');
     expect(fetch).not.toHaveBeenCalled();
     const details = detail.innerHTML;
-    click(new Button({ openFile: path }));
+    click(`#matrix button[data-open-file="${path}"]`);
     expect(fetch).toHaveBeenCalledWith('/open-file?path=' + path, { method: 'POST' });
     expect(detail.innerHTML).toBe(details);
   });
@@ -259,12 +225,13 @@ describe('renderHtml', () => {
       ],
       cells: [{ from: 'index.ts', to, weight: 1, edges: [{ from: 'index.ts', to: targetPath, line: 8 }] }],
     };
-    const { Button, click, detail } = renderPage(tree);
-    click(new Button({ pair: '0', row: '1' }));
-    expect(detail.innerHTML).toContain('1 import');
-    expect(detail.innerHTML).toContain('>index.ts:8</button>');
-    expect(detail.innerHTML.split('>' + targetPath + '</button>')).toHaveLength(2);
-    expect(detail.innerHTML.includes('>index.ts</button>')).toBe(summary);
+    const { click, cell, detail } = renderPage(tree);
+    click(cell(0, 1));
+    const buttons = [...detail.querySelectorAll('button')].map((b) => b.textContent);
+    expect(detail.textContent).toContain('1 import');
+    expect(buttons).toContain('index.ts:8');
+    expect(buttons.filter((b) => b === targetPath)).toHaveLength(1);
+    expect(buttons.includes('index.ts')).toBe(summary);
     expect(detail.innerHTML.includes('<b>lib</b>')).toBe(summary);
   });
 
@@ -285,16 +252,16 @@ describe('renderHtml', () => {
         edges: [{ from: 'app/index.ts', to: 'lib/shared.ts', line: 8 }, { from: 'app/index.ts', to: 'lib/other.ts', line: 12 }],
       }],
     };
-    const { Button, matrix, click, detail } = renderPage(tree);
+    const { $, click, cell, detail } = renderPage(tree);
 
-    expect(matrix.innerHTML).toMatch(/data-pair="1"[^>]*aria-label="app\/index\.ts → lib\/shared\.ts/);
-    click(new Button({ pair: '1', row: '3' }));
-    expect(detail.innerHTML).toContain('>app/index.ts:8</button>');
-    expect(detail.innerHTML).toContain('>lib/shared.ts</button>');
-    expect(detail.innerHTML).not.toContain('lib/other.ts');
+    expect($(cell(1, 3)).getAttribute('aria-label')).toMatch(/^app\/index\.ts → lib\/shared\.ts/);
+    click(cell(1, 3));
+    expect(detail.textContent).toContain('app/index.ts:8');
+    expect(detail.textContent).toContain('lib/shared.ts');
+    expect(detail.textContent).not.toContain('lib/other.ts');
 
-    click(new Button({ pair: '2', row: '1' }));
-    expect(detail.innerHTML).toContain('No imports.');
+    click(cell(2, 1));
+    expect(detail.textContent).toContain('No imports.');
   });
 
   it('keeps the selected row and column highlighted independently of hover and visible indices', () => {
@@ -307,34 +274,32 @@ describe('renderHtml', () => {
         { path: 'lib.ts', kind: 'file', children: [], files: 1 },
       ],
     };
-    const { Button, click, dispatch, filter, matrixClasses } = renderPage(tree);
+    const { window, matrix, click, cell, filter, has, column } = renderPage(tree);
     const expectPair = (row: number, col: number) => {
-      expect(matrixClasses.get(`tr[data-row="${row}"]`)).toContain('sel-row');
-      expect(matrixClasses.get(`[data-col="${col}"]`)).toContain('sel-col');
-      expect(matrixClasses.get(`tr[data-row="${row}"] td[data-col="${col}"]`)).toContain('sel');
+      expect(has(`tr[data-row="${row}"]`, 'sel-row')).toBe(true);
+      expect(column(col, 'sel-col')).toBe(true);
+      expect(has(`tr[data-row="${row}"] td[data-col="${col}"]`, 'sel')).toBe(true);
     };
 
-    click(new Button({ pair: '0', row: '2' }));
+    click(cell(0, 2));
     expectPair(2, 0);
-    dispatch('matrix', 'mouseleave');
+    matrix.dispatchEvent(new window.Event('mouseleave') as unknown as Event);
     expectPair(2, 0);
-    click(new Button({ folder: '0' }));
+    click('#matrix tbody button[data-folder="0"]');
     expectPair(1, 0);
-    expect(matrixClasses.get('tr[data-row="2"]')).not.toContain('sel-row');
+    expect(matrix.querySelectorAll('.sel-row')).toHaveLength(1);
 
-    filter.value = 'lib';
-    dispatch('filter', 'input');
-    expect(matrixClasses.get('[data-col="0"]')).not.toContain('sel-col');
-    filter.value = '';
-    dispatch('filter', 'input');
+    filter('lib');
+    expect(matrix.querySelectorAll('.sel-col')).toHaveLength(0);
+    filter('');
     expectPair(1, 0);
 
-    click(new Button({ pair: '1', row: '0' }));
+    click(cell(1, 0));
     expectPair(0, 1);
-    expect(matrixClasses.get('tr[data-row="1"]')).not.toContain('sel-row');
-    expect(matrixClasses.get('[data-col="0"]')).not.toContain('sel-col');
-    click(new Button({ file: 'lib.ts' }));
-    expect([...matrixClasses.values()].flatMap((classes) => [...classes])).toEqual([]);
+    expect(matrix.querySelectorAll('.sel-row')).toHaveLength(1);
+    expect(column(0, 'sel-col')).toBe(false);
+    click('#matrix button[data-file="lib.ts"]');
+    expect(matrix.querySelectorAll('.sel,.sel-row,.sel-col')).toHaveLength(0);
   });
 
   it('promotes both a hidden cell endpoint and a hidden file selection to their visible folder', () => {
@@ -352,33 +317,32 @@ describe('renderHtml', () => {
         edges: [{ from: 'app/index.ts', to: 'lib.ts', line: 8 }, { from: 'app/helper.ts', to: 'lib.ts', line: 12 }],
       }],
     };
-    const { Button, click, dispatch, filter, matrixClasses, detail } = renderPage(tree);
+    const { click, cell, filter, has, column, detail } = renderPage(tree);
+    const collapse = () => click('#matrix tbody button[data-folder="0"]');
 
-    click(new Button({ pair: '1', row: '3' }));
-    expect(detail.innerHTML).not.toContain('app/helper.ts');
-    click(new Button({ folder: '0' }));
-    expect(matrixClasses.get('[data-col="0"]')).toContain('sel-col');
-    expect(matrixClasses.get('tr[data-row="1"] td[data-col="0"]')).toContain('sel');
+    click(cell(1, 3));
+    expect(detail.textContent).not.toContain('app/helper.ts');
+    collapse();
+    expect(column(0, 'sel-col')).toBe(true);
+    expect(has('tr[data-row="1"] td[data-col="0"]', 'sel')).toBe(true);
     expect(detail.innerHTML).toContain('<b>app</b>');
-    expect(detail.innerHTML).toContain('app/helper.ts:12');
+    expect(detail.textContent).toContain('app/helper.ts:12');
 
-    click(new Button({ folder: '0' }));
-    expect(matrixClasses.get('tr[data-row="3"] td[data-col="0"]')).toContain('sel');
-    click(new Button({ pair: '1', row: '3' }));
-    filter.value = 'helper';
-    dispatch('filter', 'input');
-    expect(matrixClasses.get('[data-col="0"]')).toContain('sel-col');
+    collapse(); // expands again
+    expect(has('tr[data-row="3"] td[data-col="0"]', 'sel')).toBe(true);
+    click(cell(1, 3));
+    filter('helper');
+    expect(column(0, 'sel-col')).toBe(true);
     expect(detail.innerHTML).toContain('<b>app</b>');
-    filter.value = '';
-    dispatch('filter', 'input');
-    expect(matrixClasses.get('tr[data-row="3"] td[data-col="0"]')).toContain('sel');
+    filter('');
+    expect(has('tr[data-row="3"] td[data-col="0"]', 'sel')).toBe(true);
 
-    click(new Button({ file: 'app%2Findex.ts' }));
-    click(new Button({ folder: '0' }));
+    click('#matrix button[data-file="app%2Findex.ts"]');
+    collapse();
     expect(detail.innerHTML).toContain('<b>app</b>');
-    expect(detail.innerHTML).toContain('app/helper.ts:12');
-    expect(matrixClasses.get('[data-col="0"]')).toContain('sel-col');
-    expect(matrixClasses.get('tr[data-row="0"]')).toContain('sel-row');
+    expect(detail.textContent).toContain('app/helper.ts:12');
+    expect(column(0, 'sel-col')).toBe(true);
+    expect(has('tr[data-row="0"]', 'sel-row')).toBe(true);
   });
 
   it('promotes both endpoints to the nearest visible ancestor when collapsing nested folders', () => {
@@ -395,16 +359,16 @@ describe('renderHtml', () => {
         edges: [{ from: 'app/src/index.ts', to: 'app/src/helper.ts', line: 8 }],
       }],
     };
-    const { Button, click, matrixClasses, detail } = renderPage(tree);
+    const { click, cell, has, detail } = renderPage(tree);
 
-    click(new Button({ pair: '2', row: '3' }));
-    click(new Button({ folder: '1' }));
-    expect(matrixClasses.get('tr[data-row="1"] td[data-col="1"]')).toContain('sel');
+    click(cell(2, 3));
+    click('#matrix tbody button[data-folder="1"]');
+    expect(has('tr[data-row="1"] td[data-col="1"]', 'sel')).toBe(true);
     expect(detail.innerHTML).toContain('<b>app/src</b> → <b>app/src</b>');
-    expect(detail.innerHTML).toContain('app/src/index.ts:8');
+    expect(detail.textContent).toContain('app/src/index.ts:8');
 
-    click(new Button({ folder: '0' }));
-    expect(matrixClasses.get('tr[data-row="0"] td[data-col="0"]')).toContain('sel');
+    click('#matrix tbody button[data-folder="0"]');
+    expect(has('tr[data-row="0"] td[data-col="0"]', 'sel')).toBe(true);
     expect(detail.innerHTML).toContain('<b>app</b> → <b>app</b>');
   });
 });
