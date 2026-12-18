@@ -6,6 +6,7 @@ import { buildDsm, checkImport, dependencies, findConfigFile, watchProject, type
 import { serveStdio } from '@plumbline/mcp';
 import { renderHtml } from '@plumbline/viz';
 import { openProject } from './index.js';
+import { runHook } from './hook.js';
 import { starterConfig, startingFolders } from './init.js';
 import { bold, dim, printViolation, red, yellow } from './print.js';
 import { stopWatch, watch, watchDetached, type WatchOptions } from './watch.js';
@@ -22,6 +23,7 @@ Commands
   deps <target>           Who depends on a file or folder (--out: what it depends on)
   can-import <from> <to>  May <from> import <to>? Exits 1 if not
   init                    Write a starter architecture.yml from the current structure
+  hook                    Read a Codex or Claude Code PostToolUse event from stdin and report violations
   mcp                     Run the MCP server on stdio (stays live while files change)
 
 Options
@@ -69,6 +71,7 @@ async function main(argv: string[]): Promise<number> {
     return command || values.help ? 0 : 1;
   }
   const root = resolve(values.root ?? '.');
+  if (command === 'hook') return runHook(values.root, values.config);
   if (command === 'watch') {
     if (values.stop) return stopWatch(root);
     const options: WatchOptions = {

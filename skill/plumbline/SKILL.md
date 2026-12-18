@@ -33,6 +33,10 @@ or coupling.
 4. **After editing**, run `check_rules` (a hook may already report violations after each edit). Fix violations
    your change introduced; mention pre-existing ones, don't fix them unasked.
 
+Both Codex and Claude Code can run the built-in `plumbline hook` command as a `PostToolUse` hook with an
+`Edit|Write` matcher. It provides automatic architecture feedback without a separate script. See the README
+in the Plumbline source checkout for setup.
+
 ## Initialize the intended architecture
 
 When the user invokes the skill with `init`, use architectural judgment to draft an

@@ -96,7 +96,7 @@ and run check_rules after editing. Use the equivalent Plumbline CLI commands whe
 Commit `architecture.yml` and run `plumbline check` in CI once the CLI is installed there.
 Use `plumbline check --format github` for GitHub Actions annotations.
 
-### MCP and hooks
+### MCP
 
 MCP is optional because the skill also supports the CLI. Configure it for the target project to give the agent
 direct access to live dependencies and rules.
@@ -121,13 +121,57 @@ Tools: `get_architecture`, `can_import`, `check_rules`, `get_dsm`, `who_depends_
 The server watches the repo, and applies pending file changes before each answer, so an agent sees the import it just wrote.
 [`skill/plumbline/SKILL.md`](skill/plumbline/SKILL.md) tells an agent when to call which tool, with the CLI as fallback.
 
-The skill and MCP rely on the agent choosing to call Plumbline. For automatic feedback, this repo also wires a Claude Code
-`PostToolUse` hook ([`.claude/hooks/plumbline-check.mjs`](.claude/hooks/plumbline-check.mjs), registered in
-[`.claude/settings.json`](.claude/settings.json)): after each `Edit`/`Write` of a source file it runs `plumbline check`
-against the nearest `architecture.yml` and feeds back the violations caused by that file's imports. The skill is
-available under `skill/plumbline`. For local skill development, create a symlink from `.claude/skills/plumbline` or
-`.agents/skills/plumbline` to `../../skill/plumbline` (these links are gitignored). To reuse the hook in another repo,
-copy the hook and register it in Claude Code's settings. The hook uses `plumbline` on PATH when there is no local build.
+### Automatic architecture checks with hooks
+
+The built-in `plumbline hook` command works with both Codex and Claude Code `PostToolUse` hooks. It reads the edit event
+from stdin, finds the nearest architecture configuration for each edited source file, and returns violations involving
+those files as feedback to the agent. The implementation uses Node.js, so no Bash or separate hook script is needed.
+
+With `plumbline` on PATH, add or merge the same configuration into `.codex/hooks.json` for Codex or
+`.claude/settings.json` for Claude Code:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "plumbline hook",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Start the agent in the target project after configuring the hook. In a trusted Codex project, review and enable it using
+`/hooks`. Codex maps the `Edit` and `Write` matchers to its `apply_patch` tool, including multi-file patches.
+See the [Codex hook documentation](https://learn.chatgpt.com/docs/hooks) and [Claude Code hook documentation](https://code.claude.com/docs/en/hooks).
+The hook uses Claude's project directory or Codex's Git root (falling back to its working directory) and accepts
+`-C <root>` to set the boundary explicitly. It discovers the Git root directly from the filesystem.
+
+The hook stays silent on clean edits and returns JSON feedback for violations, including their reasons and offending imports.
+The edit has already occurred when feedback is delivered. The agent can correct newly introduced violations and report
+existing ones. Keep `plumbline check` in CI to catch violations from all changes, including shell commands and manual edits.
+
+This repo's [`.claude/settings.json`](.claude/settings.json) invokes its local build directly through Node.js. Claude Code
+also supports this executable-and-arguments form in other projects if the CLI has not been linked onto PATH:
+
+```json
+{
+  "type": "command",
+  "command": "node",
+  "args": ["/absolute/path/to/plumbline/packages/cli/dist/bin.js", "hook"]
+}
+```
+
+For local skill development, create a symlink from `.claude/skills/plumbline` or `.agents/skills/plumbline` to
+`../../skill/plumbline` (these links are gitignored).
 
 ## CLI reference
 
@@ -153,6 +197,7 @@ run `plumbline watch --stop -C examples/ts-shop`.
 | `plumbline deps <target> [--out] [--json]` | Imports into a file or folder from elsewhere, or imports out of it with `--out` |
 | `plumbline can-import <from> <to> [--json]` | May `from` import `to`? Works for files that don't exist yet. Exits 1 when disallowed |
 | `plumbline init` | Heuristic starter `architecture.yml` using the current folder structure and dependency order |
+| `plumbline hook` | Read a Codex or Claude Code `PostToolUse` edit event on stdin and return architecture violations as feedback |
 | `plumbline mcp` | MCP server on stdio |
 
 All commands take `-C <root>` and `-c <architecture file>`.
