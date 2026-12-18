@@ -1,6 +1,5 @@
-import { watch as fsWatch } from 'node:fs';
-import { isSkippedDir } from './config.js';
 import type { Project, UpdateResult } from './project.js';
+import { watchTree } from './watch-tree.js';
 
 export interface ProjectWatcher {
   /** Applies pending changes now instead of waiting for the debounce. Call before answering a query. */
@@ -38,15 +37,14 @@ export function watchProject(project: Project, options: WatchOptions): ProjectWa
       .catch((e) => options.onError?.(e));
   };
 
-  const watcher = fsWatch(project.root, { recursive: true }, (_event, filename) => {
-    if (!filename) return;
-    const rel = filename.toString().split(/[\\/]/);
-    if (rel.some(isSkippedDir)) return;
-    pending.add(rel.join('/'));
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(flush, debounceMs);
+  const watcher = watchTree(project.root, {
+    onPath(rel) {
+      pending.add(rel);
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(flush, debounceMs);
+    },
+    onError: (e) => options.onError?.(e),
   });
-  watcher.on('error', (e) => options.onError?.(e));
   return {
     flush() {
       if (timer) flush();

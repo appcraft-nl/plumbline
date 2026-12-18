@@ -263,7 +263,8 @@
     function matchesPair(source, target) {
       return containsPath(from, source) && containsPath(to, target);
     }
-    const edges = cell?.edges ?? dsm.cells.flatMap(function (candidate) {
+    // Each edge sits in exactly one cell, so scanning them all works for sibling cells and for any other pair alike.
+    const edges = dsm.cells.flatMap(function (candidate) {
       return candidate.edges.filter(function (edge) { return matchesPair(edge[0], edge[1]); });
     });
     const fromFile = nodes.get(from)?.kind === 'file';
@@ -277,10 +278,9 @@
     if (!edges.length) { detail.innerHTML = h + '<p>No imports.</p>'; return; }
     if (cell) h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + '</p>';
     if (cell?.cyclic) h += '<p><span class="tag warn">cycle</span>These sibling paths are in the same dependency cycle.</p>';
-    const violations = cell ? cell.violations.map(function (i) { return dsm.violations[i]; }) :
-      dsm.violations.filter(function (v) {
-        return v.edges.some(function (edge) { return matchesPair(edge.from, edge.to); });
-      });
+    const violations = dsm.violations.filter(function (v) {
+      return v.edges.some(function (edge) { return matchesPair(edge.from, edge.to); });
+    });
     violations.forEach(function (v) {
       h += '<p>' + violationLabel(v) + (v.reason ? '<br><span class="reason">' + esc(v.reason) + '</span>' : '') + '</p>';
     });

@@ -62,18 +62,18 @@ export function layerIndex(config: PlumblineConfig, path: string): number {
 }
 
 /**
- * The unit a project-relative file belongs to: the most specific declared path that covers it, else its first
- * `depth` folders (or `.` for a file at the top).
+ * The unit a project-relative file (or folder) belongs to: the most specific declared path that covers it, else its
+ * first `depth` folders (or `.` for a file at the top).
  */
-export function moduleOf(file: string, config: PlumblineConfig, depth = FALLBACK_DEPTH): string {
-  const parts = file.split('/');
+export function moduleOf(path: string, config: PlumblineConfig, depth = FALLBACK_DEPTH, kind: 'file' | 'folder' = 'file'): string {
+  const parts = path.split('/');
   let best: [unit: string, depth: number] | undefined;
   for (const p of declaredPaths(config)) {
     const match = unitFor(p, parts);
     if (match && (!best || match[1] > best[1])) best = match;
   }
   if (best) return best[0];
-  const dirs = parts.slice(0, -1);
+  const dirs = kind === 'folder' ? parts.filter((p) => p !== ROOT_MODULE) : parts.slice(0, -1);
   return dirs.length ? dirs.slice(0, depth).join('/') : ROOT_MODULE;
 }
 

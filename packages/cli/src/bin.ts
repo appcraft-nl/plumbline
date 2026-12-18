@@ -9,6 +9,8 @@ import { starterConfig, startingFolders } from './init.js';
 import { bold, dim, printViolation, red, yellow } from './print.js';
 import type { WatchOptions } from './watch.js';
 
+const packageVersion = (): string => JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+
 const HELP = `plumbline: live dependency matrix and architecture guardrails
 
 Usage: plumbline <command> [options]
@@ -61,7 +63,7 @@ async function main(argv: string[]): Promise<number> {
   });
   const [command, ...args] = positionals;
   if (values.version) {
-    console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
+    console.log(packageVersion());
     return 0;
   }
   if (values.help || !command) {
@@ -190,7 +192,7 @@ async function main(argv: string[]): Promise<number> {
       // stdout belongs to the MCP protocol: log to stderr only.
       const { serveStdio } = await import('@plumbline/mcp');
       const watcher = watchProject(project, { onUpdate() {}, onError: (e) => console.error(e) });
-      await serveStdio(project, { refresh: () => watcher.flush() });
+      await serveStdio(project, { refresh: () => watcher.flush(), version: packageVersion() });
       console.error(`plumbline MCP server ready for ${root} (${project.files.size} files)`);
       return new Promise<number>(() => {});
     }

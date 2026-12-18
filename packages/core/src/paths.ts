@@ -1,6 +1,6 @@
 import { extname, resolve } from 'node:path';
 import { buildModuleGraph, type ModuleGraph } from './graph.js';
-import { containsPath } from './modules.js';
+import { containsPath, FALLBACK_DEPTH, moduleOf } from './modules.js';
 import { relativeInside } from './posix.js';
 import type { Project } from './project.js';
 import { checkPair, findPath, type Violation } from './rules.js';
@@ -57,8 +57,8 @@ function architecturePaths(project: Project, path: string): string[] {
   const modules = new Set<string>();
   for (const file of project.files.values()) if (containsPath(path, file.path)) modules.add(file.module);
   if (modules.size) return [...modules].sort();
-  const file = project.extensions.includes(extname(path)) ? path : path + '/_';
-  return [project.moduleOf(file)];
+  const kind = project.extensions.includes(extname(path)) ? 'file' : 'folder';
+  return [moduleOf(path, project.config, FALLBACK_DEPTH, kind)];
 }
 
 /** Checks a proposed dependency between existing or planned paths. A folder covers all its scanned files. */
