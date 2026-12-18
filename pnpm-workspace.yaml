@@ -3,6 +3,7 @@ packages:
 
 allowBuilds:
   esbuild: true
+  tree-sitter-c-sharp: true
   tree-sitter-go: true
   tree-sitter-java: true
   tree-sitter-javascript: true

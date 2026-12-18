@@ -38,7 +38,7 @@ export interface PlumblineConfig {
 
 export const DEFAULT_EXCLUDE_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', 'out', 'target', 'vendor', '.venv', 'venv',
-  '__pycache__', 'coverage', '.next', '.turbo', '.cache',
+  '__pycache__', 'coverage', '.next', '.turbo', '.cache', 'obj',
 ]);
 
 /** Folders never analysed or watched: build output, dependencies and dot-folders. */

@@ -90,13 +90,35 @@ describe('Java example', () => {
   });
 });
 
+describe('C# example', () => {
+  it('resolves plain, static, alias and nested-namespace usings through namespace declarations', async () => {
+    const p = await openProject(example('csharp-shop'));
+    const edges = p.edges().map((e) => `${e.from.slice(4)} -> ${e.to.slice(4)}`);
+    expect(edges.sort()).toEqual([
+      'Shop.Data/OrderRepository.cs -> Shop.Data/Sql/Queries.cs', // namespace Shop { namespace Data.Sql { } }
+      'Shop.Data/OrderRepository.cs -> Shop.Domain/Money.cs', // a using inside a namespace block
+      'Shop.Data/OrderRepository.cs -> Shop.Domain/Order.cs',
+      'Shop.Domain/Order.cs -> Shop.Web/Json.cs', // using Json = Shop.Web.Json
+      'Shop.Services/OrderService.cs -> Shop.Data/OrderRepository.cs',
+      'Shop.Services/OrderService.cs -> Shop.Domain/Money.cs',
+      'Shop.Services/OrderService.cs -> Shop.Domain/Order.cs',
+      'Shop.Web/OrdersController.cs -> Shop.Domain/Money.cs', // using static Shop.Domain.Money
+      'Shop.Web/OrdersController.cs -> Shop.Services/OrderService.cs',
+    ]);
+    expect([...p.files.keys()].filter((f) => f.includes('/obj/') || f.startsWith('tests/'))).toEqual([]);
+    const vs = checkGraph(buildModuleGraph(p), p.config);
+    expect(vs.filter((v) => v.severity === 'error').map((v) => v.from)).toEqual(['src/Shop.Domain']);
+    expect(buildDsm(p).stats.externalImports).toBe(2); // System, System.Collections.Generic
+  });
+});
+
 describe('Plumbline itself', () => {
   it('follows its own architecture file', async () => {
     const p = await openProject(repo);
     const dsm = buildDsm(p);
     expect(dsm.violations).toEqual([]);
     expect(orderModules(buildModuleGraph(p), p.config)).toEqual([
-      'packages/cli', 'packages/lang-go', 'packages/lang-java', 'packages/lang-python', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
+      'packages/cli', 'packages/lang-csharp', 'packages/lang-go', 'packages/lang-java', 'packages/lang-python', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
     ]);
   });
 });

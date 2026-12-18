@@ -1,0 +1,7 @@
+# Example: a C# service, one project per layer.
+layers:
+  - src/Shop.Web
+  - src/Shop.Services
+  - src/Shop.Data
+  - src/Shop.Domain
+cycles: warn

@@ -248,12 +248,13 @@ packages/
   lang-typescript/  .ts .tsx .mts .cts .js .jsx .mjs .cjs: import/export/require/import(), tsconfig paths, workspace packages
   lang-python/      .py .pyi: import / from-import, relative imports, src/ and lib/ layouts, submodules imported by name
   lang-go/          .go: go.mod module path → package files
+  lang-csharp/      .cs: namespace declarations (block, file-scoped, nested) → files; static, alias and global usings
   lang-java/        .java: package declarations → type files; on-demand, static and nested-type imports
   viz/              DSM → self-contained HTML (page/: the page's HTML, CSS and scripts, inlined)
   mcp/              MCP server over a live project
   cli/              the plumbline command; wires the languages together (live/: the watch server)
 skill/plumbline/    agent skill
-examples/           ts-shop, python-shop, go-shop, java-shop
+examples/           ts-shop, python-shop, go-shop, java-shop, csharp-shop
 ```
 
 - **Language independence.** A language plugin supplies tree-sitter queries (`queries/imports.scm`), a resolver, test globs and a list of config files
@@ -285,7 +286,8 @@ Tree-sitter sees syntax only: dependency injection, reflection and string-built 
 re-exports through barrel files count as a dependency on the barrel. Imports that cannot be resolved to scanned
 project files are counted as external, including missing imports and third-party packages. Go package imports
 resolve to the scanned source files in that package. Java types used from their own package need no import, so
-they show no edge; a Java import resolves to the file named after the type. LSP enrichment (symbol-level weights) is planned for the VS Code extension.
+they show no edge; a Java import resolves to the file named after the type. A C# `using` of a namespace depends on every
+file that declares it; names written out in full without a `using` are not seen. LSP enrichment (symbol-level weights) is planned for the VS Code extension.
 
 ### Stability
 

@@ -39,6 +39,8 @@ export interface LanguagePlugin {
    * order. A `@declares.name` capture records a name the file declares (its package or namespace), for `declaredBy`.
    */
   importsQueryFiles(extension: string): string[];
+  /** The name a `@declares.name` capture declares. Defaults to its text; C# prefixes the enclosing namespaces. */
+  declaredName?(node: SyntaxNode): string;
   /** Turns one query match into import refs. Defaults to the text of every `@import.source` capture. */
   toImports?(match: QueryMatch, root: SyntaxNode): ImportRef[];
   /** Files whose change means every import must be resolved again (tsconfig.json, go.mod...). */

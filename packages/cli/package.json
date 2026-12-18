@@ -20,6 +20,7 @@
   "license": "UNLICENSED",
   "dependencies": {
     "@plumbline/core": "workspace:*",
+    "@plumbline/lang-csharp": "workspace:*",
     "@plumbline/lang-go": "workspace:*",
     "@plumbline/lang-java": "workspace:*",
     "@plumbline/lang-python": "workspace:*",

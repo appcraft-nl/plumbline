@@ -49,7 +49,9 @@ export async function parseSource(plugin: LanguagePlugin, extension: string, sou
       const imports: ImportRef[] = [];
       const declares = new Set<string>();
       for (const match of query.matches(tree.rootNode)) {
-        for (const c of match.captures) if (c.name === 'declares.name') declares.add(c.node.text.replace(/\s+/g, ''));
+        for (const c of match.captures) {
+          if (c.name === 'declares.name') declares.add((plugin.declaredName?.(c.node) ?? c.node.text).replace(/\s+/g, ''));
+        }
         imports.push(...toImports(match, tree.rootNode));
       }
       return { imports, declares: [...declares] };
