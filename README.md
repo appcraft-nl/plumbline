@@ -3,10 +3,10 @@
 A live dependency structure matrix (DSM) and architecture guardrail for developers, CI and coding agents.
 
 You declare the intended architecture once in `architecture.yml`: layers of folders, and rules with a reason.
-Plumbline parses the code with tree-sitter, resolves every import, and checks the real dependencies against
+Plumbline parses the code with tree-sitter, resolves imports to project files where possible, and checks those dependencies against
 those rules. The same rules then act as a guardrail in three places:
 
-- **CLI and CI**: `plumbline check` fails the build and annotates the PR.
+- **CLI and CI**: `plumbline check` exits with status 1 when it finds errors, and `--format github` emits GitHub Actions annotations.
 - **Coding agents (MCP)**: an agent asks `can_import` *before* writing an import, and `check_rules` after.
 - **Humans**: an interactive HTML matrix, live while you edit (`plumbline watch`).
 
@@ -15,26 +15,31 @@ The VS Code extension is next (see Roadmap).
 
 ## Quick start
 
+Requires Node.js 20+ (CI uses Node.js 22) and pnpm.
+
 ```sh
 pnpm install && pnpm build
 node packages/cli/dist/bin.js check -C examples/ts-shop     # 3 deliberate violations
 node packages/cli/dist/bin.js report -C examples/ts-shop -o dsm.html
-node packages/cli/dist/bin.js watch -C examples/ts-shop     # live matrix at http://127.0.0.1:4173
-node packages/cli/dist/bin.js watch --detach -C examples/ts-shop   # same, in the background; opens the browser
+node packages/cli/dist/bin.js watch --detach -C examples/ts-shop   # opens the live matrix in the browser
 ```
+
+Run `watch` without `--detach` to keep the server in the foreground. The default URL is `http://127.0.0.1:4173`,
+with a free port chosen automatically if needed. The command prints the actual URL. To stop the background server,
+run `node packages/cli/dist/bin.js watch --stop -C examples/ts-shop`.
 
 To use `plumbline` as a command: `cd packages/cli && npm link`.
 
 | Command | What it does |
 | --- | --- |
 | `plumbline scan [--json]` | File and folder paths, their dependencies and cycles (`--json` returns the matrix tree and cells) |
-| `plumbline check [--format text\|json\|github] [--strict]` | Violations; exit 1 on errors (and warnings with `--strict`) |
+| `plumbline check [--format text\|json\|github] [--strict]` | Violations. Exits 1 on errors (and warnings with `--strict`). `--json` is shorthand for `--format json` |
 | `plumbline report [-o file]` | Self-contained interactive HTML matrix |
-| `plumbline watch [-p port] [--open]` | Incremental re-analysis on save, live matrix in the browser, new and fixed violations in the terminal |
-| `plumbline watch --detach` / `--stop` | The same server in the background, one per root (a second run reuses it), opening the browser; stops 10 minutes after the last page closes |
-| `plumbline deps <target> [--out]` | Imports into a file or folder from elsewhere, or imports out of it with `--out` |
-| `plumbline can-import <from> <to>` | May `from` import `to`? Works for files that don't exist yet |
-| `plumbline init` | Starter `architecture.yml` from the current structure |
+| `plumbline watch [-p port] [--open]` | Incremental re-analysis on save, live matrix served locally, new and fixed violations in the terminal |
+| `plumbline watch --detach [--no-open]` / `--stop` | Background server, one per root (reused for the same configuration and build), opening the browser by default; stops 10 minutes after the last page closes |
+| `plumbline deps <target> [--out] [--json]` | Imports into a file or folder from elsewhere, or imports out of it with `--out` |
+| `plumbline can-import <from> <to> [--json]` | May `from` import `to`? Works for files that don't exist yet. Exits 1 when disallowed |
+| `plumbline init` | Heuristic starter `architecture.yml` using the current folder structure and dependency order |
 | `plumbline mcp` | MCP server on stdio |
 
 All commands take `-C <root>` and `-c <architecture file>`.
@@ -78,22 +83,27 @@ Add the MCP server (this repo's [`.mcp.json`](.mcp.json) does it for Claude Code
 Tools: `get_architecture`, `can_import`, `check_rules`, `get_dsm`, `who_depends_on`, `dependencies_of`, `find_cycles`.
 The server watches the repo, and applies pending file changes before each answer, so an agent sees the import it just wrote.
 [`skill/plumbline/SKILL.md`](skill/plumbline/SKILL.md) tells an agent when to call which tool, with the CLI as fallback.
+Use `$plumbline init` (or `/plumbline init`) to have an agent inspect the project, propose intentional layers and rules,
+and validate the draft against the existing imports. Plumbline can scan projects before an architecture file exists.
 
 Both rely on the agent choosing to call Plumbline. To guarantee a check, this repo also wires a Claude Code
 `PostToolUse` hook ([`.claude/hooks/plumbline-check.mjs`](.claude/hooks/plumbline-check.mjs), registered in
 [`.claude/settings.json`](.claude/settings.json)): after each `Edit`/`Write` of a source file it runs `plumbline check`
 against the nearest `architecture.yml` and feeds back the violations caused by that file's imports. The skill is
-linked into `.claude/skills/plumbline`. To reuse both in another repo, copy the skill folder and the hook; the hook
-uses a `plumbline` on PATH when there is no local build.
+available under `skill/plumbline`. To enable it locally, create a symlink from `.claude/skills/plumbline` or
+`.agents/skills/plumbline` to `../../skill/plumbline` (these links are gitignored). Use `$plumbline live` to open the
+live matrix from an agent session and `$plumbline stop` to stop it. To reuse the skill and hook in another repo,
+copy the skill folder and the hook and register the hook in Claude Code's settings. The hook uses `plumbline` on PATH
+when there is no local build.
 
 ## How it works
 
 ```
 packages/
   core/             parse (web-tree-sitter, WASM) → resolve → module graph → DSM, cycles, rules, watcher
-  lang-typescript/  .ts .tsx .js .jsx .mjs .cjs: import/export/require/import(), tsconfig paths, workspace packages
-  lang-python/      import / from-import, relative imports, src/ layouts, submodules imported by name
-  lang-go/          go.mod module path → package folders
+  lang-typescript/  .ts .tsx .mts .cts .js .jsx .mjs .cjs: import/export/require/import(), tsconfig paths, workspace packages
+  lang-python/      .py .pyi: import / from-import, relative imports, src/ and lib/ layouts, submodules imported by name
+  lang-go/          .go: go.mod module path → package files
   viz/              DSM → self-contained HTML (page/: the page's HTML, CSS and scripts, inlined)
   mcp/              MCP server over a live project
   cli/              the plumbline command; wires the languages together (live/: the watch server)
@@ -102,27 +112,32 @@ examples/           ts-shop, python-shop, go-shop
 ```
 
 - **Language independence.** A language plugin supplies tree-sitter queries (`queries/imports.scm`), a resolver, test globs and a list of config files
-  (`LanguagePlugin` in `packages/core/src/language.ts`). Everything else is shared. Grammars are WASM, so the same
-  engine runs in Node, VS Code and a browser.
-- **Matrix.** Columns depend on rows. Each cell counts import statements between two sibling paths. Click a folder
-  to open its rows and columns, and select a cell to see the file and line evidence. The top level starts open, and
-  a chain of folders with one child opens together. The browser remembers which folders you open per project.
-  Siblings are ordered by layer, then by dependency order. A tinted row and column mark an open folder, and amber
-  borders identify sibling cycles. Violation colors reflect the checks between architecture paths.
+  (`LanguagePlugin` in `packages/core/src/language.ts`). The shared engine runs in Node.js with WASM grammars.
+- **Matrix.** Columns depend on rows. Weighted cells count distinct import statements between sibling paths.
+  Expand folders from either axis to reveal files and subfolders. The top level starts open, single-child folder
+  chains expand together, and the browser remembers your folder choices per project. Siblings are ordered by layer,
+  then by dependency order. Filter paths or hide weights to focus the view.
+- **Details.** Select any off-diagonal cell, including across folders, to inspect imports and their file and line
+  evidence. Select a file to see its incoming and outgoing dependencies, or follow file links in the details panel.
+  Cell selections highlight their row and column and follow visible ancestors when folders collapse. The sidebar is
+  resizable. Red cells show errors, amber cells show warnings, and amber borders identify sibling cycles.
 - **Live page.** `plumbline watch` serves the matrix from a small local server (`packages/cli/src/live/`, with the
   page's side in `packages/viz/page/live.js`): background start, one server per root, updates pushed over server-sent
   events, takeover of the port when a newer server replaces it, idle shutdown. A background server restarts itself
-  after a rebuild of Plumbline (its version includes a hash of the built packages), and open pages reload.
-- **Incremental.** Each file's imports are cached with a content hash. A save re-parses that one file and re-resolves
-  its imports (about 1 ms). Adding or deleting a file re-resolves all imports without re-parsing, since it can change what
-  other imports point to; changing `architecture.yml`, `tsconfig.json`, `go.mod` and similar files does the same.
+  after a rebuild of Plumbline (its version includes a hash of the built packages), and open pages reload. In the
+  live view, file labels have an action to open the source file in its default desktop application.
+- **Incremental.** Each file's imports are cached with a content hash. A changed file is re-parsed and its imports
+  re-resolved. Adding or deleting a file re-resolves all imports, since it can change what other imports point to.
+  Changes to `architecture.yml`, `tsconfig.json`, `go.mod` and similar files refresh resolution and may change which
+  source files are scanned. Existing unchanged files reuse their parsed imports.
   Watch events are debounced (150 ms) so a `git checkout` becomes one batch.
 
 ### Known limits
 
 Tree-sitter sees syntax only: dependency injection, reflection and string-built imports are invisible, and
-re-exports through barrel files count as a dependency on the barrel. TypeScript `node_modules` and Python
-site-packages are treated as external. LSP enrichment (symbol-level weights) is planned for the VS Code extension.
+re-exports through barrel files count as a dependency on the barrel. Imports that cannot be resolved to scanned
+project files are counted as external, including missing imports and third-party packages. Go package imports
+resolve to the scanned source files in that package. LSP enrichment (symbol-level weights) is planned for the VS Code extension.
 
 ## Roadmap
 

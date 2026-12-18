@@ -1,7 +1,7 @@
 ---
 name: plumbline
-description: "live | stop — Dependency matrix and architecture checks"
-argument-hint: "[live | stop]"
+description: "init | live | stop — Architecture design, dependency matrix and architecture checks"
+argument-hint: "[init | live | stop]"
 ---
 
 # Plumbline: architecture guardrails
@@ -9,6 +9,7 @@ argument-hint: "[live | stop]"
 When the user sends only `$plumbline` or `/plumbline`, reply with the usage below and end the turn without running a command. If the invocation accompanies a task, use the workflow for that task.
 
 ```text
+$plumbline init  Analyze the codebase and draft its intended architecture.
 $plumbline live  Open the live dependency matrix in your browser.
 $plumbline stop  Stop the live matrix server.
 ```
@@ -32,6 +33,32 @@ or coupling.
 4. **After editing**, run `check_rules` (a hook may already report violations after each edit). Fix violations
    your change introduced; mention pre-existing ones, don't fix them unasked.
 
+## Initialize the intended architecture
+
+When the user runs `$plumbline init` or `/plumbline init`, use architectural judgment to draft an
+`architecture.yml` for the project. Plumbline can scan the codebase even before a configuration exists.
+
+1. Read the repository's existing architecture documentation, conventions and configuration. Use `get_architecture`
+   to check which architecture file is active, or look for `architecture.yml`, `architecture.yaml`, `plumbline.yml`
+   and `plumbline.yaml` in the project root.
+2. Inspect the dependency matrix (`get_dsm` or `plumbline scan --json`), representative source files and package
+   manifests. Use `dependencies_of`, `who_depends_on` and `find_cycles`, or `plumbline deps` and `plumbline check`,
+   to investigate relationships that need clarification. Identify the responsibilities and intended dependency
+   directions of the project's actual modules.
+3. Draft layers using the existing folder paths or globs. Order them from consumers to their dependencies and group
+   genuinely independent modules as siblings. Add targeted `allow` or `deny` rules where layers alone cannot express
+   an intended boundary, with a reason for each rule. Ask the user about significant architectural choices that the
+   code and documentation leave ambiguous. Use the existing dependency graph as evidence and account for undesirable
+   dependencies and cycles in the proposed design.
+4. Validate the draft with `plumbline check -c <draft-file> --format json`, using a temporary YAML file outside the
+   project root. Review the resulting violations and redundant-rule hints. Keep deliberate constraints even when the
+   existing code violates them, and explain the violations with file and line evidence.
+5. If no configuration exists, write the validated draft to `architecture.yml` and run `check_rules` or `plumbline check`.
+   If a configuration exists, present the proposed changes and obtain approval before modifying it. Summarize the
+   proposed layers, why they belong in that order, the explicit rules and any existing violations for the user's review.
+
+The CLI `plumbline init` remains available for a quick heuristic starter based on the current dependency order.
+
 ## Live matrix for the user
 
 When the user wants to see the dependency matrix, or runs `$plumbline live` or `/plumbline live`, run
@@ -53,7 +80,7 @@ From the repo root; `npx plumbline` if it is not on PATH.
 | Folder and file overview | `plumbline scan` |
 | Live matrix for a human | `plumbline watch --detach` (see above) |
 | Matrix snapshot as one HTML file | `plumbline report -o plumbline-report.html` |
-| No `architecture.yml` yet | `plumbline init`, then ask the user to review the layers |
+| No `architecture.yml` yet | Follow the agent-driven initialization workflow above, or use `plumbline init` for a heuristic starter |
 
 ## Reading a dependency matrix (DSM)
 
