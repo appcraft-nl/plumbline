@@ -94,6 +94,16 @@
     return result;
   }
 
+  /** @param {string} path */
+  function visibleAncestor(path) {
+    var candidate = path;
+    while (candidate) {
+      if (visible.some(function (entry) { return entry.node.path === candidate; })) return candidate;
+      candidate = candidate.slice(0, Math.max(0, candidate.lastIndexOf('/')));
+    }
+    return path;
+  }
+
   /** @param {number} index @param {boolean} fromColumn */
   function toggle(index, fromColumn) {
     var entry = visible[index];
@@ -176,8 +186,8 @@
     });
     $('violations').innerHTML = vl || '<li class="muted">No violations.</li>';
     if (selected) {
-      if ('path' in selected && nodes.has(selected.path)) showFile(selected.path);
-      else if ('from' in selected && nodes.has(selected.from) && nodes.has(selected.to)) showPair(selected.from, selected.to);
+      if ('path' in selected && nodes.has(selected.path)) showPath(visibleAncestor(selected.path));
+      else if ('from' in selected && nodes.has(selected.from) && nodes.has(selected.to)) showPair(visibleAncestor(selected.from), visibleAncestor(selected.to));
       else {
         selected = null;
         detail.innerHTML = '<h2>Details</h2><p class="muted">Select a file, cell or violation.</p>';
@@ -200,37 +210,58 @@
     }).join('') + '</ul>';
   }
 
+  function clearSelectionHighlight() {
+    matrix.querySelectorAll('.sel,.sel-row,.sel-col').forEach(function (el) {
+      el.classList.remove('sel', 'sel-row', 'sel-col');
+    });
+  }
+
+  /** @param {string} from @param {string} to */
+  function highlightSelection(from, to) {
+    clearSelectionHighlight();
+    var r = visible.findIndex(function (entry) { return entry.node.path === to; });
+    var c = visible.findIndex(function (entry) { return entry.node.path === from; });
+    if (r >= 0) matrix.querySelector('tr[data-row="' + r + '"]')?.classList.add('sel-row');
+    if (c >= 0) matrix.querySelectorAll('[data-col="' + c + '"]').forEach(function (el) { el.classList.add('sel-col'); });
+    if (r >= 0 && c >= 0) matrix.querySelector('tr[data-row="' + r + '"] td[data-col="' + c + '"]')?.classList.add('sel');
+  }
+
+  /** @param {string} path @param {string} file */
+  function containsPath(path, file) {
+    return file === path || file.startsWith(path + '/');
+  }
+
   /** @param {string} path */
-  function showFile(path) {
+  function showPath(path) {
     selected = { path: path };
-    matrix.querySelector('td.sel')?.classList.remove('sel');
+    var isFolder = nodes.get(path)?.kind === 'folder';
+    if (isFolder) highlightSelection(path, path);
+    else clearSelectionHighlight();
     /** @type {DsmCell['edges']} */
     var outgoing = [];
     /** @type {DsmCell['edges']} */
     var incoming = [];
     for (var cell of dsm.cells) {
       for (var edge of cell.edges) {
-        if (edge[0] === path) outgoing.push(edge);
-        if (edge[1] === path) incoming.push(edge);
+        var sourceInside = containsPath(path, edge[0]);
+        var targetInside = containsPath(path, edge[1]);
+        if (sourceInside && !targetInside) outgoing.push(edge);
+        if (targetInside && !sourceInside) incoming.push(edge);
       }
     }
     detail.innerHTML = '<h2 tabindex="-1">Dependencies</h2><p><b>' + esc(path) + '</b></p>' +
       '<h3>Imports</h3>' + (outgoing.length ? edgeList(outgoing) : '<p class="muted">No imports.</p>') +
-      '<h3>Imported by</h3>' + (incoming.length ? edgeList(incoming) : '<p class="muted">No files import this file.</p>');
+      '<h3>Imported by</h3>' + (incoming.length ? edgeList(incoming) : '<p class="muted">No files import this ' + (isFolder ? 'folder' : 'file') + '.</p>');
   }
 
   /** @param {string} from @param {string} to */
   function showPair(from, to) {
     selected = { from: from, to: to };
-    matrix.querySelector('td.sel')?.classList.remove('sel');
-    var r = visible.findIndex(function (entry) { return entry.node.path === to; });
-    var c = visible.findIndex(function (entry) { return entry.node.path === from; });
-    matrix.querySelector('tr[data-row="' + r + '"] td[data-col="' + c + '"]')?.classList.add('sel');
+    highlightSelection(from, to);
     var cell = cells.get(cellKey(from, to));
     /** @param {string} source @param {string} target */
     function matchesPair(source, target) {
-      return (source === from || source.startsWith(from + '/')) &&
-        (target === to || target.startsWith(to + '/'));
+      return containsPath(from, source) && containsPath(to, target);
     }
     var edges = cell?.edges ?? dsm.cells.flatMap(function (candidate) {
       return candidate.edges.filter(function (edge) { return matchesPair(edge[0], edge[1]); });
@@ -260,7 +291,7 @@
   function showViolation(k) {
     var v = dsm.violations[k];
     selected = null;
-    matrix.querySelector('td.sel')?.classList.remove('sel');
+    clearSelectionHighlight();
     var edges = v.edges.map(function (e) { return /** @type {[string, string, number]} */ ([e.from, e.to, e.line]); });
     detail.innerHTML = '<h2>Details</h2><p>' + violationLabel(v) + '</p>' +
       (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + edgeList(edges);
@@ -339,7 +370,7 @@
     var button = closest(e, 'button');
     if (!button) return;
     if (button.dataset.folder !== undefined) toggle(Number(button.dataset.folder), button.closest('thead') !== null);
-    if (button.dataset.file !== undefined) showFile(decodeURIComponent(button.dataset.file));
+    if (button.dataset.file !== undefined) showPath(decodeURIComponent(button.dataset.file));
     if (button.dataset.pair !== undefined) {
       var row = closest(e, 'tr');
       showPair(visible[Number(button.dataset.pair)].node.path, visible[Number(row?.dataset.row)].node.path);
@@ -348,7 +379,7 @@
   detail.addEventListener('click', function (e) {
     var path = closest(e, 'button[data-file]')?.dataset.file;
     if (path === undefined) return;
-    showFile(decodeURIComponent(path));
+    showPath(decodeURIComponent(path));
     detail.querySelector('h2')?.focus();
   });
   $('violations').addEventListener('click', function (e) {

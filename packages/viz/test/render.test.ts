@@ -35,14 +35,38 @@ function renderPage(data: Dsm, live = false) {
       return null;
     },
   });
-  const matrix = element('matrix');
+  const matrixClasses = new Map<string, Set<string>>();
+  function matrixItem(selector: string) {
+    let classes = matrixClasses.get(selector);
+    if (!classes) matrixClasses.set(selector, classes = new Set());
+    const current = classes;
+    return Object.assign(new Button({}), { classList: {
+      add(...names: string[]) { names.forEach((name) => current.add(name)); },
+      remove(...names: string[]) { names.forEach((name) => current.delete(name)); },
+    } });
+  }
+  const matrixElement = element('matrix');
+  const matrix = {
+    ...matrixElement,
+    querySelector(selector: string) {
+      if (selector.startsWith('tr[')) return matrixItem(selector);
+      return matrixElement.querySelector(selector);
+    },
+    querySelectorAll(selector: string) {
+      if (selector.startsWith('[data-col=')) return [matrixItem(selector)];
+      const classes = selector.split(',').map((name) => name.slice(1));
+      return [...matrixClasses].filter(([, names]) => classes.some((name) => names.has(name)))
+        .map(([key]) => matrixItem(key));
+    },
+  };
+  const filter = element('filter');
   const detail = element('detail');
   const doc = element('document');
   const layoutStyle = new Map<string, string>();
   const handleAttributes = new Map<string, string>();
   let capturedPointer: number | undefined;
   const elements: Record<string, ReturnType<typeof element> & Record<string, unknown>> = {
-    matrix, detail,
+    matrix, detail, filter,
     'matrix-layout': { ...element('matrix-layout'), style: { setProperty: layoutStyle.set.bind(layoutStyle) } },
     'sidebar-resize': {
       ...element('sidebar-resize'),
@@ -69,7 +93,7 @@ function renderPage(data: Dsm, live = false) {
     dispatch('window', 'resize');
   };
   return {
-    Button, columnButton, rowButton, storage, matrix, detail, click, fetch,
+    Button, columnButton, rowButton, storage, matrix, detail, click, fetch, filter, matrixClasses,
     layoutStyle, handleAttributes, dispatch, resizeViewport,
     releasePointer() { capturedPointer = undefined; },
   };
@@ -251,5 +275,116 @@ describe('renderHtml', () => {
 
     click(new Button({ pair: '2', row: '1' }));
     expect(detail.innerHTML).toContain('No imports.');
+  });
+
+  it('keeps the selected row and column highlighted independently of hover and visible indices', () => {
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [
+        { path: 'app', kind: 'folder', files: 1, children: [
+          { path: 'app/index.ts', kind: 'file', children: [], files: 1 },
+        ] },
+        { path: 'lib.ts', kind: 'file', children: [], files: 1 },
+      ],
+    };
+    const { Button, click, dispatch, filter, matrixClasses } = renderPage(tree);
+    const expectPair = (row: number, col: number) => {
+      expect(matrixClasses.get(`tr[data-row="${row}"]`)).toContain('sel-row');
+      expect(matrixClasses.get(`[data-col="${col}"]`)).toContain('sel-col');
+      expect(matrixClasses.get(`tr[data-row="${row}"] td[data-col="${col}"]`)).toContain('sel');
+    };
+
+    click(new Button({ pair: '0', row: '2' }));
+    expectPair(2, 0);
+    dispatch('matrix', 'mouseleave');
+    expectPair(2, 0);
+    click(new Button({ folder: '0' }));
+    expectPair(1, 0);
+    expect(matrixClasses.get('tr[data-row="2"]')).not.toContain('sel-row');
+
+    filter.value = 'lib';
+    dispatch('filter', 'input');
+    expect(matrixClasses.get('[data-col="0"]')).not.toContain('sel-col');
+    filter.value = '';
+    dispatch('filter', 'input');
+    expectPair(1, 0);
+
+    click(new Button({ pair: '1', row: '0' }));
+    expectPair(0, 1);
+    expect(matrixClasses.get('tr[data-row="1"]')).not.toContain('sel-row');
+    expect(matrixClasses.get('[data-col="0"]')).not.toContain('sel-col');
+    click(new Button({ file: 'lib.ts' }));
+    expect([...matrixClasses.values()].flatMap((classes) => [...classes])).toEqual([]);
+  });
+
+  it('promotes both a hidden cell endpoint and a hidden file selection to their visible folder', () => {
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [
+        { path: 'app', kind: 'folder', files: 2, children: [
+          { path: 'app/index.ts', kind: 'file', children: [], files: 1 },
+          { path: 'app/helper.ts', kind: 'file', children: [], files: 1 },
+        ] },
+        { path: 'lib.ts', kind: 'file', children: [], files: 1 },
+      ],
+      cells: [{
+        from: 'app', to: 'lib.ts', weight: 2, violations: [],
+        edges: [['app/index.ts', 'lib.ts', 8], ['app/helper.ts', 'lib.ts', 12]],
+      }],
+    };
+    const { Button, click, dispatch, filter, matrixClasses, detail } = renderPage(tree);
+
+    click(new Button({ pair: '1', row: '3' }));
+    expect(detail.innerHTML).not.toContain('app/helper.ts');
+    click(new Button({ folder: '0' }));
+    expect(matrixClasses.get('[data-col="0"]')).toContain('sel-col');
+    expect(matrixClasses.get('tr[data-row="1"] td[data-col="0"]')).toContain('sel');
+    expect(detail.innerHTML).toContain('<b>app</b>');
+    expect(detail.innerHTML).toContain('app/helper.ts:12');
+
+    click(new Button({ folder: '0' }));
+    expect(matrixClasses.get('tr[data-row="3"] td[data-col="0"]')).toContain('sel');
+    click(new Button({ pair: '1', row: '3' }));
+    filter.value = 'helper';
+    dispatch('filter', 'input');
+    expect(matrixClasses.get('[data-col="0"]')).toContain('sel-col');
+    expect(detail.innerHTML).toContain('<b>app</b>');
+    filter.value = '';
+    dispatch('filter', 'input');
+    expect(matrixClasses.get('tr[data-row="3"] td[data-col="0"]')).toContain('sel');
+
+    click(new Button({ file: 'app%2Findex.ts' }));
+    click(new Button({ folder: '0' }));
+    expect(detail.innerHTML).toContain('<b>app</b>');
+    expect(detail.innerHTML).toContain('app/helper.ts:12');
+    expect(matrixClasses.get('[data-col="0"]')).toContain('sel-col');
+    expect(matrixClasses.get('tr[data-row="0"]')).toContain('sel-row');
+  });
+
+  it('promotes both endpoints to the nearest visible ancestor when collapsing nested folders', () => {
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [{ path: 'app', kind: 'folder', files: 2, children: [
+        { path: 'app/src', kind: 'folder', files: 2, children: [
+          { path: 'app/src/index.ts', kind: 'file', children: [], files: 1 },
+          { path: 'app/src/helper.ts', kind: 'file', children: [], files: 1 },
+        ] },
+      ] }],
+      cells: [{
+        from: 'app/src/index.ts', to: 'app/src/helper.ts', weight: 1, violations: [],
+        edges: [['app/src/index.ts', 'app/src/helper.ts', 8]],
+      }],
+    };
+    const { Button, click, matrixClasses, detail } = renderPage(tree);
+
+    click(new Button({ pair: '2', row: '3' }));
+    click(new Button({ folder: '1' }));
+    expect(matrixClasses.get('tr[data-row="1"] td[data-col="1"]')).toContain('sel');
+    expect(detail.innerHTML).toContain('<b>app/src</b> → <b>app/src</b>');
+    expect(detail.innerHTML).toContain('app/src/index.ts:8');
+
+    click(new Button({ folder: '0' }));
+    expect(matrixClasses.get('tr[data-row="0"] td[data-col="0"]')).toContain('sel');
+    expect(detail.innerHTML).toContain('<b>app</b> → <b>app</b>');
   });
 });
