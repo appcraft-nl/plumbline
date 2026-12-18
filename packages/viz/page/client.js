@@ -146,12 +146,13 @@
       visible.forEach(function (column, j) {
         var attrs = ' data-col="' + j + '"';
         var band = column.open ? ' open-band' : '';
-        if (i === j || column.parent !== entry.parent) {
-          h += '<td' + attrs + ' class="' + (i === j ? 'diag' : 'outside') + band + '"></td>';
+        if (i === j) {
+          h += '<td' + attrs + ' class="diag' + band + '"></td>';
           return;
         }
+        var outside = column.parent !== entry.parent;
         var c = cells.get(cellKey(column.node.path, node.path));
-        var cls = band;
+        var cls = outside ? 'outside' + band : band;
         var style = '';
         if (c) {
           cls += ' dep' + (c.violation === 'error' ? ' err' : c.violation === 'warn' ? ' warn' : '') +
@@ -159,7 +160,8 @@
           var alpha = 0.35 + 0.65 * Math.log(1 + c.weight) / Math.log(1 + max);
           style = ' style="--strength:' + Math.round(alpha * 100) + '%"';
         }
-        var caption = column.node.path + ' → ' + node.path + ': ' + (c?.weight ?? 0) + ' imports' + (c?.cyclic ? ', in a sibling cycle' : '');
+        var pair = column.node.path + ' → ' + node.path;
+        var caption = outside ? pair + ': show imports' : pair + ': ' + (c?.weight ?? 0) + ' imports' + (c?.cyclic ? ', in a sibling cycle' : '');
         h += '<td' + attrs + ' class="' + cls + '"' + style + '><button type="button"' + (c ? '' : ' tabindex="-1"') + ' data-pair="' + j +
           '" aria-label="' + esc(caption) + '" title="' + esc(caption) + '">' + (weights ? c?.weight ?? '' : '') + '</button></td>';
       });
@@ -225,22 +227,33 @@
     var c = visible.findIndex(function (entry) { return entry.node.path === from; });
     matrix.querySelector('tr[data-row="' + r + '"] td[data-col="' + c + '"]')?.classList.add('sel');
     var cell = cells.get(cellKey(from, to));
+    /** @param {string} source @param {string} target */
+    function matchesPair(source, target) {
+      return (source === from || source.startsWith(from + '/')) &&
+        (target === to || target.startsWith(to + '/'));
+    }
+    var edges = cell?.edges ?? dsm.cells.flatMap(function (candidate) {
+      return candidate.edges.filter(function (edge) { return matchesPair(edge[0], edge[1]); });
+    });
     var fromFile = nodes.get(from)?.kind === 'file';
     var toFile = nodes.get(to)?.kind === 'file';
     var h = '<h2>Details</h2>';
-    if (!cell?.edges.length || !fromFile || !toFile) {
+    if (!cell || !edges.length || !fromFile || !toFile) {
       var fromLabel = fromFile ? fileLabel(from, from) : esc(from);
       var toLabel = toFile ? fileLabel(to, to) : esc(to);
       h += '<p><b>' + fromLabel + '</b> → <b>' + toLabel + '</b></p>';
     }
-    if (!cell) { detail.innerHTML = h + '<p>No imports.</p>'; return; }
-    h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + '</p>';
-    if (cell.cyclic) h += '<p><span class="tag warn">cycle</span>These sibling paths are in the same dependency cycle.</p>';
-    cell.violations.forEach(function (i) {
-      var v = dsm.violations[i];
+    if (!edges.length) { detail.innerHTML = h + '<p>No imports.</p>'; return; }
+    if (cell) h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + '</p>';
+    if (cell?.cyclic) h += '<p><span class="tag warn">cycle</span>These sibling paths are in the same dependency cycle.</p>';
+    var violations = cell ? cell.violations.map(function (i) { return dsm.violations[i]; }) :
+      dsm.violations.filter(function (v) {
+        return v.edges.some(function (edge) { return matchesPair(edge.from, edge.to); });
+      });
+    violations.forEach(function (v) {
       h += '<p>' + violationLabel(v) + (v.reason ? '<br><span class="reason">' + esc(v.reason) + '</span>' : '') + '</p>';
     });
-    detail.innerHTML = h + edgeList(cell.edges);
+    detail.innerHTML = h + edgeList(edges);
   }
 
   /** @param {number} k */

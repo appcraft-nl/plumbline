@@ -223,4 +223,33 @@ describe('renderHtml', () => {
     expect(detail.innerHTML.includes('>index.ts</button>')).toBe(summary);
     expect(detail.innerHTML.includes('<b>lib</b>')).toBe(summary);
   });
+
+  it('lets expanded paths in different branches show their own import evidence', () => {
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [
+        { path: 'app', kind: 'folder', files: 1, children: [
+          { path: 'app/index.ts', kind: 'file', children: [], files: 1 },
+        ] },
+        { path: 'lib', kind: 'folder', files: 2, children: [
+          { path: 'lib/shared.ts', kind: 'file', children: [], files: 1 },
+          { path: 'lib/other.ts', kind: 'file', children: [], files: 1 },
+        ] },
+      ],
+      cells: [{
+        from: 'app', to: 'lib', weight: 2, violations: [],
+        edges: [['app/index.ts', 'lib/shared.ts', 8], ['app/index.ts', 'lib/other.ts', 12]],
+      }],
+    };
+    const { Button, matrix, click, detail } = renderPage(tree);
+
+    expect(matrix.innerHTML).toMatch(/data-pair="1"[^>]*aria-label="app\/index\.ts → lib\/shared\.ts/);
+    click(new Button({ pair: '1', row: '3' }));
+    expect(detail.innerHTML).toContain('>app/index.ts:8</button>');
+    expect(detail.innerHTML).toContain('>lib/shared.ts</button>');
+    expect(detail.innerHTML).not.toContain('lib/other.ts');
+
+    click(new Button({ pair: '2', row: '1' }));
+    expect(detail.innerHTML).toContain('No imports.');
+  });
 });
