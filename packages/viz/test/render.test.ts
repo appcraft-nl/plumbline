@@ -107,7 +107,7 @@ describe('renderHtml', () => {
     expect(html).toMatch(/<style>[^<]*--dep:/);
     expect(html).toContain('window.__DSM__ = {');
     expect(html).toContain('ui\\u003c/script>'); // data can't close the script element
-    expect(html).toMatch(/<script>\n\/\/ The matrix page[^<]*var dsm = window.__DSM__;/);
+    expect(html).toMatch(/<script>\n\/\/ The matrix page[^<]*let dsm = window.__DSM__;/);
     expect(html).not.toMatch(/<link|<script src/); // nothing to fetch
     expect(html).not.toContain('EventSource');
   });
@@ -116,8 +116,29 @@ describe('renderHtml', () => {
     const html = renderHtml(dsm, { live: true });
     const live = html.indexOf("new EventSource('/events')");
     expect(live).toBeGreaterThan(-1);
-    expect(live).toBeLessThan(html.indexOf('var dsm = window.__DSM__'));
+    expect(live).toBeLessThan(html.indexOf('let dsm = window.__DSM__'));
     expect(html).not.toContain('<!-- live -->');
+  });
+
+  it('reloads only when the server sends a different string version', () => {
+    const listeners = new Map<string, (event: { data: string }) => void>();
+    const reload = vi.fn();
+    const html = renderHtml(dsm, { live: true });
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+      .find((match) => match[1].includes("new EventSource('/events')"))![1];
+    runInNewContext(script, {
+      EventSource: class { addEventListener = listeners.set.bind(listeners); },
+      document: { getElementById() {}, addEventListener() {} },
+      location: { reload }, window: {},
+    });
+    const version = (value: unknown) => listeners.get('version')!({ data: JSON.stringify(value) });
+
+    version('a');
+    version('a');
+    version(123);
+    expect(reload).not.toHaveBeenCalled();
+    version('b');
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it.each([false, true])('resizes the sidebar by dragging the separator (live: %s)', (live) => {

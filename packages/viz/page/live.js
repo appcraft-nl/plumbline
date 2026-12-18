@@ -5,30 +5,31 @@
 // server's HTML too. Plain ES2017 that browsers run as is; inlined by renderHtml({ live: true }).
 // @ts-check
 (function () {
-  var source = new EventSource('/events');
-  /** @type {unknown} */
-  var version = null;
+  const source = new EventSource('/events');
+  /** @type {string | null} */
+  let version = null;
   /** @type {((status: 'live' | 'reconnecting') => void)[]} */
-  var statusFns = [];
+  const statusFns = [];
   /** @type {'live' | 'reconnecting'} */
-  var status = 'reconnecting';
+  let status = 'reconnecting';
   /** @param {'live' | 'reconnecting'} s */
   function setStatus(s) { if (s !== status) { status = s; statusFns.forEach(function (fn) { fn(s); }); } }
   source.addEventListener('open', function () { setStatus('live'); });
   source.addEventListener('error', function () { setStatus('reconnecting'); });
   source.addEventListener('version', function (e) {
-    var v = JSON.parse(e.data);
+    const v = JSON.parse(e.data);
+    if (typeof v !== 'string') return;
     if (version !== null && v !== version) location.reload();
     version = v;
   });
-  var openStatus = /** @type {HTMLElement} */ (document.getElementById('file-open-status'));
+  const openStatus = /** @type {HTMLElement} */ (document.getElementById('file-open-status'));
   document.addEventListener('click', async function (e) {
     if (!(e.target instanceof Element)) return;
-    var button = e.target.closest('button[data-open-file]');
+    const button = e.target.closest('button[data-open-file]');
     if (!(button instanceof HTMLButtonElement)) return;
     openStatus.hidden = true;
     try {
-      var response = await fetch('/open-file?path=' + button.dataset.openFile, { method: 'POST' });
+      const response = await fetch('/open-file?path=' + button.dataset.openFile, { method: 'POST' });
       if (response.ok) return;
       openStatus.textContent = response.status === 404 ? 'This file is no longer available.' : 'The default application could not open this file.';
     } catch {
