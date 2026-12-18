@@ -13,6 +13,9 @@ export interface DsmNode {
   cyclic?: boolean;
 }
 
+/** An import as the matrix shows it; a violation's `Edge`s have the same fields and more. */
+export type DsmEdge = Pick<Edge, 'from' | 'to' | 'line'>;
+
 export interface DsmCell {
   /** Project-relative paths of sibling nodes. */
   from: string;
@@ -20,10 +23,8 @@ export interface DsmCell {
   weight: number;
   violation?: Severity;
   cyclic?: boolean;
-  /** Indices into Dsm.violations for imports represented by this cell. */
-  violations: number[];
-  /** [fromFile, toFile, line] for every import behind this cell. */
-  edges: [string, string, number][];
+  /** Every import behind this cell. */
+  edges: DsmEdge[];
 }
 
 export interface Dsm {
@@ -120,10 +121,10 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
         const severity = indices.some((i) => violations[i]!.severity === 'error') ? 'error' : indices.length ? 'warn' : undefined;
         const cyclic = cycleOf.has(child.path) && cycleOf.get(child.path) === cycleOf.get(to);
         cells.push({
-          from: child.path, to, weight: weight(edges), violations: indices,
+          from: child.path, to, weight: weight(edges),
           ...(severity ? { violation: severity } : {}),
           ...(cyclic ? { cyclic: true } : {}),
-          edges: edges.map((e) => [e.from, e.to, e.line]),
+          edges: edges.map(({ from, to, line }) => ({ from, to, line })),
         });
       }
     }

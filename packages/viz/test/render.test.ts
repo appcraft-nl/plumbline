@@ -220,8 +220,8 @@ describe('renderHtml', () => {
         ] },
       ],
       cells: [
-        { from: 'index.ts', to: 'lib', weight: 1, violations: [], edges: [['index.ts', 'lib/shared.ts', 3]] },
-        { from: 'lib', to: 'index.ts', weight: 1, violations: [], edges: [['lib/shared.ts', 'index.ts', 7]] },
+        { from: 'index.ts', to: 'lib', weight: 1, edges: [{ from: 'index.ts', to: 'lib/shared.ts', line: 3 }] },
+        { from: 'lib', to: 'index.ts', weight: 1, edges: [{ from: 'lib/shared.ts', to: 'index.ts', line: 7 }] },
       ],
     };
     const { Button, matrix, click, detail, fetch } = renderPage(tree);
@@ -257,7 +257,7 @@ describe('renderHtml', () => {
         { path: 'index.ts', kind: 'file', children: [], files: 1 },
         { path: to, kind, children: kind === 'folder' ? [{ path: targetPath, kind: 'file', children: [], files: 1 }] : [], files: 1 },
       ],
-      cells: [{ from: 'index.ts', to, weight: 1, violations: [], edges: [['index.ts', targetPath, 8]] }],
+      cells: [{ from: 'index.ts', to, weight: 1, edges: [{ from: 'index.ts', to: targetPath, line: 8 }] }],
     };
     const { Button, click, detail } = renderPage(tree);
     click(new Button({ pair: '0', row: '1' }));
@@ -281,8 +281,8 @@ describe('renderHtml', () => {
         ] },
       ],
       cells: [{
-        from: 'app', to: 'lib', weight: 2, violations: [],
-        edges: [['app/index.ts', 'lib/shared.ts', 8], ['app/index.ts', 'lib/other.ts', 12]],
+        from: 'app', to: 'lib', weight: 2,
+        edges: [{ from: 'app/index.ts', to: 'lib/shared.ts', line: 8 }, { from: 'app/index.ts', to: 'lib/other.ts', line: 12 }],
       }],
     };
     const { Button, matrix, click, detail } = renderPage(tree);
@@ -348,8 +348,8 @@ describe('renderHtml', () => {
         { path: 'lib.ts', kind: 'file', children: [], files: 1 },
       ],
       cells: [{
-        from: 'app', to: 'lib.ts', weight: 2, violations: [],
-        edges: [['app/index.ts', 'lib.ts', 8], ['app/helper.ts', 'lib.ts', 12]],
+        from: 'app', to: 'lib.ts', weight: 2,
+        edges: [{ from: 'app/index.ts', to: 'lib.ts', line: 8 }, { from: 'app/helper.ts', to: 'lib.ts', line: 12 }],
       }],
     };
     const { Button, click, dispatch, filter, matrixClasses, detail } = renderPage(tree);
@@ -391,8 +391,8 @@ describe('renderHtml', () => {
         ] },
       ] }],
       cells: [{
-        from: 'app/src/index.ts', to: 'app/src/helper.ts', weight: 1, violations: [],
-        edges: [['app/src/index.ts', 'app/src/helper.ts', 8]],
+        from: 'app/src/index.ts', to: 'app/src/helper.ts', weight: 1,
+        edges: [{ from: 'app/src/index.ts', to: 'app/src/helper.ts', line: 8 }],
       }],
     };
     const { Button, click, matrixClasses, detail } = renderPage(tree);

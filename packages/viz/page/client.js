@@ -206,7 +206,7 @@
   /** @param {DsmCell['edges']} edges */
   function edgeList(edges) {
     return '<ul class="edges">' + edges.map(function (e) {
-      return '<li>' + fileLabel(e[0], e[0] + ':' + e[2]) + ' <span class="arrow">→</span> ' + fileLabel(e[1], e[1]) + '</li>';
+      return '<li>' + fileLabel(e.from, e.from + ':' + e.line) + ' <span class="arrow">→</span> ' + fileLabel(e.to, e.to) + '</li>';
     }).join('') + '</ul>';
   }
 
@@ -243,8 +243,8 @@
     const incoming = [];
     for (const cell of dsm.cells) {
       for (const edge of cell.edges) {
-        const sourceInside = containsPath(path, edge[0]);
-        const targetInside = containsPath(path, edge[1]);
+        const sourceInside = containsPath(path, edge.from);
+        const targetInside = containsPath(path, edge.to);
         if (sourceInside && !targetInside) outgoing.push(edge);
         if (targetInside && !sourceInside) incoming.push(edge);
       }
@@ -265,7 +265,7 @@
     }
     // Each edge sits in exactly one cell, so scanning them all works for sibling cells and for any other pair alike.
     const edges = dsm.cells.flatMap(function (candidate) {
-      return candidate.edges.filter(function (edge) { return matchesPair(edge[0], edge[1]); });
+      return candidate.edges.filter(function (edge) { return matchesPair(edge.from, edge.to); });
     });
     const fromFile = nodes.get(from)?.kind === 'file';
     const toFile = nodes.get(to)?.kind === 'file';
@@ -292,9 +292,8 @@
     const v = dsm.violations[k];
     selected = null;
     clearSelectionHighlight();
-    const edges = v.edges.map(function (e) { return /** @type {[string, string, number]} */ ([e.from, e.to, e.line]); });
     detail.innerHTML = '<h2>Details</h2><p>' + violationLabel(v) + '</p>' +
-      (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + edgeList(edges);
+      (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + edgeList(v.edges);
   }
 
   function setupSidebarResize() {
