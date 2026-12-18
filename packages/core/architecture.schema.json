@@ -49,8 +49,8 @@
             "type": "string"
           },
           "from": {
-            "description": "The path (folder or file) or glob the rule applies to; covers everything below it.",
-            "type": "string"
+            "type": "string",
+            "description": "The path (folder or file) or glob the rule applies to; covers everything below it."
           },
           "deny": {
             "description": "Paths the source may not depend on.",

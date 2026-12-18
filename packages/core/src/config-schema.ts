@@ -1,6 +1,6 @@
 // The architecture file's format, defined once: parseConfig() validates with it, and the JSON Schema that editors use
 // for completion and inline errors (architecture.schema.json, `pnpm schema`) is generated from it.
-import { z } from 'zod/v4';
+import { z } from 'zod';
 
 /** The format version this Plumbline reads. Raise it only for a change older versions would misread. */
 export const FORMAT_VERSION = 1;
@@ -36,11 +36,12 @@ export type ArchitectureFile = z.infer<typeof architectureSchema>;
 
 /** The JSON Schema for the architecture file, as shipped in architecture.schema.json. */
 export function architectureJsonSchema(): Record<string, unknown> {
-  const schema = z.toJSONSchema(architectureSchema) as {
-    properties: { rules: { items: Record<string, unknown> } };
-  } & Record<string, unknown>;
-  // A rule needs deny or allow: checked in code, stated here so editors flag it too.
-  schema.properties.rules.items.anyOf = [{ required: ['deny'] }, { required: ['allow'] }];
+  const schema = z.toJSONSchema(architectureSchema, {
+    override: ({ zodSchema, jsonSchema }) => {
+      // A rule needs deny or allow: checked in code, stated here so editors flag it too.
+      if (zodSchema === rule) jsonSchema.anyOf = [{ required: ['deny'] }, { required: ['allow'] }];
+    },
+  });
   return { ...schema, title: 'Plumbline architecture file', $id: SCHEMA_URL };
 }
 
