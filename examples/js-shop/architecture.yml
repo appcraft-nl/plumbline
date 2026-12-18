@@ -1,0 +1,7 @@
+# Example: a JavaScript app (no TypeScript), with a jsconfig.json path alias.
+layers:
+  - src/ui
+  - src/app
+  - src/infra
+  - src/domain
+cycles: warn

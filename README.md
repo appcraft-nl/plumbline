@@ -10,7 +10,8 @@ those rules. The same rules then act as a guardrail in three places:
 - **Coding agents (MCP)**: an agent asks `can_import` *before* writing an import, and `check_rules` after.
 - **Humans**: an interactive HTML matrix, live while you edit (`plumbline watch`).
 
-This is the MVP: core engine, TypeScript/JavaScript, Python and Go, CLI, MCP server, HTML report and an agent skill.
+This is the MVP: core engine, TypeScript/JavaScript, Python, Go, Java, C#, Rust, PHP and Ruby, CLI, MCP server,
+HTML report and an agent skill.
 The VS Code extension is next (see Roadmap).
 
 ## Quick start
@@ -229,8 +230,8 @@ to the most specific path named in `layers` or `rules`. Globs resolve to concret
 each plugin separately. Other files are grouped by their first two folders. Root files without a declaration are grouped under `.`.
 
 Build output, dot folders and common test files are skipped by default. Each language supplies its own patterns,
-such as `*.test.ts`, `*_test.go`, `test_*.py`, and files under `test/` and `tests/`. Cycles between architecture paths
-warn by default. `check` and MCP `get_architecture` point out rules already covered by layers for the scanned paths.
+such as `*.test.ts`, `*_test.go`, `test_*.py`, `*Test.java`, `*_spec.rb`, and files under `test/`, `tests/` and
+`spec/`. Cycles between architecture paths warn by default. `check` and MCP `get_architecture` point out rules already covered by layers for the scanned paths.
 
 Unknown keys are errors (with the closest known key suggested), so a typo can't silently switch a check off. A file
 with a higher `version` than this Plumbline reads is refused rather than half-applied. The first line points editors
@@ -246,18 +247,19 @@ Plumbline's own [`architecture.yml`](architecture.yml) is a real example; CI che
 packages/
   core/             parse (web-tree-sitter, WASM) → resolve → module graph → DSM, cycles, rules, watcher
   lang-typescript/  .ts .tsx .mts .cts .js .jsx .mjs .cjs: import/export/require/import(), tsconfig paths, workspace packages
-  lang-ruby/        .rb .rake: require/require_relative/autoload, constants → files by Zeitwerk naming (app/*, lib)
-  lang-rust/        .rs: mod declarations, use trees, crate::/self::/super:: paths in code, Cargo workspace crates
-  lang-php/         .php: use clauses via composer.json PSR-4 or namespace declarations, \Fully\Qualified names, includes
   lang-python/      .py .pyi: import / from-import, relative imports, src/ and lib/ layouts, submodules imported by name
   lang-go/          .go: go.mod module path → package files
-  lang-csharp/      .cs: namespace declarations (block, file-scoped, nested) → files; static, alias and global usings
   lang-java/        .java: package declarations → type files; on-demand, static and nested-type imports
+  lang-csharp/      .cs: namespace declarations (block, file-scoped, nested) → files; static, alias and global usings
+  lang-rust/        .rs: mod declarations, use trees, crate::/self::/super:: paths in code, Cargo workspace crates
+  lang-php/         .php: use clauses via composer.json PSR-4 or namespace declarations, \Qualified\Names, includes
+  lang-ruby/        .rb .rake: require/require_relative/autoload, constants → files by Zeitwerk naming (app/*, lib)
   viz/              DSM → self-contained HTML (page/: the page's HTML, CSS and scripts, inlined)
   mcp/              MCP server over a live project
   cli/              the plumbline command; wires the languages together (live/: the watch server)
 skill/plumbline/    agent skill
-examples/           ts-shop, python-shop, go-shop, java-shop, csharp-shop, rust-shop, php-shop, ruby-shop, rails-shop
+examples/           ts-shop, js-shop, python-shop, go-shop, java-shop, csharp-shop, rust-shop, php-shop,
+                    ruby-shop, rails-shop
 ```
 
 - **Language independence.** A language plugin supplies tree-sitter queries (`queries/imports.scm`), a resolver, test globs and a list of config files
@@ -279,22 +281,30 @@ examples/           ts-shop, python-shop, go-shop, java-shop, csharp-shop, rust-
   live view, file labels have an action to open the source file in its default desktop application.
 - **Incremental.** Each file's imports are cached with a content hash. A changed file is re-parsed and its imports
   re-resolved. Adding or deleting a file re-resolves all imports, since it can change what other imports point to.
-  Changes to `architecture.yml`, `tsconfig.json`, `go.mod`, `Cargo.toml`, `composer.json` and similar files refresh resolution and may change which
-  source files are scanned. Existing unchanged files reuse their parsed imports.
+  Changes to `architecture.yml`, `tsconfig.json`, `go.mod`, `Cargo.toml`, `composer.json` and similar files refresh
+  resolution and may change which source files are scanned. A file that changes the package or namespace it
+  declares re-resolves all imports too. Existing unchanged files reuse their parsed imports.
   Watch events are debounced (150 ms) so a `git checkout` becomes one batch.
 
 ### Known limits
 
 Tree-sitter sees syntax only: dependency injection, reflection and string-built imports are invisible, and
 re-exports through barrel files count as a dependency on the barrel. Imports that cannot be resolved to scanned
-project files are counted as external, including missing imports and third-party packages. Go package imports
-resolve to the scanned source files in that package. Java types used from their own package need no import, so
-they show no edge; a Java import resolves to the file named after the type. A C# `using` of a namespace depends on every
-file that declares it; names written out in full without a `using` are not seen. Rust paths in code count
-only when they start at `crate`, `self` or `super`, and imports in `#[cfg(test)]` modules are skipped. PHP names count when
-imported with `use` or written fully qualified (`\App\Mailer`); relative names and dynamic includes are not seen. Ruby constants
-resolve by file naming under `app/*` and `lib/`; constants that match no project file (Rails, gems) are not counted
-as external, and code loaded under other names (custom inflections, `const_get`) is not seen. LSP enrichment (symbol-level weights) is planned for the VS Code extension.
+project files are counted as external, including missing imports and third-party packages. LSP enrichment
+(symbol-level weights) is planned for the VS Code extension. Per language:
+
+- **Go**: a package import resolves to the scanned source files in that package.
+- **Java**: an import resolves to the file named after the type. Types used from their own package need no import,
+  so they show no edge.
+- **C#**: a `using` of a namespace depends on every file that declares it. Names written out in full without a
+  `using` are not seen.
+- **Rust**: paths in code count only when they start at `crate`, `self` or `super`. Imports in `#[cfg(test)]`
+  modules are skipped.
+- **PHP**: names count when imported with `use` or written fully qualified (`\App\Mailer`). Relative names and
+  dynamic includes are not seen.
+- **Ruby**: constants resolve by file naming under `app/*` and `lib/`, so Rails apps need no `require`. Constants
+  that match no project file (Rails, gems) are not counted as external. Code loaded under other names (custom
+  inflections, `const_get`) is not seen.
 
 ### Stability
 
@@ -305,8 +315,7 @@ the CLI commands and options are kept compatible where possible.
 ## Roadmap
 
 1. VS Code extension: hosts the core, renders the matrix in a webview, jump to code, LSP-weighted cells, registers the MCP server.
-2. More languages (Java, C#, Rust) as plugins.
-3. Team tier: history and trends, PR comments, multi-repo views.
+2. Team tier: history and trends, PR comments, multi-repo views.
 
 ## Development
 

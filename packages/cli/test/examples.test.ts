@@ -45,6 +45,24 @@ describe('TypeScript example', () => {
   });
 });
 
+describe('JavaScript example', () => {
+  it('resolves .js, .jsx, .mjs and .cjs files with jsconfig.json aliases, require and import()', async () => {
+    const p = await openProject(example('js-shop'));
+    const edges = p.edges().map((e) => `${e.from} -> ${e.to}`);
+    expect(edges.sort()).toEqual([
+      'src/app/checkout.js -> src/domain/cart.js',
+      'src/app/checkout.js -> src/infra/mailer.mjs', // import()
+      'src/domain/cart.js -> src/infra/audit.cjs',
+      'src/infra/audit.cjs -> src/domain/money.cjs', // require()
+      'src/infra/mailer.mjs -> src/domain/cart.js', // ~/ alias from jsconfig.json
+      'src/ui/App.jsx -> src/app/checkout.js',
+    ]);
+    expect(p.files.has('src/domain/cart.test.js')).toBe(false);
+    const vs = checkGraph(buildModuleGraph(p), p.config);
+    expect(vs.filter((v) => v.severity === 'error').map((v) => v.from)).toEqual(['src/domain']);
+  });
+});
+
 describe('Python example', () => {
   it('resolves absolute, relative and from-imports of submodules', async () => {
     const p = await openProject(example('python-shop'));

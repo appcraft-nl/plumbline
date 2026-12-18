@@ -15,8 +15,8 @@ $plumbline stop  Stop the live matrix server.
 ```
 
 `architecture.yml` declares the intended layers and rules by folder path, each rule with a reason. Plumbline checks the real
-imports against it (TypeScript/JavaScript, Python, Go). Use the Plumbline MCP tools when they are available,
-otherwise the CLI commands below.
+imports against it (TypeScript/JavaScript, Python, Go, Java, C#, Rust, PHP, Ruby). Use the Plumbline MCP tools when they
+are available, otherwise the CLI commands below.
 
 Use this workflow for cross-folder imports, file moves or creation, and questions about dependencies, layering, cycles,
 or coupling.
