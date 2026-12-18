@@ -1,0 +1,15 @@
+{
+  "name": "@plumbline/lang-java",
+  "version": "0.1.0",
+  "description": "Plumbline language plugin for Java.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist", "queries"],
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@plumbline/core": "workspace:*",
+    "tree-sitter-java": "~0.23.5"
+  }
+}

@@ -4,6 +4,6 @@
   "include": ["src"],
   "references": [
     { "path": "../core" }, { "path": "../lang-typescript" }, { "path": "../lang-python" },
-    { "path": "../lang-go" }, { "path": "../viz" }, { "path": "../mcp" }
+    { "path": "../lang-go" }, { "path": "../lang-java" }, { "path": "../viz" }, { "path": "../mcp" }
   ]
 }

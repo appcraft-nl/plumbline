@@ -21,6 +21,7 @@
   "dependencies": {
     "@plumbline/core": "workspace:*",
     "@plumbline/lang-go": "workspace:*",
+    "@plumbline/lang-java": "workspace:*",
     "@plumbline/lang-python": "workspace:*",
     "@plumbline/lang-typescript": "workspace:*",
     "@plumbline/mcp": "workspace:*",

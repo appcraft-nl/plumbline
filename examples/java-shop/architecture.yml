@@ -1,0 +1,7 @@
+# Example: a Java service in a Maven layout.
+layers:
+  - src/main/java/com/acme/shop/web
+  - src/main/java/com/acme/shop/service
+  - src/main/java/com/acme/shop/store
+  - src/main/java/com/acme/shop/model
+cycles: warn

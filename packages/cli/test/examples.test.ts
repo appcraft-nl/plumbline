@@ -68,13 +68,35 @@ describe('Go example', () => {
   });
 });
 
+describe('Java example', () => {
+  it('resolves single-type, on-demand, static and nested-type imports through package declarations', async () => {
+    const p = await openProject(example('java-shop'));
+    const src = 'src/main/java/com/acme/shop';
+    const edges = p.edges().map((e) => `${e.from.slice(src.length + 1)} -> ${e.to.slice(src.length + 1)}`);
+    expect(edges.sort()).toEqual([
+      'model/Order.java -> web/Json.java',
+      'service/OrderService.java -> model/Money.java', // import com.acme.shop.model.*
+      'service/OrderService.java -> model/Order.java',
+      'service/OrderService.java -> store/OrderStore.java',
+      'store/OrderStore.java -> model/Money.java', // import static ...Money.ZERO
+      'store/OrderStore.java -> model/Order.java',
+      'web/OrderController.java -> service/OrderService.java',
+      'web/OrderController.java -> service/OrderService.java', // ...OrderService.Receipt, a nested type
+    ]);
+    expect(p.files.has('src/test/java/com/acme/shop/service/OrderServiceTest.java')).toBe(false);
+    const vs = checkGraph(buildModuleGraph(p), p.config);
+    expect(vs.filter((v) => v.severity === 'error').map((v) => v.from)).toEqual([`${src}/model`]);
+    expect(buildDsm(p).stats.externalImports).toBe(5); // java.util and java.math
+  });
+});
+
 describe('Plumbline itself', () => {
   it('follows its own architecture file', async () => {
     const p = await openProject(repo);
     const dsm = buildDsm(p);
     expect(dsm.violations).toEqual([]);
     expect(orderModules(buildModuleGraph(p), p.config)).toEqual([
-      'packages/cli', 'packages/lang-go', 'packages/lang-python', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
+      'packages/cli', 'packages/lang-go', 'packages/lang-java', 'packages/lang-python', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
     ]);
   });
 });
