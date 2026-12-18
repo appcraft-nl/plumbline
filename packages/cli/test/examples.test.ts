@@ -141,13 +141,40 @@ describe('Rust example', () => {
   });
 });
 
+describe('PHP example', () => {
+  it('resolves use clauses through PSR-4 and namespaces, qualified names in code and includes', async () => {
+    const p = await openProject(example('php-shop'));
+    const edges = p.edges().map((e) => `${e.from} -> ${e.to}`);
+    expect(edges.sort()).toEqual([
+      'legacy/report.php -> src/Domain/Money.php', // new \Shop\Domain\Money
+      'legacy/report.php -> src/Support/functions.php', // require 'src/Support/functions.php' (from the root)
+      'legacy/report.php -> src/Support/functions.php', // \Shop\Support\money_format(), a function
+      'lib/Mailer.php -> src/Domain/Money.php',
+      'src/Domain/Order.php -> src/Http/Json.php', // \Shop\Http\Json::encode() in code
+      'src/Http/OrderController.php -> src/Domain/Order.php',
+      'src/Http/OrderController.php -> src/Services/OrderService.php',
+      'src/Http/OrderController.php -> src/Support/functions.php', // use function
+      'src/Persistence/OrderRepository.php -> config/database.php', // require_once __DIR__ . '/../../config/...'
+      'src/Persistence/OrderRepository.php -> src/Domain/Order.php',
+      'src/Services/OrderService.php -> lib/Mailer.php', // classmap: found by its namespace declaration
+      'src/Services/OrderService.php -> src/Domain/Money.php', // use Shop\Domain\{Order, Money as Cash}
+      'src/Services/OrderService.php -> src/Domain/Order.php',
+      'src/Services/OrderService.php -> src/Persistence/OrderRepository.php',
+    ]);
+    expect(p.files.has('tests/OrderServiceTest.php')).toBe(false);
+    const vs = checkGraph(buildModuleGraph(p), p.config);
+    expect(vs.filter((v) => v.severity === 'error').map((v) => v.from)).toEqual(['src/Domain']);
+    expect(buildDsm(p).stats.externalImports).toBe(1); // Psr\Log\LoggerInterface
+  });
+});
+
 describe('Plumbline itself', () => {
   it('follows its own architecture file', async () => {
     const p = await openProject(repo);
     const dsm = buildDsm(p);
     expect(dsm.violations).toEqual([]);
     expect(orderModules(buildModuleGraph(p), p.config)).toEqual([
-      'packages/cli', 'packages/lang-csharp', 'packages/lang-go', 'packages/lang-java', 'packages/lang-python', 'packages/lang-rust', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
+      'packages/cli', 'packages/lang-csharp', 'packages/lang-go', 'packages/lang-java', 'packages/lang-php', 'packages/lang-python', 'packages/lang-rust', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
     ]);
   });
 });

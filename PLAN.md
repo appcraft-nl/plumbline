@@ -7,7 +7,7 @@ Delete this file when every phase is done. One commit per phase.
 - [x] Phase 2: lang-java + examples/java-shop
 - [x] Phase 3: lang-csharp + examples/csharp-shop
 - [x] Phase 4: lang-rust + examples/rust-shop
-- [ ] Phase 5: lang-php + examples/php-shop
+- [x] Phase 5: lang-php + examples/php-shop
 - [ ] Phase 6: lang-ruby + examples/ruby-shop and examples/rails-shop (configFiles patterns)
   - `require_relative` / `require` of project files, kept for plain Ruby; stdlib and gem requires stay external
   - Constant references (`Order`, `Billing::Invoice`, `::Order`) resolve to project files by Zeitwerk naming

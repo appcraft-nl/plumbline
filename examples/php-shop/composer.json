@@ -1,0 +1,12 @@
+{
+  "name": "acme/shop",
+  "require": { "psr/log": "^3.0" },
+  "autoload": {
+    "psr-4": { "Shop\\": "src/" },
+    "classmap": ["lib/"],
+    "files": ["src/Support/functions.php"]
+  },
+  "autoload-dev": {
+    "psr-4": { "Shop\\Tests\\": "tests/" }
+  }
+}

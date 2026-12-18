@@ -23,6 +23,7 @@
     "@plumbline/lang-csharp": "workspace:*",
     "@plumbline/lang-go": "workspace:*",
     "@plumbline/lang-java": "workspace:*",
+    "@plumbline/lang-php": "workspace:*",
     "@plumbline/lang-python": "workspace:*",
     "@plumbline/lang-rust": "workspace:*",
     "@plumbline/lang-typescript": "workspace:*",

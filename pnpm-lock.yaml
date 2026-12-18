@@ -212,6 +212,9 @@ importers:
       '@plumbline/lang-java':
         specifier: workspace:*
         version: link:../lang-java
+      '@plumbline/lang-php':
+        specifier: workspace:*
+        version: link:../lang-php
       '@plumbline/lang-python':
         specifier: workspace:*
         version: link:../lang-python
@@ -270,6 +273,15 @@ importers:
       tree-sitter-java:
         specifier: ~0.23.5
         version: 0.23.5
+
+  packages/lang-php:
+    dependencies:
+      '@plumbline/core':
+        specifier: workspace:*
+        version: link:../core
+      tree-sitter-php:
+        specifier: ~0.24.2
+        version: 0.24.2
 
   packages/lang-python:
     dependencies:
@@ -1179,6 +1191,14 @@ packages:
     resolution: {integrity: sha512-1fCbmzAskZkxcZzN41sFZ2br2iqTYP3tKls1b/HKGNPQUVOpsUxpmGxdN/wMqAk3jYZnYBR1dd/y/0avMeU7dw==}
     peerDependencies:
       tree-sitter: ^0.25.0
+    peerDependenciesMeta:
+      tree-sitter:
+        optional: true
+
+  tree-sitter-php@0.24.2:
+    resolution: {integrity: sha512-zwgAePc/HozNaWOOfwRAA+3p8yhuehRw8Fb7vn5qd2XjiIc93uJPryDTMYTSjBRjVIUg/KY6pM3rRzs8dSwKfw==}
+    peerDependencies:
+      tree-sitter: ^0.22.4
     peerDependenciesMeta:
       tree-sitter:
         optional: true
@@ -2135,6 +2155,11 @@ snapshots:
       node-gyp-build: 4.8.4
 
   tree-sitter-javascript@0.25.0:
+    dependencies:
+      node-addon-api: 8.9.2
+      node-gyp-build: 4.8.4
+
+  tree-sitter-php@0.24.2:
     dependencies:
       node-addon-api: 8.9.2
       node-gyp-build: 4.8.4
