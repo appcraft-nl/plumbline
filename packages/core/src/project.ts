@@ -5,6 +5,7 @@ import { performance } from 'node:perf_hooks';
 import { CONFIG_FILES, isSkippedDir, loadConfig, type PlumblineConfig } from './config.js';
 import type { ImportRef, LanguagePlugin, ResolveContext } from './language.js';
 import { covers, isExcluded, moduleOf } from './modules.js';
+import type { ParseCache } from './parse-cache.js';
 import { extractImports } from './parser.js';
 import { relativeInside, toPosix } from './posix.js';
 
@@ -44,6 +45,8 @@ export interface ProjectOptions {
   plugins: LanguagePlugin[];
   /** Path of the architecture file; found automatically when omitted. */
   configPath?: string;
+  /** Parse results kept across runs; a file whose content is unchanged is not parsed again. */
+  parseCache?: ParseCache;
 }
 
 /**
@@ -58,11 +61,13 @@ export class Project {
   private readonly byExt = new Map<string, LanguagePlugin>();
   private readonly pluginState = new Map<string, unknown>();
   private readonly configPath?: string;
+  private readonly parseCache?: ParseCache;
 
   constructor(root: string, options: ProjectOptions) {
     this.root = resolve(root);
     this.plugins = options.plugins;
     this.configPath = options.configPath ? resolve(options.configPath) : undefined;
+    this.parseCache = options.parseCache;
     for (const p of this.plugins) for (const ext of p.extensions) this.byExt.set(ext, p);
     this.config = loadConfig(this.root, this.configPath);
   }
@@ -227,7 +232,11 @@ export class Project {
     if (existing?.hash === hash) return false;
     const ext = extname(rel);
     const plugin = this.byExt.get(ext)!;
-    const imports = await extractImports(plugin, ext, source);
+    let imports = this.parseCache?.get(rel, hash);
+    if (!imports) {
+      imports = await extractImports(plugin, ext, source);
+      this.parseCache?.set(rel, hash, imports);
+    }
     this.files.set(rel, {
       path: rel,
       module: moduleOf(rel, this.config),

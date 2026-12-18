@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { buildModuleGraph, checkGraph, findConfigFile, relativeInside, toPosix } from '@plumbline/core';
+import { parseCacheFor } from './builds.js';
 import { defaultPlugins, openProject } from './index.js';
 
 interface HookEvent {
@@ -64,7 +65,10 @@ export async function runHook(rootOption?: string, configOption?: string): Promi
 
     const sections: string[] = [];
     for (const [config, files] of groups) {
-      const project = await openProject(configOption ? root : dirname(config), config);
+      const projectRoot = configOption ? root : dirname(config);
+      const cache = parseCacheFor(projectRoot); // runs on every edit: parse only what changed since the last one
+      const project = await openProject(projectRoot, config, cache);
+      cache.save();
       const violations = checkGraph(buildModuleGraph(project), project.config);
       for (const file of files) {
         const path = relativeInside(project.root, file)!;

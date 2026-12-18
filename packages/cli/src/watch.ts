@@ -2,11 +2,10 @@
 // with --detach the same command runs as a background server (one per project root, reused) and this one returns.
 // A background server restarts itself after a rebuild of Plumbline, and open pages reload.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDsm, watchProject, type Dsm } from '@plumbline/core';
 import { renderHtml, type LiveEvents } from '@plumbline/viz';
+import { builds } from './builds.js';
 import { openProject } from './index.js';
 import { launch, stop } from './live/launch.js';
 import { openFile } from './live/open-file.js';
@@ -24,20 +23,6 @@ export interface WatchOptions {
 
 const BIN = fileURLToPath(new URL('./bin.js', import.meta.url));
 const STATS = '/stats.json';
-
-// The code a server runs: what this package and the @plumbline packages it uses ship (their package.json `files`:
-// dist plus files read at runtime, such as viz/page and lang-*/queries). A rebuild makes another version, so
-// `watch --detach` replaces an older server and a running one restarts itself.
-const builds = (): string[] => {
-  const shipped = (dir: string): string[] => {
-    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-    return (pkg.files as string[]).map((f) => join(dir, f)).filter((p) => existsSync(p));
-  };
-  const cli = dirname(dirname(BIN));
-  const deps = Object.keys(JSON.parse(readFileSync(join(cli, 'package.json'), 'utf8')).dependencies);
-  const dirs = deps.filter((d) => d.startsWith('@plumbline/')).map((d) => dirname(dirname(fileURLToPath(import.meta.resolve(d)))));
-  return [cli, ...dirs].flatMap(shipped);
-};
 
 // One server per root; a running one for another architecture file or another build is replaced.
 const serverId = (root: string) => createHash('sha1').update(root).digest('hex').slice(0, 12);

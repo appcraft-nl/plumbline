@@ -2,6 +2,7 @@ export * from './config.js';
 export * from './language.js';
 export * from './modules.js';
 export * from './parser.js';
+export * from './parse-cache.js';
 export * from './project.js';
 export * from './graph.js';
 export * from './rules.js';

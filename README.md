@@ -126,6 +126,8 @@ The server watches the repo, and applies pending file changes before each answer
 The built-in `plumbline hook` command works with both Codex and Claude Code `PostToolUse` hooks. It reads the edit event
 from stdin, finds the nearest architecture configuration for each edited source file, and returns violations involving
 those files as feedback to the agent. The implementation uses Node.js, so no Bash or separate hook script is needed.
+It keeps parse results in the temp folder (`plumbline-parse-*.json`, one per project), so each run parses only the
+files that changed since the last one.
 
 With `plumbline` on PATH, add or merge the same configuration into `.codex/hooks.json` for Codex or
 `.claude/settings.json` for Claude Code:
