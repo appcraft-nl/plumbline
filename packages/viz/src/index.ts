@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import type { Dsm } from '@plumbline/core';
 
+export type { LiveEvents } from './events.js';
+
 export interface RenderOptions {
   title?: string;
   /** Served by `plumbline watch`: the page follows the server's `dsm` events (page/live.js). Else a static snapshot. */

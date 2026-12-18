@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { filesHash, filesStamp } from '../src/live/files.js';
 import { launch, stop } from '../src/live/launch.js';
-import { listen } from '../src/live/serve.js';
+import { listen, serve } from '../src/live/serve.js';
 import { readState, statePath } from '../src/live/state.js';
 import { subscribe } from './events.js';
 import { eventually, tempDir } from './helpers.js';
@@ -86,6 +86,16 @@ describe('serve', () => {
     await get(new URL('bump', url).href);
     await eventually(() => expect(sub.events[2]).toEqual(['count', 1]));
     sub.close();
+  });
+
+  it('reserves the version event for itself', async () => {
+    const live = await serve({ id: 'test-reserved-' + process.pid, key: 'k', page: () => '' });
+    try {
+      // @ts-expect-error: the type rules it out as well
+      expect(() => live.publish('version', 'other')).toThrow(/reserved/);
+    } finally {
+      await live.close();
+    }
   });
 
   it('leaves no listener behind when it retries a taken port', async () => {

@@ -32,11 +32,17 @@ export interface ServeOptions {
   onStop?: () => void;
 }
 
-export interface LiveServer {
+/**
+ * The events a server publishes, by name. `version` is reserved: serve() sends it itself, and open pages reload when it
+ * changes.
+ */
+export type ServerEvents = { [event: string]: unknown; version?: never };
+
+export interface LiveServer<Events extends ServerEvents = ServerEvents> {
   url: string;
   port: number;
   /** Sends `data` to every open page as `event`; a page that connects later gets the latest value of each event. */
-  publish(event: string, data: unknown): void;
+  publish<K extends keyof Events & string>(event: K, data: Events[K]): void;
   /** The number of open pages. */
   pages(): number;
   /** Stops serving and removes the state file. */
@@ -63,7 +69,7 @@ export const listen = (server: Server, port: number) =>
 
 const message = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
-export async function serve(o: ServeOptions): Promise<LiveServer> {
+export async function serve<Events extends ServerEvents = ServerEvents>(o: ServeOptions): Promise<LiveServer<Events>> {
   const { id, key, code, page, handle, port: preferred = 0, onStop = () => process.exit(0) } = o;
   const launched = process.env[LAUNCHED_ENV] !== undefined;
   const takeOver = Number(process.env[LAUNCHED_ENV]) || 0;
@@ -187,6 +193,7 @@ export async function serve(o: ServeOptions): Promise<LiveServer> {
     url,
     port,
     publish(event, data) {
+      if (event === 'version') throw new Error('The version event is reserved: serve() sends it.');
       const m = message(event, data);
       latest.set(event, m);
       for (const c of clients) c.write(m);

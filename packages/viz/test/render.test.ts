@@ -120,7 +120,7 @@ describe('renderHtml', () => {
     expect(html).not.toContain('<!-- live -->');
   });
 
-  it('reloads only when the server sends a different string version', () => {
+  it('reloads only when the server sends a different version', () => {
     const listeners = new Map<string, (event: { data: string }) => void>();
     const reload = vi.fn();
     const html = renderHtml(dsm, { live: true });
@@ -131,11 +131,10 @@ describe('renderHtml', () => {
       document: { getElementById() {}, addEventListener() {} },
       location: { reload }, window: {},
     });
-    const version = (value: unknown) => listeners.get('version')!({ data: JSON.stringify(value) });
+    const version = (value: string) => listeners.get('version')!({ data: JSON.stringify(value) });
 
     version('a');
     version('a');
-    version(123);
     expect(reload).not.toHaveBeenCalled();
     version('b');
     expect(reload).toHaveBeenCalledTimes(1);

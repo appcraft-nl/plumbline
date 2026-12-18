@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDsm, watchProject, type Dsm } from '@plumbline/core';
-import { renderHtml } from '@plumbline/viz';
+import { renderHtml, type LiveEvents } from '@plumbline/viz';
 import { openProject } from './index.js';
 import { launch, stop } from './live/launch.js';
 import { openFile } from './live/open-file.js';
@@ -49,7 +49,7 @@ export async function watch(o: WatchOptions): Promise<never> {
   let dsm = buildDsm(project);
   // Rendered on request: pages already open get each update as a `dsm` event.
   let html: string | undefined;
-  const live = await serve({
+  const live = await serve<LiveEvents>({
     id: serverId(o.root),
     key: serverKey(o),
     code: builds(),

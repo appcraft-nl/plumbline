@@ -17,8 +17,7 @@
   source.addEventListener('open', function () { setStatus('live'); });
   source.addEventListener('error', function () { setStatus('reconnecting'); });
   source.addEventListener('version', function (e) {
-    const v = JSON.parse(e.data);
-    if (typeof v !== 'string') return;
+    const v = /** @type {string} */ (JSON.parse(e.data));
     if (version !== null && v !== version) location.reload();
     version = v;
   });
