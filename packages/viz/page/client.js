@@ -356,14 +356,18 @@
 
   /** @param {Event} e @param {string} selector */
   const closest = function (e, selector) { return /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(selector)); };
+  /** @type {HTMLElement | null} */
+  let hovered = null; // mouseover fires for every child element: only a new cell re-highlights the table
   matrix.addEventListener('mouseover', function (e) {
-    const td = closest(e, 'td,th'); if (!td) return;
+    const td = closest(e, 'td,th'); if (!td || td === hovered) return;
+    hovered = td;
     matrix.querySelectorAll('.hl,.hlc').forEach(function (el) { el.classList.remove('hl', 'hlc'); });
     const tr = td.closest('tr'); if (tr?.dataset.row) tr.classList.add('hl');
     const col = td.dataset.col;
     if (col !== undefined) matrix.querySelectorAll('[data-col="' + col + '"]').forEach(function (el) { el.classList.add('hlc'); });
   });
   matrix.addEventListener('mouseleave', function () {
+    hovered = null;
     matrix.querySelectorAll('.hl,.hlc').forEach(function (el) { el.classList.remove('hl', 'hlc'); });
   });
   matrix.addEventListener('click', function (e) {

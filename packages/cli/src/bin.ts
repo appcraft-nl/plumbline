@@ -3,13 +3,11 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildDsm, checkImport, dependencies, findConfigFile, watchProject, type DsmCell, type DsmNode } from '@plumbline/core';
-import { serveStdio } from '@plumbline/mcp';
-import { renderHtml } from '@plumbline/viz';
 import { openProject } from './index.js';
 import { runHook } from './hook.js';
 import { starterConfig, startingFolders } from './init.js';
 import { bold, dim, printViolation, red, yellow } from './print.js';
-import { stopWatch, watch, watchDetached, type WatchOptions } from './watch.js';
+import type { WatchOptions } from './watch.js';
 
 const HELP = `plumbline: live dependency matrix and architecture guardrails
 
@@ -73,6 +71,8 @@ async function main(argv: string[]): Promise<number> {
   const root = resolve(values.root ?? '.');
   if (command === 'hook') return runHook(values.root, values.config);
   if (command === 'watch') {
+    // Loaded per command, so `hook` (run on every agent edit) doesn't pay for the server, page and MCP code.
+    const { stopWatch, watch, watchDetached } = await import('./watch.js');
     if (values.stop) return stopWatch(root);
     const options: WatchOptions = {
       root,
@@ -136,6 +136,7 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'report': {
       const out = resolve(values.output ?? 'plumbline-report.html');
+      const { renderHtml } = await import('@plumbline/viz');
       writeFileSync(out, renderHtml(buildDsm(project)));
       console.log(`Wrote ${out}`);
       return 0;
@@ -187,6 +188,7 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'mcp': {
       // stdout belongs to the MCP protocol: log to stderr only.
+      const { serveStdio } = await import('@plumbline/mcp');
       const watcher = watchProject(project, { onUpdate() {}, onError: (e) => console.error(e) });
       await serveStdio(project, { refresh: () => watcher.flush() });
       console.error(`plumbline MCP server ready for ${root} (${project.files.size} files)`);

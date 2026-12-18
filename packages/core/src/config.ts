@@ -40,6 +40,11 @@ export const DEFAULT_EXCLUDE_DIRS = new Set([
   '__pycache__', 'coverage', '.next', '.turbo', '.cache',
 ]);
 
+/** Folders never analysed or watched: build output, dependencies and dot-folders. */
+export function isSkippedDir(name: string): boolean {
+  return DEFAULT_EXCLUDE_DIRS.has(name) || (name.startsWith('.') && name !== '.');
+}
+
 export function defaultConfig(): PlumblineConfig {
   return { exclude: [], layers: [], rules: [], cycles: 'warn' };
 }

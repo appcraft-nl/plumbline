@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { filesHash, filesStamp } from './files.js';
 import { spawnServer } from './spawn.js';
-import { LAUNCHED_ENV, logPath, releaseState, writeState } from './state.js';
+import { LAUNCHED_ENV, logPath, releaseState, versionOf, writeState } from './state.js';
 
 export interface ServeOptions {
   /** The same id launch() was given. */
@@ -69,7 +69,7 @@ export async function serve(o: ServeOptions): Promise<LiveServer> {
   const takeOver = Number(process.env[LAUNCHED_ENV]) || 0;
   const idleMs = o.idleMs ?? (launched ? 10 * 60e3 : 0);
   let build = code && filesHash(code);
-  const version = build ? `${build} ${key}` : key; // as launch's versionOf()
+  const version = versionOf(key, build);
   const clients = new Set<ServerResponse>();
   const latest = new Map<string, string>([['version', message('version', version)]]); // the latest message of each event
   let port = 0;

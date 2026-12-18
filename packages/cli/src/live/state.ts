@@ -7,6 +7,9 @@ import { join } from 'node:path';
 /** Set in a server that launch() started; its value is the port to take over, or empty. */
 export const LAUNCHED_ENV = 'PLUMBLINE_LIVE_LAUNCHED';
 
+/** A server's version: the hash of its build (if it names its code) and its key. launch() and serve() compare it. */
+export const versionOf = (key: string, build?: string) => (build ? `${build} ${key}` : key);
+
 export interface State {
   pid: number;
   url: string;

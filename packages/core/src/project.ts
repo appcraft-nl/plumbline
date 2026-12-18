@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { CONFIG_FILES, DEFAULT_EXCLUDE_DIRS, loadConfig, type PlumblineConfig } from './config.js';
+import { CONFIG_FILES, isSkippedDir, loadConfig, type PlumblineConfig } from './config.js';
 import type { ImportRef, LanguagePlugin, ResolveContext } from './language.js';
 import { covers, isExcluded, moduleOf } from './modules.js';
 import { extractImports } from './parser.js';
@@ -17,7 +17,6 @@ export interface Edge {
 
 export interface FileFacts {
   path: string;
-  language: string;
   module: string;
   hash: string;
   imports: ImportRef[];
@@ -101,10 +100,6 @@ export class Project {
       const rel = toPosix(relative(this.root, resolve(this.root, p)));
       if (rel.startsWith('..')) continue;
       const name = basename(rel);
-      if (rel === '.plumbline-config-reload') {
-        configChanged = true;
-        continue;
-      }
       if (CONFIG_FILES.includes(rel) || (this.configPath && resolve(this.root, rel) === this.configPath)) {
         this.config = loadConfig(this.root, this.configPath);
         configChanged = true;
@@ -125,27 +120,34 @@ export class Project {
       }
     }
 
-    if (configChanged) {
-      // Declared paths or exclusions may have changed: rescan the file set.
-      for (const rel of [...this.files.keys()]) if (!this.isSourceFile(rel)) this.files.delete(rel);
-      for (const rel of this.walk()) if (!this.files.has(rel) && (await this.parseFile(rel))) parsed.push(rel);
-      this.setupPlugins();
-    }
-    let resolved = 0;
+    if (configChanged) parsed.push(...(await this.reconfigure()));
     if (configChanged || setChanged) {
       this.resolveAll();
-      resolved = this.files.size;
     } else {
-      for (const rel of parsed) this.resolveFile(this.files.get(rel)!);
-      resolved = parsed.length;
+      const ctx = this.context();
+      for (const rel of parsed) this.resolveFile(this.files.get(rel)!, ctx);
     }
+    const resolved = configChanged || setChanged ? this.files.size : parsed.length;
     return { parsed, removed, resolved, configChanged, ms: performance.now() - t0 };
   }
 
   /** Replaces the configuration in memory (not on disk) and re-evaluates every file. */
   async setConfig(config: PlumblineConfig): Promise<void> {
     this.config = config;
-    await this.update(['.plumbline-config-reload']);
+    await this.reconfigure();
+    this.resolveAll();
+  }
+
+  /**
+   * Declared paths or exclusions may have changed: drops files no longer analysed, parses new ones and
+   * re-runs plugin setup. Returns the newly parsed files.
+   */
+  private async reconfigure(): Promise<string[]> {
+    const parsed: string[] = [];
+    for (const rel of [...this.files.keys()]) if (!this.isSourceFile(rel)) this.files.delete(rel);
+    for (const rel of this.walk()) if (!this.files.has(rel) && (await this.parseFile(rel))) parsed.push(rel);
+    this.setupPlugins();
+    return parsed;
   }
 
   /** Every resolved edge in the project. */
@@ -167,7 +169,7 @@ export class Project {
   isSourceFile(rel: string): boolean {
     const plugin = this.byExt.get(extname(rel));
     return !!plugin
-      && !rel.split('/').some((d) => DEFAULT_EXCLUDE_DIRS.has(d) || d.startsWith('.'))
+      && !rel.split('/').some(isSkippedDir)
       && !plugin.testPatterns?.some((pattern) => covers(pattern, rel))
       && !isExcluded(rel, this.config);
   }
@@ -197,7 +199,7 @@ export class Project {
     for (const f of this.files.values()) this.resolveFile(f, ctx);
   }
 
-  private resolveFile(f: FileFacts, ctx: ResolveContext = this.context()): void {
+  private resolveFile(f: FileFacts, ctx: ResolveContext): void {
     const plugin = this.byExt.get(extname(f.path))!;
     const state = this.pluginState.get(plugin.id);
     f.module = moduleOf(f.path, this.config);
@@ -226,7 +228,6 @@ export class Project {
     const imports = await extractImports(plugin, ext, source);
     this.files.set(rel, {
       path: rel,
-      language: plugin.id,
       module: moduleOf(rel, this.config),
       hash,
       imports,
@@ -247,7 +248,7 @@ export class Project {
       }
       for (const e of entries) {
         if (e.isDirectory()) {
-          if (DEFAULT_EXCLUDE_DIRS.has(e.name) || e.name.startsWith('.')) continue;
+          if (isSkippedDir(e.name)) continue;
           const dir = join(absDir, e.name);
           if (!isExcluded(toPosix(relative(this.root, dir)), this.config)) visit(dir);
         } else if (e.isFile()) {

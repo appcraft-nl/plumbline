@@ -1,5 +1,5 @@
 import { watch as fsWatch } from 'node:fs';
-import { DEFAULT_EXCLUDE_DIRS } from './config.js';
+import { isSkippedDir } from './config.js';
 import type { Project, UpdateResult } from './project.js';
 
 export interface ProjectWatcher {
@@ -41,7 +41,7 @@ export function watchProject(project: Project, options: WatchOptions): ProjectWa
   const watcher = fsWatch(project.root, { recursive: true }, (_event, filename) => {
     if (!filename) return;
     const rel = filename.toString().split(/[\\/]/);
-    if (rel.some((d) => DEFAULT_EXCLUDE_DIRS.has(d) || (d.startsWith('.') && d.length > 1))) return;
+    if (rel.some(isSkippedDir)) return;
     pending.add(rel.join('/'));
     if (timer) clearTimeout(timer);
     timer = setTimeout(flush, debounceMs);

@@ -47,13 +47,14 @@ const serverKey = (o: WatchOptions) => JSON.stringify(o.configPath ?? null);
 export async function watch(o: WatchOptions): Promise<never> {
   const project = await openProject(o.root, o.configPath);
   let dsm = buildDsm(project);
-  let html = renderHtml(dsm, { live: true });
+  // Rendered on request: pages already open get each update as a `dsm` event.
+  let html: string | undefined;
   const live = await serve({
     id: serverId(o.root),
     key: serverKey(o),
     code: builds(),
     port: o.port,
-    page: () => html,
+    page: () => (html ??= renderHtml(dsm, { live: true })),
     handle(req, res, url) {
       if (url.pathname === '/open-file') {
         openFile(req, res, project.root, project.files, url.searchParams.get('path'));
@@ -73,7 +74,7 @@ export async function watch(o: WatchOptions): Promise<never> {
   watchProject(project, {
     onUpdate(r) {
       dsm = buildDsm(project);
-      html = renderHtml(dsm, { live: true });
+      html = undefined;
       live.publish('dsm', dsm);
       const now = new Set(dsm.violations.map((v) => v.message));
       const changed = r.parsed.length + r.removed.length;

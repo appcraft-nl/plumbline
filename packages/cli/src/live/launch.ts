@@ -5,7 +5,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { filesHash } from './files.js';
 import { openInBrowser } from './open.js';
 import { spawnServer } from './spawn.js';
-import { logPath, readState, statePath, type State } from './state.js';
+import { logPath, readState, statePath, versionOf, type State } from './state.js';
 
 export interface LaunchOptions {
   /** One server per id. */
@@ -33,9 +33,6 @@ export interface Launched {
   log: string;
 }
 
-/** A server's version: its build and key. serve() computes the same. */
-export const versionOf = (key: string, code?: string[]) => (code ? `${filesHash(code)} ${key}` : key);
-
 /**
  * Starts the server for `id`, or reuses the running one, and opens its page. Rejects with the server's output when it
  * exits or does not listen within `timeoutMs`.
@@ -43,7 +40,7 @@ export const versionOf = (key: string, code?: string[]) => (code ? `${filesHash(
 export async function launch({ id, key, code, argv, env = {}, open = true, timeoutMs = 15e3 }: LaunchOptions): Promise<Launched> {
   const log = logPath(id);
   const current = readState(id);
-  if (current?.version === versionOf(key, code) && (await responds(current.url))) {
+  if (current?.version === versionOf(key, code && filesHash(code)) && (await responds(current.url))) {
     if (open) openInBrowser(current.url);
     return { url: current.url, pid: current.pid, reused: true, log };
   }

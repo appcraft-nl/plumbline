@@ -8,11 +8,15 @@ export const ROOT_MODULE = '.';
 /** Files no declared path covers are grouped by this many leading folders. */
 export const FALLBACK_DEPTH = 2;
 
+/** True for a project-relative path or a descendant of it. */
+export function containsPath(parent: string, path: string): boolean {
+  return parent === '.' || path === parent || path.startsWith(`${parent}/`);
+}
+
 /** Whether `pattern` covers a path: the same path, anything below it, or a match of its glob. */
 export function covers(pattern: string, path: string): boolean {
-  if (pattern === '.') return true;
-  if (hasGlob(pattern)) return matchGlob(pattern, path) || matchGlob(`${pattern}/**`, path);
-  return path === pattern || path.startsWith(`${pattern}/`);
+  if (pattern !== '.' && hasGlob(pattern)) return matchGlob(pattern, path) || matchGlob(`${pattern}/**`, path);
+  return containsPath(pattern, path);
 }
 
 const declared = new WeakMap<PlumblineConfig, string[]>();
