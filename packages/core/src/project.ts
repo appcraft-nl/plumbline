@@ -6,7 +6,7 @@ import { CONFIG_FILES, isSkippedDir, loadConfig, type PlumblineConfig } from './
 import type { ImportRef, LanguagePlugin, ResolveContext } from './language.js';
 import { covers, isExcluded, moduleOf } from './modules.js';
 import type { ParseCache } from './parse-cache.js';
-import { extractImports } from './parser.js';
+import { parseSource } from './parser.js';
 import { relativeInside, toPosix } from './posix.js';
 
 /** A resolved dependency from one project file to another. */
@@ -25,6 +25,8 @@ export interface FileFacts {
   module: string;
   hash: string;
   imports: ImportRef[];
+  /** Packages or namespaces the file declares (Java, C#); empty for most languages. */
+  declares: string[];
   edges: Edge[];
   /** Imports that did not resolve to a project file (packages, stdlib, or broken). */
   external: ImportRef[];
@@ -92,8 +94,8 @@ export class Project {
 
   /**
    * Incremental update after files changed on disk (created, modified or deleted).
-   * Only changed files are re-parsed. Adding or removing a file can change how other
-   * files' imports resolve, so then every file is re-resolved (cheap: no parsing).
+   * Only changed files are re-parsed. Adding or removing a file, or changing what a file declares, can change how
+   * other files' imports resolve, so then every file is re-resolved (cheap: no parsing).
    */
   async update(changedPaths: Iterable<string>): Promise<UpdateResult> {
     const t0 = performance.now();
@@ -116,10 +118,10 @@ export class Project {
       const handled = this.isSourceFile(rel);
       const exists = handled && existsSync(join(this.root, rel));
       if (exists) {
-        const isNew = !this.files.has(rel);
+        const before = this.files.get(rel)?.declares;
         if (await this.parseFile(rel)) {
           parsed.push(rel);
-          if (isNew) setChanged = true;
+          if (!before || !sameList(before, this.files.get(rel)!.declares)) setChanged = true;
         }
       } else if (this.files.delete(rel)) {
         removed.push(rel);
@@ -183,6 +185,7 @@ export class Project {
 
   private context(): ResolveContext {
     const root = this.root;
+    let declared: Map<string, string[]> | undefined;
     return {
       root,
       files: new Set(this.files.keys()),
@@ -192,6 +195,15 @@ export class Project {
         } catch {
           return undefined;
         }
+      },
+      declaredBy: (name) => {
+        if (!declared) {
+          declared = new Map();
+          for (const f of this.files.values()) {
+            for (const d of f.declares) declared.set(d, [...(declared.get(d) ?? []), f.path]);
+          }
+        }
+        return declared.get(name) ?? [];
       },
     };
   }
@@ -232,16 +244,17 @@ export class Project {
     if (existing?.hash === hash) return false;
     const ext = extname(rel);
     const plugin = this.byExt.get(ext)!;
-    let imports = this.parseCache?.get(rel, hash);
-    if (!imports) {
-      imports = await extractImports(plugin, ext, source);
-      this.parseCache?.set(rel, hash, imports);
+    let found = this.parseCache?.get(rel, hash);
+    if (!found) {
+      found = await parseSource(plugin, ext, source);
+      this.parseCache?.set(rel, hash, found);
     }
     this.files.set(rel, {
       path: rel,
       module: moduleOf(rel, this.config),
       hash,
-      imports,
+      imports: found.imports,
+      declares: found.declares,
       edges: existing?.edges ?? [],
       external: existing?.external ?? [],
     });
@@ -272,3 +285,5 @@ export class Project {
     return out.sort();
   }
 }
+
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);

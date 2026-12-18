@@ -18,6 +18,8 @@ export interface ResolveContext {
   files: ReadonlySet<string>;
   /** Reads a project file (for config such as tsconfig.json or go.mod). Returns undefined if missing. */
   readFile(relPath: string): string | undefined;
+  /** Project files that declare a name (a Java package, a C# namespace), from `@declares.name` captures. */
+  declaredBy(name: string): readonly string[];
 }
 
 /**
@@ -32,7 +34,10 @@ export interface LanguagePlugin {
   testPatterns?: string[];
   /** Absolute path of the tree-sitter grammar (.wasm) to use for a file extension. */
   grammarPath(extension: string): string;
-  /** Absolute paths of the tree-sitter query files (.scm) that find imports for a file extension; read and joined in order. */
+  /**
+   * Absolute paths of the tree-sitter query files (.scm) that find imports for a file extension; read and joined in
+   * order. A `@declares.name` capture records a name the file declares (its package or namespace), for `declaredBy`.
+   */
   importsQueryFiles(extension: string): string[];
   /** Turns one query match into import refs. Defaults to the text of every `@import.source` capture. */
   toImports?(match: QueryMatch, root: SyntaxNode): ImportRef[];

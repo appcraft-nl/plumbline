@@ -256,7 +256,9 @@ examples/           ts-shop, python-shop, go-shop
 ```
 
 - **Language independence.** A language plugin supplies tree-sitter queries (`queries/imports.scm`), a resolver, test globs and a list of config files
-  (`LanguagePlugin` in `packages/core/src/language.ts`). The shared engine runs in Node.js with WASM grammars.
+  (`LanguagePlugin` in `packages/core/src/language.ts`). Where an import names a package or namespace rather than a
+  file (Java, C#), the query also captures what each file declares, and the resolver looks the name up. The shared
+  engine runs in Node.js with WASM grammars.
 - **Matrix.** Columns depend on rows. Weighted cells count distinct import statements between sibling paths.
   Expand folders from either axis to reveal files and subfolders. The top level starts open, single-child folder
   chains expand together, and the browser remembers your folder choices per project. Siblings are ordered by layer,

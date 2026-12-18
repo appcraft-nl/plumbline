@@ -2,16 +2,18 @@
 // command (the edit hook) then parses only the files that changed since its last run.
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { ImportRef } from './language.js';
+import type { ParsedSource } from './parser.js';
 
 /** Parse results by project-relative path and content hash. */
 export interface ParseCache {
-  get(path: string, hash: string): ImportRef[] | undefined;
-  set(path: string, hash: string, imports: ImportRef[]): void;
+  get(path: string, hash: string): ParsedSource | undefined;
+  set(path: string, hash: string, parsed: ParsedSource): void;
 }
 
 interface CacheFile {
   fingerprint: string;
-  files: Record<string, [hash: string, imports: ImportRef[]]>;
+  /** Declarations are left out when a file has none, which is most files. */
+  files: Record<string, [hash: string, imports: ImportRef[], declares?: string[]]>;
 }
 
 /** A ParseCache in one JSON file. Entries from another `fingerprint` (another parser build) are ignored. */
@@ -37,15 +39,15 @@ export class FileParseCache implements ParseCache {
     return new FileParseCache(file, fingerprint, stored);
   }
 
-  get(path: string, hash: string): ImportRef[] | undefined {
+  get(path: string, hash: string): ParsedSource | undefined {
     const entry = this.stored[path];
     if (entry?.[0] !== hash) return undefined;
     this.used[path] = entry;
-    return entry[1];
+    return { imports: entry[1], declares: entry[2] ?? [] };
   }
 
-  set(path: string, hash: string, imports: ImportRef[]): void {
-    this.used[path] = [hash, imports];
+  set(path: string, hash: string, { imports, declares }: ParsedSource): void {
+    this.used[path] = declares.length ? [hash, imports, declares] : [hash, imports];
     this.changed = true;
   }
 

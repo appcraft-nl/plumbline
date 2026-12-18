@@ -21,8 +21,15 @@ async function languageFor(path: string): Promise<Language> {
   return lang;
 }
 
-/** Parses source text with the plugin's grammar and returns the imports it contains. */
-export async function extractImports(plugin: LanguagePlugin, extension: string, source: string): Promise<ImportRef[]> {
+/** What parsing one file finds: its imports and the names it declares. */
+export interface ParsedSource {
+  imports: ImportRef[];
+  /** Packages or namespaces the file declares, from `@declares.name` captures, without duplicates. */
+  declares: string[];
+}
+
+/** Parses source text with the plugin's grammar and returns the imports and declarations it contains. */
+export async function parseSource(plugin: LanguagePlugin, extension: string, source: string): Promise<ParsedSource> {
   const grammar = plugin.grammarPath(extension);
   const language = await languageFor(grammar);
   const key = `${plugin.id}:${extension}`;
@@ -36,12 +43,16 @@ export async function extractImports(plugin: LanguagePlugin, extension: string, 
   try {
     parser.setLanguage(language);
     const tree = parser.parse(source);
-    if (!tree) return [];
+    if (!tree) return { imports: [], declares: [] };
     try {
       const toImports = plugin.toImports ?? defaultToImports;
-      const out: ImportRef[] = [];
-      for (const match of query.matches(tree.rootNode)) out.push(...toImports(match, tree.rootNode));
-      return out;
+      const imports: ImportRef[] = [];
+      const declares = new Set<string>();
+      for (const match of query.matches(tree.rootNode)) {
+        for (const c of match.captures) if (c.name === 'declares.name') declares.add(c.node.text.replace(/\s+/g, ''));
+        imports.push(...toImports(match, tree.rootNode));
+      }
+      return { imports, declares: [...declares] };
     } finally {
       tree.delete();
     }
