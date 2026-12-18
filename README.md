@@ -275,6 +275,12 @@ re-exports through barrel files count as a dependency on the barrel. Imports tha
 project files are counted as external, including missing imports and third-party packages. Go package imports
 resolve to the scanned source files in that package. LSP enrichment (symbol-level weights) is planned for the VS Code extension.
 
+### Stability
+
+Plumbline is at 0.x. Until 1.0, the JSON that `plumbline scan --json` prints and the responses of the MCP tools are not a
+stable format: their shape can change in any release, without a deprecation period. The `architecture.yml` format and
+the CLI commands and options are kept compatible where possible.
+
 ## Roadmap
 
 1. VS Code extension: hosts the core, renders the matrix in a webview, jump to code, LSP-weighted cells, registers the MCP server.
