@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, covers, isExcluded, layerIndex, matchGlob, moduleOf, parseConfig } from '../src/index.js';
+import { architectureJsonSchema, ConfigError, covers, isExcluded, layerIndex, matchGlob, moduleOf, parseConfig } from '../src/index.js';
 
 describe('config', () => {
   it('warns about dependency cycles by default', () => {
@@ -32,6 +33,33 @@ cycles: error
     expect(() => parseConfig('include: [src]\n')).toThrow(/"include" is no longer supported: .*exclude/);
     expect(() => parseConfig('modules:\n  ui: src/ui\n')).toThrow(/"modules" is no longer supported: .*by path/);
     expect(() => parseConfig('moduleDepth: 3\n')).toThrow(/"moduleDepth" is no longer supported/);
+  });
+
+  it('rejects unknown keys and suggests the closest known one', () => {
+    expect(() => parseConfig('rule: []\n')).toThrow('unknown key "rule"; did you mean "rules"?');
+    expect(() => parseConfig('rules:\n  - from: x\n    deny: y\n    severty: warn\n'))
+      .toThrow('unknown key "severty" in rules[0]; did you mean "severity"?');
+    expect(() => parseConfig('owners: [x]\n')).toThrow(/^unknown key "owners"$/);
+  });
+
+  it('names the field and what it accepts when a value has the wrong form', () => {
+    expect(() => parseConfig('cycles: sometimes\n')).toThrow('"cycles" must be error, warn or off');
+    expect(() => parseConfig('rules:\n  - from: x\n    deny: y\n    severity: high\n')).toThrow('"rules[0].severity" must be error or warn');
+    expect(() => parseConfig('layers:\n  - {path: src}\n')).toThrow('"layers[0]" must be a path or a list of paths');
+    expect(() => parseConfig('- src\n')).toThrow('the architecture file must be a mapping');
+  });
+
+  it('reads version 1 and refuses files written for a newer Plumbline', () => {
+    expect(parseConfig('version: 1\n').cycles).toBe('warn');
+    expect(() => parseConfig('version: 2\n')).toThrow('this file is architecture format version 2; this Plumbline reads version 1. Upgrade Plumbline.');
+    expect(() => parseConfig('version: one\n')).toThrow('"version" must be 1');
+  });
+
+  it('ships a JSON Schema that matches the parser', () => {
+    const shipped = JSON.parse(readFileSync(new URL('../architecture.schema.json', import.meta.url), 'utf8'));
+    expect(shipped, 'run `pnpm schema` to regenerate').toEqual(architectureJsonSchema());
+    expect(shipped.additionalProperties).toBe(false);
+    expect(shipped.properties.rules.items.anyOf).toEqual([{ required: ['deny'] }, { required: ['allow'] }]);
   });
 });
 

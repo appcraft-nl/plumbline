@@ -207,6 +207,8 @@ All commands take `-C <root>` and `-c <architecture file>`.
 ## architecture.yml
 
 ```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/appcraft-nl/plumbline/main/packages/core/architecture.schema.json
+version: 1                           # optional, defaults to 1
 exclude: [examples]                   # additional paths or globs to skip
 layers:                              # top to bottom, by path: depend only on layers below
   - src/ui
@@ -229,6 +231,12 @@ each plugin separately. Other files are grouped by their first two folders. Root
 Build output, dot folders and common test files are skipped by default. Each language supplies its own patterns,
 such as `*.test.ts`, `*_test.go`, `test_*.py`, and files under `test/` and `tests/`. Cycles between architecture paths
 warn by default. `check` and MCP `get_architecture` point out rules already covered by layers for the scanned paths.
+
+Unknown keys are errors (with the closest known key suggested), so a typo can't silently switch a check off. A file
+with a higher `version` than this Plumbline reads is refused rather than half-applied. The first line points editors
+with YAML language support (VS Code's YAML extension, JetBrains IDEs, Zed, Neovim) at the JSON Schema in
+[`packages/core/architecture.schema.json`](packages/core/architecture.schema.json), for completion, hover docs and inline
+errors; `plumbline init` writes it. The schema is generated from the parser's own definition (`pnpm schema`).
 
 Plumbline's own [`architecture.yml`](architecture.yml) is a real example; CI checks it on every PR.
 

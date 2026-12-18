@@ -1,4 +1,6 @@
+# yaml-language-server: $schema=./packages/core/architecture.schema.json
 # Plumbline checks its own architecture with this file (`pnpm check:self`).
+version: 1
 exclude: [examples, vitest.config.ts]
 
 layers:

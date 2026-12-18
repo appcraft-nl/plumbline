@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { architectureSchema, describeIssue, FORMAT_VERSION } from './config-schema.js';
 
 export const CONFIG_FILES = ['architecture.yml', 'architecture.yaml', 'plumbline.yml', 'plumbline.yaml'];
 
@@ -66,46 +67,37 @@ const REMOVED: Record<string, string> = {
   moduleDepth: 'name folders by path in "layers" and "rules"; each named path is a unit',
 };
 
-function toList(v: unknown, field: string): string[] {
-  if (v === undefined || v === null) return [];
-  if (typeof v === 'string') return [v];
-  if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v as string[];
-  throw new ConfigError(`"${field}" must be a string or a list of strings`);
-}
+const asList = (v: string | string[] | undefined) => (v === undefined ? [] : typeof v === 'string' ? [v] : v);
 
 export function parseConfig(text: string, path?: string): PlumblineConfig {
-  const raw = (parse(text) ?? {}) as Record<string, unknown>;
-  if (typeof raw !== 'object' || Array.isArray(raw)) throw new ConfigError('architecture file must be a mapping');
+  const raw: unknown = parse(text) ?? {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const fields = raw as Record<string, unknown>;
+    for (const [key, instead] of Object.entries(REMOVED)) if (fields[key] !== undefined) throw new ConfigError(`"${key}" is no longer supported: ${instead}`);
+    const { version } = fields;
+    if (typeof version === 'number' && version > FORMAT_VERSION) {
+      throw new ConfigError(`this file is architecture format version ${version}; this Plumbline reads version ${FORMAT_VERSION}. Upgrade Plumbline.`);
+    }
+  }
+  const result = architectureSchema.safeParse(raw);
+  if (!result.success) throw new ConfigError(describeIssue(result.error));
+  const file = result.data;
   const cfg = defaultConfig();
   cfg.path = path;
-  for (const [key, instead] of Object.entries(REMOVED)) if (raw[key] !== undefined) throw new ConfigError(`"${key}" is no longer supported: ${instead}`);
-  cfg.exclude = toList(raw.exclude, 'exclude').map(normalizeDir);
-  if (raw.layers !== undefined) {
-    if (!Array.isArray(raw.layers)) throw new ConfigError('"layers" must be a list');
-    cfg.layers = raw.layers.map((l, i) => toList(l, `layers[${i}]`).map(normalizeDir));
-  }
-  if (raw.rules !== undefined) {
-    if (!Array.isArray(raw.rules)) throw new ConfigError('"rules" must be a list');
-    cfg.rules = raw.rules.map((r, i) => {
-      const o = r as Record<string, unknown>;
-      if (typeof o?.from !== 'string') throw new ConfigError(`rules[${i}].from must be a path or glob`);
-      if (o.deny === undefined && o.allow === undefined) throw new ConfigError(`rules[${i}] needs "deny" or "allow"`);
-      const sev = o.severity ?? 'error';
-      if (sev !== 'error' && sev !== 'warn') throw new ConfigError(`rules[${i}].severity must be error or warn`);
-      return {
-        name: typeof o.name === 'string' ? o.name : undefined,
-        from: normalizeDir(o.from),
-        deny: o.deny === undefined ? undefined : toList(o.deny, `rules[${i}].deny`).map(normalizeDir),
-        allow: o.allow === undefined ? undefined : toList(o.allow, `rules[${i}].allow`).map(normalizeDir),
-        severity: sev,
-        reason: typeof o.reason === 'string' ? o.reason : undefined,
-      } satisfies Rule;
-    });
-  }
-  if (raw.cycles !== undefined) {
-    if (raw.cycles !== 'error' && raw.cycles !== 'warn' && raw.cycles !== 'off') throw new ConfigError('"cycles" must be error, warn or off');
-    cfg.cycles = raw.cycles;
-  }
+  cfg.exclude = asList(file.exclude).map(normalizeDir);
+  cfg.layers = (file.layers ?? []).map((layer) => asList(layer).map(normalizeDir));
+  cfg.rules = (file.rules ?? []).map((r, i) => {
+    if (r.deny === undefined && r.allow === undefined) throw new ConfigError(`"rules[${i}]" needs "deny" or "allow"`);
+    return {
+      name: r.name,
+      from: normalizeDir(r.from),
+      deny: r.deny === undefined ? undefined : asList(r.deny).map(normalizeDir),
+      allow: r.allow === undefined ? undefined : asList(r.allow).map(normalizeDir),
+      severity: r.severity ?? 'error',
+      reason: r.reason,
+    } satisfies Rule;
+  });
+  cfg.cycles = file.cycles ?? cfg.cycles;
   return cfg;
 }
 

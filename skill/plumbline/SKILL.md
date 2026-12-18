@@ -59,6 +59,8 @@ When the user invokes the skill with `init`, use architectural judgment to draft
    project root. Review the resulting violations and redundant-rule hints. Keep deliberate constraints even when the
    existing code violates them, and explain the violations with file and line evidence.
 5. If no configuration exists, write the validated draft to `architecture.yml` and run `check_rules` or `plumbline check`.
+   Start a new file with `version: 1` and the schema comment `plumbline init` writes on its first line
+   (`# yaml-language-server: $schema=...`). Unknown keys are errors, so check the key names if validation fails.
    If a configuration exists, present the proposed changes and obtain approval before modifying it. Summarize the
    proposed layers, why they belong in that order, the explicit rules and any existing violations for the user's review.
 

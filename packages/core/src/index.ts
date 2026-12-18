@@ -1,4 +1,5 @@
 export * from './config.js';
+export { architectureJsonSchema, FORMAT_VERSION, SCHEMA_URL } from './config-schema.js';
 export * from './language.js';
 export * from './modules.js';
 export * from './parser.js';

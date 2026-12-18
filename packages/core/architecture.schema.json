@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "description": "The format version; omitted means 1.",
+      "type": "number",
+      "const": 1
+    },
+    "exclude": {
+      "description": "Additional paths or globs to skip. Build output, dot folders and common test files are skipped by default.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "layers": {
+      "description": "Top to bottom, as paths or globs: code may depend only on layers below it. A nested list is one layer of siblings that must not depend on each other.",
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "rules": {
+      "description": "Dependencies to deny or allow between paths.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Shown in reports; defaults to a description of the rule.",
+            "type": "string"
+          },
+          "from": {
+            "description": "The path (folder or file) or glob the rule applies to; covers everything below it.",
+            "type": "string"
+          },
+          "deny": {
+            "description": "Paths the source may not depend on.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "allow": {
+            "description": "The only paths the source may depend on (besides itself).",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "severity": {
+            "description": "Defaults to error.",
+            "type": "string",
+            "enum": [
+              "error",
+              "warn"
+            ]
+          },
+          "reason": {
+            "description": "Why the rule exists, for people and coding agents.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "deny"
+            ]
+          },
+          {
+            "required": [
+              "allow"
+            ]
+          }
+        ]
+      }
+    },
+    "cycles": {
+      "description": "How dependency cycles between paths are reported; defaults to warn.",
+      "type": "string",
+      "enum": [
+        "error",
+        "warn",
+        "off"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "title": "Plumbline architecture file",
+  "$id": "https://raw.githubusercontent.com/appcraft-nl/plumbline/main/packages/core/architecture.schema.json"
+}

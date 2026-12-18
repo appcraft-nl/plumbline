@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildDsm, dependencies, parseConfig } from '@plumbline/core';
+import { buildDsm, dependencies, FORMAT_VERSION, parseConfig, SCHEMA_URL } from '@plumbline/core';
 import { openProject } from '../src/index.js';
 import { bin, tempDir } from './helpers.js';
 
@@ -97,7 +97,10 @@ describe('folder tree', () => {
     const project = await fixture({ 'src/z/a.ts': "import '../a/b';\n", 'src/a/b.ts': '', 'src/c/c.ts': '' });
     const init = cli(project.root, 'init');
     expect(init.status, init.stderr).toBe(0);
-    const architecture = parseConfig(readFileSync(join(project.root, 'architecture.yml'), 'utf8'));
+    const text = readFileSync(join(project.root, 'architecture.yml'), 'utf8');
+    expect(text.split('\n')[0]).toBe(`# yaml-language-server: $schema=${SCHEMA_URL}`);
+    expect(text).toContain(`\nversion: ${FORMAT_VERSION}\n`);
+    const architecture = parseConfig(text);
     expect(architecture.layers.flat()).toEqual(['src/c', 'src/z', 'src/a']);
     expect(architecture.exclude).toEqual([]);
     expect(architecture.cycles).toBe('warn');

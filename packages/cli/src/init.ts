@@ -1,4 +1,6 @@
-import { buildModuleGraph, defaultConfig, findCycles, moduleOf, orderModules, ROOT_MODULE, type Project } from '@plumbline/core';
+import {
+  buildModuleGraph, defaultConfig, findCycles, FORMAT_VERSION, moduleOf, orderModules, ROOT_MODULE, SCHEMA_URL, type Project,
+} from '@plumbline/core';
 
 /** The folders that split the code into at least three groups at the smallest depth (1-4). */
 export function startingFolders(project: Project): string[] {
@@ -18,8 +20,11 @@ export function starterConfig(project: Project): string {
   const cyclic = new Set(cycles.flat());
   const paths = orderModules(graph, project.config).filter((path) => !cyclic.has(path) && path !== ROOT_MODULE);
   const lines = [
+    `# yaml-language-server: $schema=${SCHEMA_URL}`,
     '# Plumbline architecture file: the intended structure of this codebase.',
     '# Developers (VS Code, CLI), CI (`plumbline check`) and coding agents (MCP) all check against it.',
+    '',
+    `version: ${FORMAT_VERSION}`,
     '',
     '# Additional paths and globs to skip. Build output, dot folders and common test files are skipped by default.',
     'exclude: []',
