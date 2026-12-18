@@ -6,9 +6,19 @@ Delete this file when every phase is done. One commit per phase.
 - [x] Phase 1: core: files declare a namespace (`@declares.name`), `ResolveContext.declaredBy`, re-resolve on change, parse cache
 - [x] Phase 2: lang-java + examples/java-shop
 - [x] Phase 3: lang-csharp + examples/csharp-shop
-- [ ] Phase 4: lang-rust + examples/rust-shop
+- [x] Phase 4: lang-rust + examples/rust-shop
 - [ ] Phase 5: lang-php + examples/php-shop
-- [ ] Phase 6: lang-ruby + examples/ruby-shop (configFiles patterns)
+- [ ] Phase 6: lang-ruby + examples/ruby-shop and examples/rails-shop (configFiles patterns)
+  - `require_relative` / `require` of project files, kept for plain Ruby; stdlib and gem requires stay external
+  - Constant references (`Order`, `Billing::Invoice`, `::Order`) resolve to project files by Zeitwerk naming
+    (`Billing::Invoice` → `billing/invoice.rb`) under autoload roots: every `app/*` folder, plus `lib/`
+  - Lexical nesting: inside `module Shop`, `Order` tries `Shop::Order`, then `Order`
+  - One edge per constant per file (first line), so heavy use does not inflate weights
+  - rails-shop: no `require` lines in `app/`, and a layer violation that is only visible through constants
+  - Deferred (not in this plan): the Gemfile.lock gem graph, versions, transitive gems and Bundler group policy,
+    from the "Update on ruby support" section below. Plumbline models dependencies between project files; gems count
+    only as external imports. This needs its own design: an external-dependency model in core and output, for
+    every language
 - [ ] Phase 7: examples/js-shop (JavaScript via lang-typescript, jsconfig.json), README, roadmap
 
 ## Update on ruby support:

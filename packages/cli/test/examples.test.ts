@@ -112,13 +112,42 @@ describe('C# example', () => {
   });
 });
 
+describe('Rust example', () => {
+  it('resolves mod declarations, use trees, crate paths in code and workspace crates', async () => {
+    const p = await openProject(example('rust-shop'));
+    const edges = p.edges().map((e) => `${e.from.slice(7)} -> ${e.to.slice(7)}`);
+    expect(edges.sort()).toEqual([
+      'shop/src/api/mod.rs -> shop/src/api/routes.rs', // mod routes;
+      'shop/src/api/mod.rs -> shop/src/api/routes.rs', // pub use routes::serve;
+      'shop/src/api/routes.rs -> shop/src/domain/mod.rs', // use crate::domain::{order::Order, self};
+      'shop/src/api/routes.rs -> shop/src/domain/order.rs',
+      'shop/src/api/routes.rs -> shop/src/store/mod.rs',
+      'shop/src/domain/mod.rs -> shop/src/domain/order.rs',
+      'shop/src/domain/order.rs -> shop/src/api/mod.rs', // crate::api::serve() in code
+      'shop/src/domain/order.rs -> shop/src/domain/order/line.rs',
+      'shop/src/domain/order.rs -> shop/src/domain/order/line.rs',
+      'shop/src/main.rs -> shop/src/api/mod.rs',
+      'shop/src/main.rs -> shop/src/domain/mod.rs',
+      'shop/src/main.rs -> shop/src/store/mod.rs',
+      'shop/src/store/memory.rs -> shop/src/domain/order.rs', // super::super::domain
+      'shop/src/store/memory.rs -> shop/src/store/mod.rs', // super::super inside `mod cache { }`
+      'shop/src/store/mod.rs -> money/src/lib.rs', // use shop_money::Money (crate shop-money)
+      'shop/src/store/mod.rs -> shop/src/domain/order.rs',
+      'shop/src/store/mod.rs -> shop/src/store/memory.rs',
+    ]); // nothing from the #[cfg(test)] module in order.rs, nor from tests/
+    const vs = checkGraph(buildModuleGraph(p), p.config);
+    expect(vs.filter((v) => v.severity === 'error').map((v) => v.from)).toEqual(['crates/shop/src/domain']);
+    expect(buildDsm(p).stats.externalImports).toBe(1); // std::collections::HashMap
+  });
+});
+
 describe('Plumbline itself', () => {
   it('follows its own architecture file', async () => {
     const p = await openProject(repo);
     const dsm = buildDsm(p);
     expect(dsm.violations).toEqual([]);
     expect(orderModules(buildModuleGraph(p), p.config)).toEqual([
-      'packages/cli', 'packages/lang-csharp', 'packages/lang-go', 'packages/lang-java', 'packages/lang-python', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
+      'packages/cli', 'packages/lang-csharp', 'packages/lang-go', 'packages/lang-java', 'packages/lang-python', 'packages/lang-rust', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
     ]);
   });
 });

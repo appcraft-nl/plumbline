@@ -54,7 +54,10 @@ export async function parseSource(plugin: LanguagePlugin, extension: string, sou
         }
         imports.push(...toImports(match, tree.rootNode));
       }
-      return { imports, declares: [...declares] };
+      if (!plugin.distinctImports) return { imports, declares: [...declares] };
+      const seen = new Set<string>();
+      const distinct = imports.filter((ref) => !seen.has(ref.specifier) && !!seen.add(ref.specifier));
+      return { imports: distinct, declares: [...declares] };
     } finally {
       tree.delete();
     }

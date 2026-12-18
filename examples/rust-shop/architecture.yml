@@ -1,0 +1,8 @@
+# Example: a Rust workspace, with modules in folders and a shared crate.
+layers:
+  - crates/shop/src/main.rs
+  - crates/shop/src/api
+  - crates/shop/src/store
+  - crates/shop/src/domain
+  - crates/money
+cycles: warn

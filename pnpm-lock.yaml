@@ -215,6 +215,9 @@ importers:
       '@plumbline/lang-python':
         specifier: workspace:*
         version: link:../lang-python
+      '@plumbline/lang-rust':
+        specifier: workspace:*
+        version: link:../lang-rust
       '@plumbline/lang-typescript':
         specifier: workspace:*
         version: link:../lang-typescript
@@ -276,6 +279,15 @@ importers:
       tree-sitter-python:
         specifier: ~0.25.0
         version: 0.25.0
+
+  packages/lang-rust:
+    dependencies:
+      '@plumbline/core':
+        specifier: workspace:*
+        version: link:../core
+      tree-sitter-rust:
+        specifier: ~0.24.0
+        version: 0.24.0
 
   packages/lang-typescript:
     dependencies:
@@ -1175,6 +1187,14 @@ packages:
     resolution: {integrity: sha512-eCmJx6zQa35GxaCtQD+wXHOhYqBxEL+bp71W/s3fcDMu06MrtzkVXR437dRrCrbrDbyLuUDJpAgycs7ncngLXw==}
     peerDependencies:
       tree-sitter: ^0.25.0
+    peerDependenciesMeta:
+      tree-sitter:
+        optional: true
+
+  tree-sitter-rust@0.24.0:
+    resolution: {integrity: sha512-NWemUDf629Tfc90Y0Z55zuwPCAHkLxWnMf2RznYu4iBkkrQl2o/CHGB7Cr52TyN5F1DAx8FmUnDtCy9iUkXZEQ==}
+    peerDependencies:
+      tree-sitter: ^0.22.1
     peerDependenciesMeta:
       tree-sitter:
         optional: true
@@ -2120,6 +2140,11 @@ snapshots:
       node-gyp-build: 4.8.4
 
   tree-sitter-python@0.25.0:
+    dependencies:
+      node-addon-api: 8.9.2
+      node-gyp-build: 4.8.4
+
+  tree-sitter-rust@0.24.0:
     dependencies:
       node-addon-api: 8.9.2
       node-gyp-build: 4.8.4

@@ -43,6 +43,11 @@ export interface LanguagePlugin {
   declaredName?(node: SyntaxNode): string;
   /** Turns one query match into import refs. Defaults to the text of every `@import.source` capture. */
   toImports?(match: QueryMatch, root: SyntaxNode): ImportRef[];
+  /**
+   * Keep only the first import of each specifier in a file. For plugins that count references in code (Rust paths,
+   * Ruby constants) rather than import statements, so a name used often weighs as one import.
+   */
+  distinctImports?: boolean;
   /** Files whose change means every import must be resolved again (tsconfig.json, go.mod...). */
   configFiles?: string[];
   /**

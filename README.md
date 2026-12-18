@@ -246,6 +246,7 @@ Plumbline's own [`architecture.yml`](architecture.yml) is a real example; CI che
 packages/
   core/             parse (web-tree-sitter, WASM) → resolve → module graph → DSM, cycles, rules, watcher
   lang-typescript/  .ts .tsx .mts .cts .js .jsx .mjs .cjs: import/export/require/import(), tsconfig paths, workspace packages
+  lang-rust/        .rs: mod declarations, use trees, crate::/self::/super:: paths in code, Cargo workspace crates
   lang-python/      .py .pyi: import / from-import, relative imports, src/ and lib/ layouts, submodules imported by name
   lang-go/          .go: go.mod module path → package files
   lang-csharp/      .cs: namespace declarations (block, file-scoped, nested) → files; static, alias and global usings
@@ -254,7 +255,7 @@ packages/
   mcp/              MCP server over a live project
   cli/              the plumbline command; wires the languages together (live/: the watch server)
 skill/plumbline/    agent skill
-examples/           ts-shop, python-shop, go-shop, java-shop, csharp-shop
+examples/           ts-shop, python-shop, go-shop, java-shop, csharp-shop, rust-shop
 ```
 
 - **Language independence.** A language plugin supplies tree-sitter queries (`queries/imports.scm`), a resolver, test globs and a list of config files
@@ -276,7 +277,7 @@ examples/           ts-shop, python-shop, go-shop, java-shop, csharp-shop
   live view, file labels have an action to open the source file in its default desktop application.
 - **Incremental.** Each file's imports are cached with a content hash. A changed file is re-parsed and its imports
   re-resolved. Adding or deleting a file re-resolves all imports, since it can change what other imports point to.
-  Changes to `architecture.yml`, `tsconfig.json`, `go.mod` and similar files refresh resolution and may change which
+  Changes to `architecture.yml`, `tsconfig.json`, `go.mod`, `Cargo.toml` and similar files refresh resolution and may change which
   source files are scanned. Existing unchanged files reuse their parsed imports.
   Watch events are debounced (150 ms) so a `git checkout` becomes one batch.
 
@@ -287,7 +288,8 @@ re-exports through barrel files count as a dependency on the barrel. Imports tha
 project files are counted as external, including missing imports and third-party packages. Go package imports
 resolve to the scanned source files in that package. Java types used from their own package need no import, so
 they show no edge; a Java import resolves to the file named after the type. A C# `using` of a namespace depends on every
-file that declares it; names written out in full without a `using` are not seen. LSP enrichment (symbol-level weights) is planned for the VS Code extension.
+file that declares it; names written out in full without a `using` are not seen. Rust paths in code count
+only when they start at `crate`, `self` or `super`, and imports in `#[cfg(test)]` modules are skipped. LSP enrichment (symbol-level weights) is planned for the VS Code extension.
 
 ### Stability
 

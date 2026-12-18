@@ -24,6 +24,7 @@
     "@plumbline/lang-go": "workspace:*",
     "@plumbline/lang-java": "workspace:*",
     "@plumbline/lang-python": "workspace:*",
+    "@plumbline/lang-rust": "workspace:*",
     "@plumbline/lang-typescript": "workspace:*",
     "@plumbline/mcp": "workspace:*",
     "@plumbline/viz": "workspace:*"
