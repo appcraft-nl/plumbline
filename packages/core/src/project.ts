@@ -226,7 +226,7 @@ export class Project {
     f.external = [];
     for (const ref of f.imports) {
       const targets = plugin.resolve(ref, f.path, ctx, state).filter((t) => t !== f.path && ctx.files.has(t));
-      if (targets.length === 0) f.external.push(ref);
+      if (targets.length === 0 && !ref.reference) f.external.push(ref);
       for (const to of new Set(targets)) f.edges.push({ from: f.path, to, specifier: ref.specifier, line: ref.line });
     }
   }

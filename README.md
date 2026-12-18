@@ -246,6 +246,7 @@ Plumbline's own [`architecture.yml`](architecture.yml) is a real example; CI che
 packages/
   core/             parse (web-tree-sitter, WASM) → resolve → module graph → DSM, cycles, rules, watcher
   lang-typescript/  .ts .tsx .mts .cts .js .jsx .mjs .cjs: import/export/require/import(), tsconfig paths, workspace packages
+  lang-ruby/        .rb .rake: require/require_relative/autoload, constants → files by Zeitwerk naming (app/*, lib)
   lang-rust/        .rs: mod declarations, use trees, crate::/self::/super:: paths in code, Cargo workspace crates
   lang-php/         .php: use clauses via composer.json PSR-4 or namespace declarations, \Fully\Qualified names, includes
   lang-python/      .py .pyi: import / from-import, relative imports, src/ and lib/ layouts, submodules imported by name
@@ -256,7 +257,7 @@ packages/
   mcp/              MCP server over a live project
   cli/              the plumbline command; wires the languages together (live/: the watch server)
 skill/plumbline/    agent skill
-examples/           ts-shop, python-shop, go-shop, java-shop, csharp-shop, rust-shop, php-shop
+examples/           ts-shop, python-shop, go-shop, java-shop, csharp-shop, rust-shop, php-shop, ruby-shop, rails-shop
 ```
 
 - **Language independence.** A language plugin supplies tree-sitter queries (`queries/imports.scm`), a resolver, test globs and a list of config files
@@ -291,7 +292,9 @@ resolve to the scanned source files in that package. Java types used from their 
 they show no edge; a Java import resolves to the file named after the type. A C# `using` of a namespace depends on every
 file that declares it; names written out in full without a `using` are not seen. Rust paths in code count
 only when they start at `crate`, `self` or `super`, and imports in `#[cfg(test)]` modules are skipped. PHP names count when
-imported with `use` or written fully qualified (`\App\Mailer`); relative names and dynamic includes are not seen. LSP enrichment (symbol-level weights) is planned for the VS Code extension.
+imported with `use` or written fully qualified (`\App\Mailer`); relative names and dynamic includes are not seen. Ruby constants
+resolve by file naming under `app/*` and `lib/`; constants that match no project file (Rails, gems) are not counted
+as external, and code loaded under other names (custom inflections, `const_get`) is not seen. LSP enrichment (symbol-level weights) is planned for the VS Code extension.
 
 ### Stability
 

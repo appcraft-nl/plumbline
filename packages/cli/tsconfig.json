@@ -3,7 +3,7 @@
   "compilerOptions": { "rootDir": "src", "outDir": "dist" },
   "include": ["src"],
   "references": [
-    { "path": "../core" }, { "path": "../lang-csharp" }, { "path": "../lang-typescript" }, { "path": "../lang-php" }, { "path": "../lang-python" }, { "path": "../lang-rust" },
+    { "path": "../core" }, { "path": "../lang-csharp" }, { "path": "../lang-typescript" }, { "path": "../lang-php" }, { "path": "../lang-python" }, { "path": "../lang-ruby" }, { "path": "../lang-rust" },
     { "path": "../lang-go" }, { "path": "../lang-java" }, { "path": "../viz" }, { "path": "../mcp" }
   ]
 }

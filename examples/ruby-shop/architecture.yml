@@ -1,0 +1,6 @@
+# Example: a plain Ruby gem that loads its files with require.
+layers:
+  - lib/shop.rb
+  - lib/shop/cart.rb
+  - lib/shop/pricing.rb
+cycles: error

@@ -8,6 +8,13 @@ export interface ImportRef {
   names?: string[];
   /** 1-based line of the import. */
   line: number;
+  /**
+   * A name used in code rather than imported (a Ruby constant): when it resolves to no project file it names
+   * something outside the project, such as a framework class, and is left out instead of counted as external.
+   */
+  reference?: boolean;
+  /** For a reference: the namespaces it was written in, outermost first, which it may be relative to. */
+  scope?: string[];
 }
 
 /** What a resolver can see of the project. Paths are project-relative, POSIX style. */

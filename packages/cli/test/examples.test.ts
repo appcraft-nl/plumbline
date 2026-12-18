@@ -168,13 +168,51 @@ describe('PHP example', () => {
   });
 });
 
+describe('Ruby examples', () => {
+  it('resolves require, require_relative and autoload in a plain Ruby gem', async () => {
+    const p = await openProject(example('ruby-shop'));
+    const edges = p.edges().map((e) => `${e.from} -> ${e.to}`);
+    expect(edges.sort()).toEqual([
+      'lib/shop.rb -> lib/shop/cart.rb', // require_relative "shop/cart"
+      'lib/shop.rb -> lib/shop/receipt.rb', // autoload :Receipt, "shop/receipt"
+      'lib/shop/cart.rb -> lib/shop/pricing.rb', // require "shop/pricing", from lib/
+      'lib/shop/cart.rb -> lib/shop/pricing.rb', // Shop::Pricing
+    ]);
+    expect(p.files.has('spec/cart_spec.rb')).toBe(false);
+    expect(buildDsm(p).violations).toEqual([]);
+    expect(buildDsm(p).stats.externalImports).toBe(1); // require "json"; the JSON constant is not counted
+  });
+
+  it('resolves Rails constants by Zeitwerk naming, without a single require', async () => {
+    const p = await openProject(example('rails-shop'));
+    const edges = p.edges().map((e) => `${e.from} -> ${e.to}`);
+    expect(edges.sort()).toEqual([
+      'app/controllers/orders_controller.rb -> app/controllers/application_controller.rb',
+      'app/controllers/orders_controller.rb -> app/models/order.rb',
+      'app/controllers/orders_controller.rb -> app/services/order_service.rb',
+      'app/models/billing/invoice.rb -> app/models/application_record.rb', // a superclass, outside Billing::Invoice
+      'app/models/billing/invoice.rb -> app/models/billing/line_item.rb', // LineItem inside module Billing
+      'app/models/billing/invoice.rb -> app/models/order.rb', // Order::STATUSES
+      'app/models/order.rb -> app/controllers/orders_controller.rb',
+      'app/models/order.rb -> app/models/application_record.rb',
+      'app/models/order.rb -> app/models/concerns/trackable.rb', // concerns are a root of their own
+      'app/services/order_service.rb -> app/models/billing/invoice.rb',
+      'app/services/order_service.rb -> lib/payments/gateway.rb',
+      'config/application.rb -> config/boot.rb',
+    ]);
+    const vs = checkGraph(buildModuleGraph(p), p.config);
+    expect(vs.filter((v) => v.severity === 'error').map((v) => v.from)).toEqual(['app/models']);
+    expect(buildDsm(p).stats.externalImports).toBe(2); // rails/all, bundler/setup; Rails constants are not counted
+  });
+});
+
 describe('Plumbline itself', () => {
   it('follows its own architecture file', async () => {
     const p = await openProject(repo);
     const dsm = buildDsm(p);
     expect(dsm.violations).toEqual([]);
     expect(orderModules(buildModuleGraph(p), p.config)).toEqual([
-      'packages/cli', 'packages/lang-csharp', 'packages/lang-go', 'packages/lang-java', 'packages/lang-php', 'packages/lang-python', 'packages/lang-rust', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
+      'packages/cli', 'packages/lang-csharp', 'packages/lang-go', 'packages/lang-java', 'packages/lang-php', 'packages/lang-python', 'packages/lang-ruby', 'packages/lang-rust', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
     ]);
   });
 });

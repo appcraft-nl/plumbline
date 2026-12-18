@@ -25,6 +25,7 @@
     "@plumbline/lang-java": "workspace:*",
     "@plumbline/lang-php": "workspace:*",
     "@plumbline/lang-python": "workspace:*",
+    "@plumbline/lang-ruby": "workspace:*",
     "@plumbline/lang-rust": "workspace:*",
     "@plumbline/lang-typescript": "workspace:*",
     "@plumbline/mcp": "workspace:*",

@@ -8,7 +8,7 @@ Delete this file when every phase is done. One commit per phase.
 - [x] Phase 3: lang-csharp + examples/csharp-shop
 - [x] Phase 4: lang-rust + examples/rust-shop
 - [x] Phase 5: lang-php + examples/php-shop
-- [ ] Phase 6: lang-ruby + examples/ruby-shop and examples/rails-shop (configFiles patterns)
+- [x] Phase 6: lang-ruby + examples/ruby-shop and examples/rails-shop (roots come from the file set, so no configFiles)
   - `require_relative` / `require` of project files, kept for plain Ruby; stdlib and gem requires stay external
   - Constant references (`Order`, `Billing::Invoice`, `::Order`) resolve to project files by Zeitwerk naming
     (`Billing::Invoice` → `billing/invoice.rb`) under autoload roots: every `app/*` folder, plus `lib/`

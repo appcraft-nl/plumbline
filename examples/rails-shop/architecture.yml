@@ -1,0 +1,7 @@
+# Example: a Rails app. No file requires another; Zeitwerk loads constants by name.
+layers:
+  - app/controllers
+  - app/services
+  - app/models
+  - lib
+cycles: warn
