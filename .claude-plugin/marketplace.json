@@ -1,0 +1,14 @@
+{
+  "name": "plumbline",
+  "description": "Plumbline architecture and dependency workflows",
+  "owner": {
+    "name": "appcraft-nl"
+  },
+  "plugins": [
+    {
+      "name": "plumbline",
+      "source": "./skill",
+      "description": "Architecture design, dependency matrix and architecture checks"
+    }
+  ]
+}

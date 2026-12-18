@@ -6,7 +6,7 @@ argument-hint: "[init | live | stop]"
 
 # Plumbline: architecture guardrails
 
-When the user sends only `$plumbline` or `/plumbline`, reply with the usage below and end the turn without running a command. If the invocation accompanies a task, use the workflow for that task.
+When the user invokes the skill without arguments or an accompanying task, reply with the usage below and end the turn without running a command. If installed as a plugin, the invocation may be namespaced (for example, `/plumbline:plumbline`). Interpret its arguments in the same way. If the invocation accompanies a task, use the workflow for that task.
 
 ```text
 $plumbline init  Analyze the codebase and draft its intended architecture.
@@ -35,7 +35,7 @@ or coupling.
 
 ## Initialize the intended architecture
 
-When the user runs `$plumbline init` or `/plumbline init`, use architectural judgment to draft an
+When the user invokes the skill with `init`, use architectural judgment to draft an
 `architecture.yml` for the project. Plumbline can scan the codebase even before a configuration exists.
 
 1. Read the repository's existing architecture documentation, conventions and configuration. Use `get_architecture`
@@ -45,7 +45,8 @@ When the user runs `$plumbline init` or `/plumbline init`, use architectural jud
    manifests. Use `dependencies_of`, `who_depends_on` and `find_cycles`, or `plumbline deps` and `plumbline check`,
    to investigate relationships that need clarification. Identify the responsibilities and intended dependency
    directions of the project's actual modules.
-3. Draft layers using the existing folder paths or globs. Order them from consumers to their dependencies and group
+3. Draft layers using the existing folder paths or globs. For a new project, use the user's requirements and planned
+   paths, which can be declared before the folders or files exist. Order layers from consumers to their dependencies and group
    genuinely independent modules as siblings. Add targeted `allow` or `deny` rules where layers alone cannot express
    an intended boundary, with a reason for each rule. Ask the user about significant architectural choices that the
    code and documentation leave ambiguous. Use the existing dependency graph as evidence and account for undesirable
@@ -61,11 +62,11 @@ The CLI `plumbline init` remains available for a quick heuristic starter based o
 
 ## Live matrix for the user
 
-When the user wants to see the dependency matrix, or runs `$plumbline live` or `/plumbline live`, run
+When the user wants to see the dependency matrix, or invokes the skill with `live`, run
 `plumbline watch --detach`. It starts or reuses a background server for this repo, opens the matrix in the browser,
 prints its URL and a one-line summary, and returns. The page updates on every save. Give the user the URL and summary.
 Let the CLI handle opening the browser.
-`$plumbline stop` and `/plumbline stop` run `plumbline watch --stop`. Otherwise the server stops 10 minutes after the
+When the user invokes the skill with `stop`, run `plumbline watch --stop`. Otherwise the server stops 10 minutes after the
 last page closes. Add `--no-open` when there is no browser (a remote or headless machine).
 
 ## CLI (no MCP server)

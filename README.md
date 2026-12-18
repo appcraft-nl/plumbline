@@ -15,20 +15,133 @@ The VS Code extension is next (see Roadmap).
 
 ## Quick start
 
-Requires Node.js 20+ (CI uses Node.js 22) and pnpm.
+Requires Node.js 20+ (CI uses Node.js 22) and pnpm. Clone Plumbline once, build it, and make the CLI available on your PATH.
 
 ```sh
+git clone https://github.com/appcraft-nl/plumbline.git
+cd plumbline
 pnpm install && pnpm build
-node packages/cli/dist/bin.js check -C examples/ts-shop     # 3 deliberate violations
-node packages/cli/dist/bin.js report -C examples/ts-shop -o dsm.html
-node packages/cli/dist/bin.js watch --detach -C examples/ts-shop   # opens the live matrix in the browser
+(cd packages/cli && npm link)
+plumbline --version
+```
+
+## Coding agents
+
+### Install the skill
+
+Plumbline has marketplaces for both agents, with the same skill bundled in each plugin. Build and install the
+Plumbline CLI using the quick start above. The MCP server can also be configured for each project.
+
+**Codex**
+
+```sh
+codex plugin marketplace add appcraft-nl/plumbline
+codex plugin add plumbline@plumbline
+```
+
+**Claude Code**
+
+```sh
+claude plugin marketplace add appcraft-nl/plumbline
+claude plugin install plumbline@plumbline
+```
+
+To install from a local checkout, substitute its absolute path for `appcraft-nl/plumbline` in the marketplace
+command. Start a new agent session after installing. Invoke `$plumbline:plumbline` in Codex or
+`/plumbline:plumbline` in Claude Code, with `init`, `live` or `stop` as the argument.
+
+### Adopt Plumbline in an existing codebase
+
+1. Open a coding agent in the root of your project and run `$plumbline:plumbline init` (Codex) or
+   `/plumbline:plumbline init` (Claude Code). The agent examines the code, proposes intentional layers and rules,
+   and validates them against real imports before writing `architecture.yml`. If the file already exists, the agent
+   reviews it and proposes changes for approval.
+2. Review the configuration and the initial violations. Existing dependencies that break the intended architecture
+   can be addressed during subsequent work.
+3. Run `$plumbline:plumbline live` or `/plumbline:plumbline live` to explore the live matrix while editing.
+
+For a CLI-only setup, run the following from the project root. Skip `init` if you already have an architecture file.
+
+```sh
+plumbline scan                 # works before architecture.yml exists
+plumbline init                 # heuristic starter (alternative to agent-driven init)
+plumbline check
+plumbline watch --detach
+```
+
+### Start a new codebase
+
+Open the agent in the new project root and invoke the same `init` skill with a description of the application,
+its planned modules and preferred architecture. For example:
+
+```text
+$plumbline:plumbline init Design the architecture for a new TypeScript app with UI, application,
+domain and infrastructure folders. Keep domain logic independent of the UI and infrastructure.
+```
+
+In Claude Code, use `/plumbline:plumbline init` with the same description. Review the proposed `architecture.yml`
+and commit it with the project. Its declared paths may refer to folders and files that have yet to be created.
+Use the live matrix and run `plumbline check` as you add code.
+
+### Keep agents using the architecture
+
+Add these instructions to your project's `AGENTS.md` or `CLAUDE.md` so the workflow applies to future tasks:
+
+```markdown
+Use the Plumbline skill for structural changes and cross-folder imports.
+Read architecture.yml before structural work, check can_import before adding cross-folder imports,
+and run check_rules after editing. Use the equivalent Plumbline CLI commands when MCP is unavailable.
+```
+
+Commit `architecture.yml` and run `plumbline check` in CI once the CLI is installed there.
+Use `plumbline check --format github` for GitHub Actions annotations.
+
+### MCP and hooks
+
+MCP is optional because the skill also supports the CLI. Configure it for the target project to give the agent
+direct access to live dependencies and rules.
+
+**Codex** — add to `.codex/config.toml` in a trusted project:
+
+```toml
+[mcp_servers.plumbline]
+command = "plumbline"
+args = ["mcp", "-C", "/absolute/path/to/your/project"]
+```
+
+**Claude Code** — add to the project's `.mcp.json` (this repo's [`.mcp.json`](.mcp.json) is an example):
+
+```json
+{ "mcpServers": { "plumbline": { "command": "plumbline", "args": ["mcp", "-C", "/absolute/path/to/your/project"] } } }
+```
+
+Replace the example path with the absolute path to the target repository and restart the agent.
+
+Tools: `get_architecture`, `can_import`, `check_rules`, `get_dsm`, `who_depends_on`, `dependencies_of`, `find_cycles`.
+The server watches the repo, and applies pending file changes before each answer, so an agent sees the import it just wrote.
+[`skill/plumbline/SKILL.md`](skill/plumbline/SKILL.md) tells an agent when to call which tool, with the CLI as fallback.
+
+The skill and MCP rely on the agent choosing to call Plumbline. For automatic feedback, this repo also wires a Claude Code
+`PostToolUse` hook ([`.claude/hooks/plumbline-check.mjs`](.claude/hooks/plumbline-check.mjs), registered in
+[`.claude/settings.json`](.claude/settings.json)): after each `Edit`/`Write` of a source file it runs `plumbline check`
+against the nearest `architecture.yml` and feeds back the violations caused by that file's imports. The skill is
+available under `skill/plumbline`. For local skill development, create a symlink from `.claude/skills/plumbline` or
+`.agents/skills/plumbline` to `../../skill/plumbline` (these links are gitignored). To reuse the hook in another repo,
+copy the hook and register it in Claude Code's settings. The hook uses `plumbline` on PATH when there is no local build.
+
+## CLI reference
+
+Try the included TypeScript example from the Plumbline checkout:
+
+```sh
+plumbline check -C examples/ts-shop     # 3 deliberate violations
+plumbline report -C examples/ts-shop -o dsm.html
+plumbline watch --detach -C examples/ts-shop
 ```
 
 Run `watch` without `--detach` to keep the server in the foreground. The default URL is `http://127.0.0.1:4173`,
 with a free port chosen automatically if needed. The command prints the actual URL. To stop the background server,
-run `node packages/cli/dist/bin.js watch --stop -C examples/ts-shop`.
-
-To use `plumbline` as a command: `cd packages/cli && npm link`.
+run `plumbline watch --stop -C examples/ts-shop`.
 
 | Command | What it does |
 | --- | --- |
@@ -71,30 +184,6 @@ such as `*.test.ts`, `*_test.go`, `test_*.py`, and files under `test/` and `test
 warn by default. `check` and MCP `get_architecture` point out rules already covered by layers for the scanned paths.
 
 Plumbline's own [`architecture.yml`](architecture.yml) is a real example; CI checks it on every PR.
-
-## Coding agents
-
-Add the MCP server (this repo's [`.mcp.json`](.mcp.json) does it for Claude Code here):
-
-```json
-{ "mcpServers": { "plumbline": { "command": "plumbline", "args": ["mcp", "-C", "/path/to/repo"] } } }
-```
-
-Tools: `get_architecture`, `can_import`, `check_rules`, `get_dsm`, `who_depends_on`, `dependencies_of`, `find_cycles`.
-The server watches the repo, and applies pending file changes before each answer, so an agent sees the import it just wrote.
-[`skill/plumbline/SKILL.md`](skill/plumbline/SKILL.md) tells an agent when to call which tool, with the CLI as fallback.
-Use `$plumbline init` (or `/plumbline init`) to have an agent inspect the project, propose intentional layers and rules,
-and validate the draft against the existing imports. Plumbline can scan projects before an architecture file exists.
-
-Both rely on the agent choosing to call Plumbline. To guarantee a check, this repo also wires a Claude Code
-`PostToolUse` hook ([`.claude/hooks/plumbline-check.mjs`](.claude/hooks/plumbline-check.mjs), registered in
-[`.claude/settings.json`](.claude/settings.json)): after each `Edit`/`Write` of a source file it runs `plumbline check`
-against the nearest `architecture.yml` and feeds back the violations caused by that file's imports. The skill is
-available under `skill/plumbline`. To enable it locally, create a symlink from `.claude/skills/plumbline` or
-`.agents/skills/plumbline` to `../../skill/plumbline` (these links are gitignored). Use `$plumbline live` to open the
-live matrix from an agent session and `$plumbline stop` to stop it. To reuse the skill and hook in another repo,
-copy the skill folder and the hook and register the hook in Claude Code's settings. The hook uses `plumbline` on PATH
-when there is no local build.
 
 ## How it works
 
