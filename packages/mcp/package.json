@@ -9,7 +9,7 @@
   "files": ["dist"],
   "license": "UNLICENSED",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@plumbline/core": "workspace:*",
     "zod": "^4.6.7"
   }
