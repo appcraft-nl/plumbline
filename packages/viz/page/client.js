@@ -12,7 +12,8 @@
   const weightsInput = /** @type {HTMLInputElement} */ ($('showWeights'));
   /** @param {unknown} s */
   const esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
-  /** @type {{ from: string, to: string } | { path: string } | null} */
+  /** A violation is kept by its message, which survives live updates that renumber the list. */
+  /** @type {{ from: string, to: string } | { path: string } | { violation: string } | null} */
   let selected = null;
   /** @type {'live' | 'reconnecting' | null} */
   let liveStatus = null;
@@ -24,6 +25,8 @@
   const nodes = new Map();
   /** @type {Map<string, DsmCell>} */
   let cells = new Map();
+  /** The cell that holds each import: every edge sits in exactly one. @type {Map<string, DsmCell>} */
+  let edgeCells = new Map();
 
   function readExpansion() {
     /** @type {Map<string, boolean>} */
@@ -39,6 +42,9 @@
 
   /** @param {string} from @param {string} to */
   function cellKey(from, to) { return JSON.stringify([from, to]); }
+
+  /** @param {DsmCell['edges'][number]} edge */
+  function edgeKey(edge) { return JSON.stringify([edge.from, edge.to, edge.line]); }
 
   /** @param {DsmNode} node */
   function label(node) { return node.path.slice(node.path.lastIndexOf('/') + 1); }
@@ -64,6 +70,9 @@
     }
     visit(dsm.nodes);
     cells = new Map(dsm.cells.map(function (cell) { return [cellKey(cell.from, cell.to), cell]; }));
+    edgeCells = new Map(dsm.cells.flatMap(function (cell) {
+      return cell.edges.map(function (edge) { return /** @type {[string, DsmCell]} */ ([edgeKey(edge), cell]); });
+    }));
   }
 
   function visibleNodes() {
@@ -186,8 +195,11 @@
     });
     $('violations').innerHTML = vl || '<li class="muted">No violations.</li>';
     if (selected) {
+      const message = 'violation' in selected ? selected.violation : null;
+      const violation = dsm.violations.findIndex(function (v) { return v.message === message; });
       if ('path' in selected && nodes.has(selected.path)) showPath(visibleAncestor(selected.path));
       else if ('from' in selected && nodes.has(selected.from) && nodes.has(selected.to)) showPair(visibleAncestor(selected.from), visibleAncestor(selected.to));
+      else if (violation >= 0) showViolation(violation);
       else {
         selected = null;
         detail.innerHTML = '<h2>Details</h2><p class="muted">Select a file, cell or violation.</p>';
@@ -216,14 +228,45 @@
     });
   }
 
+  /** @param {string} path */
+  function visibleIndex(path) { return visible.findIndex(function (entry) { return entry.node.path === path; }); }
+
+  /** @param {string} from @param {string} to */
+  function cellElement(from, to) {
+    const r = visibleIndex(to);
+    const c = visibleIndex(from);
+    return r >= 0 && c >= 0 ? matrix.querySelector('tr[data-row="' + r + '"] td[data-col="' + c + '"]') : null;
+  }
+
   /** @param {string} from @param {string} to */
   function highlightSelection(from, to) {
     clearSelectionHighlight();
-    const r = visible.findIndex(function (entry) { return entry.node.path === to; });
-    const c = visible.findIndex(function (entry) { return entry.node.path === from; });
+    const r = visibleIndex(to);
+    const c = visibleIndex(from);
     if (r >= 0) matrix.querySelector('tr[data-row="' + r + '"]')?.classList.add('sel-row');
     if (c >= 0) matrix.querySelectorAll('[data-col="' + c + '"]').forEach(function (el) { el.classList.add('sel-col'); });
-    if (r >= 0 && c >= 0) matrix.querySelector('tr[data-row="' + r + '"] td[data-col="' + c + '"]')?.classList.add('sel');
+    cellElement(from, to)?.classList.add('sel');
+  }
+
+  /**
+   * Marks the cells that hold a violation's imports, as the matrix shows them now: a collapsed folder
+   * stands in for the paths inside it. A single cell also gets its row and column, like a clicked cell.
+   * @param {Violation} v
+   */
+  function highlightViolation(v) {
+    /** @type {Map<string, [string, string]>} */
+    const pairs = new Map();
+    v.edges.forEach(function (edge) {
+      const cell = edgeCells.get(edgeKey(edge));
+      if (!cell) return;
+      const from = visibleAncestor(cell.from);
+      const to = visibleAncestor(cell.to);
+      pairs.set(cellKey(from, to), [from, to]);
+    });
+    const found = Array.from(pairs.values());
+    if (found.length === 1) return highlightSelection(found[0][0], found[0][1]);
+    clearSelectionHighlight();
+    found.forEach(function (pair) { cellElement(pair[0], pair[1])?.classList.add('sel'); });
   }
 
   /** @param {string} path @param {string} file */
@@ -290,8 +333,8 @@
   /** @param {number} k */
   function showViolation(k) {
     const v = dsm.violations[k];
-    selected = null;
-    clearSelectionHighlight();
+    selected = { violation: v.message };
+    highlightViolation(v);
     detail.innerHTML = '<h2>Details</h2><p>' + violationLabel(v) + '</p>' +
       (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + edgeList(v.edges);
   }
@@ -387,7 +430,9 @@
   });
   $('violations').addEventListener('click', function (e) {
     const button = closest(e, 'button[data-violation]');
-    if (button) showViolation(Number(button.dataset.violation));
+    if (!button) return;
+    showViolation(Number(button.dataset.violation));
+    matrix.querySelector('td.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
   filterInput.addEventListener('input', render);
   weightsInput.addEventListener('change', render);

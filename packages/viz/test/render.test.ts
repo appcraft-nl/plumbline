@@ -371,4 +371,63 @@ describe('renderHtml', () => {
     expect(has('tr[data-row="0"] td[data-col="0"]', 'sel')).toBe(true);
     expect(detail.innerHTML).toContain('<b>app</b> → <b>app</b>');
   });
+
+  it('highlights the cell behind a violation picked in the sidebar, at the visible folder level', () => {
+    const edge = { from: 'domain/order.ts', to: 'web/json.ts', line: 2, specifier: '../web/json' };
+    const message = 'domain (layer 2) depends on web (layer 1)';
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [
+        { path: 'domain', kind: 'folder', files: 1, children: [{ path: 'domain/order.ts', kind: 'file', children: [], files: 1 }] },
+        { path: 'web', kind: 'folder', files: 1, children: [{ path: 'web/json.ts', kind: 'file', children: [], files: 1 }] },
+      ],
+      cells: [{ from: 'domain', to: 'web', weight: 1, violation: 'error', edges: [edge] }],
+      violations: [{ kind: 'layer', severity: 'error', from: 'domain', to: 'web', message, edges: [edge] }],
+    };
+    const { click, has, column, detail } = renderPage(tree);
+    const expectPair = (row: number, col: number) => {
+      expect(has(`tr[data-row="${row}"]`, 'sel-row')).toBe(true);
+      expect(column(col, 'sel-col')).toBe(true);
+      expect(has(`tr[data-row="${row}"] td[data-col="${col}"]`, 'sel')).toBe(true);
+    };
+
+    click('#violations button[data-violation="0"]');
+    expectPair(2, 0);
+    expect(detail.textContent).toContain(message);
+
+    click('#matrix tbody button[data-folder="0"]'); // collapse domain: web moves up a row
+    expectPair(1, 0);
+    expect(detail.textContent).toContain(message);
+  });
+
+  it('highlights every cell of a cycle violation, or the folder that hides them', () => {
+    const ab = { from: 'app/a.ts', to: 'app/b.ts', line: 1, specifier: './b' };
+    const ba = { from: 'app/b.ts', to: 'app/a.ts', line: 3, specifier: './a' };
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [{ path: 'app', kind: 'folder', files: 2, children: [
+        { path: 'app/a.ts', kind: 'file', children: [], files: 1 },
+        { path: 'app/b.ts', kind: 'file', children: [], files: 1 },
+      ] }],
+      cells: [
+        { from: 'app/a.ts', to: 'app/b.ts', weight: 1, violation: 'warn', cyclic: true, edges: [ab] },
+        { from: 'app/b.ts', to: 'app/a.ts', weight: 1, violation: 'warn', cyclic: true, edges: [ba] },
+      ],
+      violations: [{
+        kind: 'cycle', severity: 'warn', from: 'app/a.ts', to: 'app/a.ts', cycle: ['app/a.ts', 'app/b.ts'],
+        message: 'dependency cycle between app/a.ts, app/b.ts', edges: [ab, ba],
+      }],
+    };
+    const { matrix, click, has } = renderPage(tree);
+
+    click('#violations button[data-violation="0"]');
+    expect(has('tr[data-row="2"] td[data-col="1"]', 'sel')).toBe(true);
+    expect(has('tr[data-row="1"] td[data-col="2"]', 'sel')).toBe(true);
+    expect(matrix.querySelectorAll('.sel')).toHaveLength(2);
+    expect(matrix.querySelectorAll('.sel-row')).toHaveLength(0);
+
+    click('#matrix tbody button[data-folder="0"]'); // collapse app: both cells fold into its diagonal
+    expect(has('tr[data-row="0"] td[data-col="0"]', 'sel')).toBe(true);
+    expect(has('tr[data-row="0"]', 'sel-row')).toBe(true);
+  });
 });
