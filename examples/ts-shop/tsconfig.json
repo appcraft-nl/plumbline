@@ -1,4 +1,9 @@
 {
   // Path aliases are resolved by Plumbline too.
-  "compilerOptions": { "paths": { "@/*": ["./src/*"] }, },
+  "compilerOptions": {
+    "paths": { "@/*": ["./src/*"] },
+    "jsx": "preserve",
+    "allowJs": true,
+    "noEmit": true,
+  },
 }
