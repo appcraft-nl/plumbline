@@ -3,6 +3,8 @@
 const assert = require('node:assert/strict');
 const vscode = require('vscode');
 
+const sortBy = (list) => [...list].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+
 exports.run = async function run() {
   const extension = vscode.extensions.getExtension('plumbline.plumbline-vscode');
   assert.ok(extension, 'the Plumbline extension is installed');
@@ -11,6 +13,16 @@ exports.run = async function run() {
   const expected = JSON.parse(process.env.PLUMBLINE_EXPECT);
   console.log('Plumbline roots:', JSON.stringify(roots));
   assert.deepEqual(roots, expected);
+
+  // Problems: one diagnostic per import behind each violation.
+  const problems = JSON.parse(process.env.PLUMBLINE_PROBLEMS);
+  const reported = vscode.languages.getDiagnostics()
+    .flatMap(([uri, list]) => list.filter((d) => d.source === 'Plumbline').map((d) => ({
+      file: uri.fsPath, line: d.range.start.line + 1, severity: d.severity === vscode.DiagnosticSeverity.Error ? 'error' : 'warn',
+      message: d.message, related: d.relatedInformation?.map((r) => r.location.uri.fsPath),
+    })));
+  console.log('Plumbline problems:', reported.length);
+  assert.deepEqual(sortBy(reported), sortBy(problems));
 
   // The matrix panel: its page loads under the webview's Content Security Policy and reports no errors.
   await vscode.commands.executeCommand('plumbline.showMatrix');

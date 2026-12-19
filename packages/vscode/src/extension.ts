@@ -1,6 +1,7 @@
 // The Plumbline extension: keeps a live project per root and offers the dependency matrix.
 import * as vscode from 'vscode';
 import { basename } from 'node:path';
+import { Diagnostics } from './diagnostics.js';
 import type { LiveProject } from './live-project.js';
 import { MatrixPanels, type PanelReport } from './matrix-panels.js';
 import { WorkspaceRoots } from './workspace-roots.js';
@@ -17,7 +18,7 @@ export function activate(context: vscode.ExtensionContext): PlumblineApi {
   const log = vscode.window.createOutputChannel('Plumbline', { log: true });
   const roots = new WorkspaceRoots(log);
   const panels = new MatrixPanels(roots, log);
-  context.subscriptions.push(log, roots, panels);
+  context.subscriptions.push(log, roots, panels, new Diagnostics(roots));
   void roots.refresh();
 
   context.subscriptions.push(
