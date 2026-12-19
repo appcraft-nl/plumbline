@@ -32,7 +32,7 @@ describe('TypeScript example', () => {
     const p = await openProject(example('ts-shop'));
     const cycle = checkGraph(buildModuleGraph(p), p.config).find((v) => v.kind === 'cycle')!;
     expect(cycle.fix).toBe(
-      'Remove src/domain → src/infra: move what src/domain uses from src/infra into src/domain or a path both may depend on, '
+      'Remove src/domain → src/infra: move `audit` from src/infra/db.ts into src/domain or a path both may depend on, '
       + 'or invert it (an interface in src/domain, implemented in src/infra).',
     );
   });

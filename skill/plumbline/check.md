@@ -12,7 +12,11 @@ A path after `check` limits the report to violations involving that file or fold
    - **Evidence**: the offending imports as `file:line`. For a cycle, give its `loop` and only the `breakAt` imports.
    - **Fix**: start from the violation's `fix`. Make it concrete by reading the importing and imported code: name the
      function, type or constant to move and its destination, or the interface to declare and who implements it.
-     When the fix is unclear or a deliberate design choice, say so rather than guessing.
+     When the fix is unclear or a deliberate design choice, say so rather than guessing. Never propose what its
+     `avoid` list names (a re-export or copy in an allowed path, an edit of `architecture.yml`).
+   - **Origin**, when marked: `introduced` (uncommitted changes added it, with the imports in `introducedImports`)
+     or `existing` (there at the last commit; it may be deliberate, so it is for the user to decide).
+   Report `lookalikes` as warnings in the same way: the copy, the original, and the imports of the copy.
 4. End with any redundant-rule `hints`, then offer to apply the fixes. Do not edit code or `architecture.yml` in this mode.
 
 Write it so a person can review it and another agent can act on it as is.

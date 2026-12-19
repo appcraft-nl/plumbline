@@ -8,9 +8,10 @@ export interface ModuleGraph {
   /** from module -> to module -> edges (file-level evidence). Self-dependencies are left out. */
   deps: Map<string, Map<string, Edge[]>>;
   /**
-   * Dependencies that imports of pass-through files carry on to what those files re-export, as edges with `via`.
-   * Rules hold for these as for `deps`; the matrix and cycles go by `deps` alone. Pairs equal to the import's own
-   * (the re-export stays in the imported path) are left out.
+   * Dependencies that imports carry on through re-exports, as edges with `via`: an import of a pass-through file to
+   * everything it re-exports, an import of names to the files that define them. Rules hold for these as for `deps`;
+   * the matrix and cycles go by `deps` alone. Pairs equal to the import's own (the re-export stays in the imported
+   * path) are left out.
    */
   forwarded?: Map<string, Map<string, Edge[]>>;
   /** Number of files per module. */
@@ -26,10 +27,12 @@ export function buildModuleGraph(project: Project): ModuleGraph {
     for (const e of f.edges) {
       const to = project.moduleOf(e.to);
       if (to !== f.module) add(deps, f.module, to, e);
-      if (!project.files.get(e.to)?.passThrough) continue;
-      for (const { file, via } of reexported(project, e.to)) {
-        const end = project.moduleOf(file);
-        if (end !== f.module && end !== to) add(forwarded, f.module, end, { ...e, to: file, via: [e.to, ...via] });
+      const ends = project.files.get(e.to)?.passThrough
+        ? reexported(project, e.to).map(({ file, via }) => ({ ...e, to: file, via: [e.to, ...via] }))
+        : namesReexported(project, e);
+      for (const edge of ends) {
+        const end = project.moduleOf(edge.to);
+        if (end !== f.module && end !== to) add(forwarded, f.module, end, edge);
       }
     }
   }
@@ -61,6 +64,59 @@ export function reexported(project: Project, passThrough: string): { file: strin
   };
   visit(passThrough, []);
   return [...out].map(([file, via]) => ({ file, via }));
+}
+
+/** Where a name a file exports comes from: the file that defines it, and the files it is re-exported through. */
+export interface NameOrigin {
+  file: string;
+  /** The name as that file exports it (`*`: the whole file, re-exported as a namespace). */
+  name: string;
+  /** The files that re-export it, starting with the one asked about. */
+  via: string[];
+}
+
+/**
+ * Follows a name a file exports to where it is defined: through `export { a } from`, an import exported again, and
+ * `export *` from files that export it. Undefined when the file defines it itself or the name is not found.
+ */
+export function nameOrigin(project: Project, file: string, name: string): NameOrigin | undefined {
+  const seen = new Set<string>();
+  const follow = (path: string, name: string, via: string[]): NameOrigin | undefined => {
+    const key = `${path}\0${name}`;
+    const facts = project.files.get(path);
+    if (!facts || seen.has(key)) return undefined;
+    seen.add(key);
+    for (const e of facts.edges) {
+      const pair = e.reexportAs?.find(([as]) => as === name);
+      if (!pair) continue;
+      const next = [...via, path];
+      return (pair[1] === '*' ? undefined : follow(e.to, pair[1], next)) ?? { file: e.to, name: pair[1], via: next };
+    }
+    if (facts.exports.includes(name)) return undefined;
+    for (const e of facts.edges) {
+      if (!e.reexport || e.reexportAs || !e.names?.includes('*')) continue;
+      const next = [...via, path];
+      const found = follow(e.to, name, next) ?? (project.files.get(e.to)?.exports.includes(name) ? { file: e.to, name, via: next } : undefined);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return follow(file, name, []);
+}
+
+/** An import's names that its file re-exports from elsewhere, as edges to the files that define them (with `via`). */
+function namesReexported(project: Project, edge: Edge): Edge[] {
+  const out = new Map<string, Edge>();
+  for (const name of edge.names ?? []) {
+    if (name === '*') continue;
+    const origin = nameOrigin(project, edge.to, name);
+    if (!origin) continue;
+    const key = [origin.file, ...origin.via].join('\0');
+    const known = out.get(key);
+    if (known) known.names = [...known.names!, origin.name];
+    else out.set(key, { ...edge, to: origin.file, names: [origin.name], via: origin.via, reexportAs: undefined });
+  }
+  return [...out.values()].map(({ reexportAs: _, ...e }) => e);
 }
 
 /** Cell weight: number of distinct import statements from the row module into the column module. */

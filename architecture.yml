@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=./packages/core/architecture.schema.json
 # Plumbline checks its own architecture with this file (`pnpm check:self`).
 version: 1
-exclude: [examples, vitest.config.ts]
+exclude: [examples, scripts, vitest.config.ts]
 
 layers:
   - packages/vscode                                         # the VS Code extension: hosts the CLI's project

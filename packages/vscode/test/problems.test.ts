@@ -8,13 +8,14 @@ describe('importProblems', () => {
   it('reports each import of a layer or rule violation at its line, with the reason and the fix', () => {
     const v: Violation = {
       kind: 'layer', severity: 'error', from: 'domain', to: 'web', message: 'domain (layer 2) depends on web (layer 1)',
-      reason: 'The domain stays framework-free.', fix: 'Move the code into domain.',
+      reason: 'The domain stays framework-free.', fix: 'Move the code into domain.', avoid: ['copying it', 'editing the rules'],
       edges: [edge('domain/a.ts', 'web/x.ts', 2), edge('domain/b.ts', 'web/y.ts', 9)],
     };
     expect(importProblems([v])).toEqual([
       {
         file: 'domain/a.ts', line: 2, specifier: './web/x.ts', target: 'web/x.ts', severity: 'error', kind: 'layer',
-        message: 'domain (layer 2) depends on web (layer 1)\nThe domain stays framework-free.\nFix: Move the code into domain.',
+        message: 'domain (layer 2) depends on web (layer 1)\nThe domain stays framework-free.\nFix: Move the code into domain.\n'
+          + 'Not a fix: copying it; editing the rules.',
       },
       expect.objectContaining({ file: 'domain/b.ts', line: 9, target: 'web/y.ts' }),
     ]);
@@ -25,7 +26,7 @@ describe('importProblems', () => {
     const ba = edge('b/y.ts', 'a/x.ts', 4);
     const v: Violation = {
       kind: 'cycle', severity: 'warn', from: 'a', to: 'a', cycle: ['a', 'b'], loop: ['b', 'a', 'b'],
-      message: 'dependency cycle between a, b; remove b → a to break it', fix: 'Remove b → a.',
+      message: 'dependency cycle between a, b; remove b → a to break it', fix: 'Remove b → a.', avoid: [],
       breakAt: [{ from: 'b', to: 'a', edges: [ba] }], edges: [ab, ba],
     };
     expect(importProblems([v])).toEqual([{

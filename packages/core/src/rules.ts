@@ -1,6 +1,7 @@
 import type { PlumblineConfig, Rule, Severity } from './config.js';
 import { cycleBreaks, findCycles, type ModuleGraph } from './graph.js';
-import { covers, layerIndex, moduleOf } from './modules.js';
+import { covers, layerIndex } from './modules.js';
+import type { Origin } from './changes.js';
 import type { Edge } from './project.js';
 
 export interface Violation {
@@ -12,8 +13,10 @@ export interface Violation {
   message: string;
   /** Why the rule exists, from the architecture file. */
   reason?: string;
-  /** How to resolve the violation, naming the paths involved. */
+  /** How to resolve the violation, naming the paths involved and what is used from them when the imports say. */
   fix: string;
+  /** What looks like a fix but is not, such as re-exporting the target from an allowed path or copying it there. */
+  avoid: string[];
   /** Modules in the cycle (cycle violations only). */
   cycle?: string[];
   /** Cycle violations: a closed path through the first dependency in `breakAt`, ending where it starts. */
@@ -22,6 +25,10 @@ export interface Violation {
   breakAt?: CycleBreak[];
   /** File-level imports behind the violation. */
   edges: Edge[];
+  /** Whether uncommitted changes introduced it (see `markOrigin`); left out when there is nothing to compare with. */
+  origin?: Origin;
+  /** For an introduced violation: the imports among `edges` that the changes added. */
+  introducedEdges?: Edge[];
 }
 
 export interface CycleBreak {
@@ -66,19 +73,63 @@ export function checkPair(config: PlumblineConfig, from: string, to: string, edg
   if (from === to) return [];
   const out = checkLayersAndRules(config, from, to, edges);
   if (!through.length) return out;
-  const via = moduleOfFiles(config, through);
-  const fix = `${through.join(', ')} only re-export${through.length === 1 ? 's' : ''} from ${to}, so importing ${through.length === 1 ? 'it' : 'them'} `
-    + `counts as importing ${to}: give ${via} code of its own for what ${from} needs, or import from a path the rules permit.`;
-  return out.map((v) => ({ ...v, fix }));
+  const it = describeUse(edges)?.plural ? 'them' : 'it';
+  const note = ` ${through.join(' and ')} only pass${through.length === 1 ? 'es' : ''} ${it} on: importing ${it} there counts as importing ${to}.`;
+  return out.map((v) => ({ ...v, fix: v.fix + note }));
 }
 
 const passThroughFiles = (edges: Edge[]) =>
   edges.length && edges.every((e) => e.via) ? [...new Set(edges.map((e) => e.via![0]!))].sort() : [];
 
-const moduleOfFiles = (config: PlumblineConfig, files: string[]) => [...new Set(files.map((f) => moduleOf(f, config)))].join(' and ');
+const code = (name: string) => `\`${name}\``;
+
+/**
+ * What imports use, for fix texts: the names and the files they come from (`` `a`, `b` from x.ts and y.ts ``), up to
+ * three files. Undefined without imports, as when checking a planned import.
+ */
+function describeUse(edges: Edge[]): { text: string; names: string[]; plural: boolean } | undefined {
+  if (!edges.length) return undefined;
+  const byFile = new Map<string, Set<string>>();
+  for (const e of edges) {
+    const names = byFile.get(e.to) ?? new Set<string>();
+    byFile.set(e.to, names);
+    for (const name of e.names ?? []) if (name && name !== '*') names.add(name);
+  }
+  const pieces = [...byFile].slice(0, 3).map(([file, names]) => (names.size ? `${[...names].map(code).join(', ')} from ${file}` : file));
+  if (byFile.size > 3) pieces.push(`${byFile.size - 3} more files`);
+  const names = [...new Set([...byFile.values()].flatMap((n) => [...n]))];
+  const text = pieces.length === 1 ? pieces[0]! : `${pieces.slice(0, -1).join(', ')} and ${pieces.at(-1)}`;
+  return { text, names, plural: names.length > 1 || byFile.size > 1 };
+}
+
+const configName = (config: PlumblineConfig) => config.path?.split(/[\\/]/).pop() ?? 'architecture.yml';
+const ANOTHER_SPECIFIER = 'importing the same file by another path or alias: Plumbline resolves them all';
+
+/** What not to do about a layer or rule violation: pass the target on from a path `from` may use, or copy it there. */
+function avoidDodges(config: PlumblineConfig, edges: Edge[], where = 'another path'): string[] {
+  const names = describeUse(edges)?.names ?? [];
+  const what = names.length ? names.map(code).join(', ') : 'it';
+  return [
+    `re-exporting ${what} from ${where}: Plumbline follows re-exports`,
+    `copying ${what} into ${where}, or wrapping it there without code of its own`,
+    `changing ${configName(config)} to allow the dependency, unless the user asks`,
+    ANOTHER_SPECIFIER,
+  ];
+}
+
+function avoidCycleDodges(config: PlumblineConfig): string[] {
+  return [
+    'moving the import into a function or a dynamic import(): it is still a dependency',
+    'importing it through a re-export in another path',
+    `changing ${configName(config)} to silence cycles, unless the user asks`,
+    ANOTHER_SPECIFIER,
+  ];
+}
 
 function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, edges: Edge[]): Violation[] {
   const out: Violation[] = [];
+  const use = describeUse(edges);
+  const it = use?.plural ? 'them' : 'it';
   const lf = layerIndex(config, from);
   const lt = layerIndex(config, to);
   if (lf !== -1 && lt !== -1) {
@@ -87,18 +138,26 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
       out.push({
         kind: 'layer', severity: 'error', from, to, edges,
         message: `${from} (layer ${lf + 1}) depends on ${to} (layer ${lt + 1}), but layers may only depend on layers below them`,
-        fix: `Keep ${from} independent of ${to}: move what it uses from ${to} into ${from}${lower ? ' or a lower layer' : ''}, `
+        fix: `Keep ${from} independent of ${to}: move ${use?.text ?? `what it uses from ${to}`} into ${from}${lower ? ' or a lower layer' : ''}, `
           + `or invert the dependency (declare an interface in ${from} and implement it in ${to}).`,
+        avoid: avoidDodges(config, edges),
       });
     } else if (lt === lf) {
       out.push({
         kind: 'layer', severity: 'error', from, to, edges,
         message: `${from} and ${to} are siblings in layer ${lf + 1} and must not depend on each other`,
-        fix: `Keep ${from} and ${to} independent: move what ${from} uses from ${to} into ${lower ? 'a lower layer' : 'a new layer below them'}, `
+        fix: `Keep ${from} and ${to} independent: move ${use?.text ?? `what ${from} uses from ${to}`} into ${lower ? 'a lower layer' : 'a new layer below them'}, `
           + 'or let a higher layer combine the two.',
+        avoid: avoidDodges(config, edges),
       });
     }
   }
+  const denyFix = () => use
+    ? `${from} uses ${use.text}: reach ${it} through a path the rule permits, or move ${it} out of ${to} to a path ${from} may use.`
+    : `Reach what ${from} needs from ${to} through a path the rule permits, or move that code out of ${to} to a path ${from} may use.`;
+  const allowFix = (allowed: string) => use
+    ? `${from} uses ${use.text}: call ${it} from code in ${allowed} that does what ${from} needs, or move ${it} to ${from} if only ${from} needs ${it}.`
+    : `Have code in ${allowed} do what ${from} needs from ${to}, instead of importing ${to} from ${from} directly.`;
   for (const rule of config.rules) {
     if (!covers(rule.from, from)) continue;
     if (forbids(rule, to)) {
@@ -107,9 +166,8 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
       out.push({
         kind: 'rule', severity: rule.severity ?? 'error', from, to, edges, reason: rule.reason,
         message: `${from} depends on ${to}, which breaks the rule "${label}"`,
-        fix: denied
-          ? `Reach what ${from} needs from ${to} through a path the rule permits, or move that code out of ${to} to a path ${from} may use.`
-          : `Reach ${to} through ${rule.allow!.join(' or ')} instead of importing it from ${from} directly.`,
+        fix: denied ? denyFix() : allowFix(rule.allow!.join(' or ')),
+        avoid: avoidDodges(config, edges, denied ? undefined : rule.allow!.join(' or ')),
       });
     }
   }
@@ -147,8 +205,9 @@ export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violati
       out.push({
         kind: 'cycle', severity: config.cycles, from: cycle[0]!, to: cycle[0]!, cycle, loop, breakAt, edges,
         message: `dependency cycle between ${cycle.join(', ')}; remove ${remove} to break it`,
-        fix: breakAt.map((b) => `Remove ${b.from} → ${b.to}: move what ${b.from} uses from ${b.to} into ${b.from} or a path both may depend on, `
-          + `or invert it (an interface in ${b.from}, implemented in ${b.to}).`).join(' '),
+        fix: breakAt.map((b) => `Remove ${b.from} → ${b.to}: move ${describeUse(b.edges)?.text ?? `what ${b.from} uses from ${b.to}`} `
+          + `into ${b.from} or a path both may depend on, or invert it (an interface in ${b.from}, implemented in ${b.to}).`).join(' '),
+        avoid: avoidCycleDodges(config),
       });
     }
   }

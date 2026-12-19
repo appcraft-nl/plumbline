@@ -163,7 +163,9 @@ See the [Codex hook documentation](https://learn.chatgpt.com/docs/hooks) and [Cl
 The hook uses Claude's project directory or Codex's Git root (falling back to its working directory) and accepts
 `-C <root>` to set the boundary explicitly. It discovers the Git root directly from the filesystem.
 
-The hook stays silent on clean edits and returns JSON feedback for violations, including their reasons, offending imports and fixes.
+The hook stays silent on clean edits and returns JSON feedback for violations, including their reasons, offending imports, fixes
+and what not to do, marked `introduced` or `existing` in a Git work tree. It also reports the imports an edited file passes
+on by re-exporting them, and look-alikes the edited file exports or imports.
 The edit has already occurred when feedback is delivered. The agent can correct newly introduced violations and report
 existing ones. Keep `plumbline check` in CI to catch violations from all changes, including shell commands and manual edits.
 
@@ -198,7 +200,7 @@ run `plumbline watch --stop -C examples/ts-shop`.
 | Command | What it does |
 | --- | --- |
 | `plumbline scan [--json]` | File and folder paths, their dependencies and cycles (`--json` returns the matrix tree and cells) |
-| `plumbline check [--format text\|json\|github] [--strict]` | Violations, each with a suggested fix. Exits 1 on errors (and warnings with `--strict`). `--json` is shorthand for `--format json` |
+| `plumbline check [--format text\|json\|github] [--strict]` | Violations and look-alikes, each with a suggested fix and what not to do. Exits 1 on errors (and warnings with `--strict`). `--json` is shorthand for `--format json` |
 | `plumbline report [-o file]` | Self-contained interactive HTML matrix |
 | `plumbline watch [-p port] [--open]` | Incremental re-analysis on save, live matrix served locally, new and fixed violations in the terminal |
 | `plumbline watch --detach [--no-open]` / `--stop` | Background server, one per root (reused for the same configuration and build), opening the browser by default; stops 10 minutes after the last page closes |
@@ -242,8 +244,18 @@ A file that only re-exports (TypeScript and JavaScript files with nothing but `e
 boundary. Importing it counts as importing what it re-exports, so `src/ui` can't get past the rule above with an
 `src/app/pricing.ts` that only says `export { formatPrice } from '../domain/pricing'`. The violation names the chain
 (`src/ui/App.tsx:2 -> src/app/pricing.ts -> src/domain/pricing.ts`) and marks the cell of the import to change. A file
-with any code of its own, such as a facade or a barrel that adds a function, stays a boundary. The matrix and cycles
-count direct imports only. This always applies: there is no switch to turn it off.
+with code of its own, such as a facade, stays a boundary for what it defines, but not for names it passes on: importing
+`formatPrice` from an `src/app/checkout.ts` that re-exports it (`export { formatPrice } from …`, `export *`, or an
+import exported again) counts as importing it from `src/domain/pricing.ts`. A namespace import (`import * as app`)
+of such a file is left alone. The matrix and cycles count direct imports only. This always applies: there is no
+switch to turn it off.
+
+Each violation's fix names what is used and from where (`` `formatPrice` from src/domain/pricing.ts ``), and its
+`avoid` list says what is not a fix: re-exporting or copying it into an allowed path, editing `architecture.yml`, or
+importing the same file under another specifier. A copy is caught as a *look-alike*, a warning: a path imports a name
+from a file it may use, and a file in a path it may not use exports the same name. In a Git work tree, `check --json`,
+MCP `check_rules` and the hook mark each violation `introduced` (uncommitted changes added one of its imports, listed
+in `introducedEdges`) or `existing`, so an agent fixes the first and only reports the second.
 
 Unknown keys are errors (with the closest known key suggested), so a typo can't silently switch a check off. A file
 with a higher `version` than this Plumbline reads is refused rather than half-applied. The first line points editors
@@ -302,8 +314,8 @@ examples/           ts-shop, js-shop, python-shop, go-shop, java-shop, csharp-sh
 
 ### Known limits
 
-Tree-sitter sees syntax only: dependency injection, reflection and string-built imports are invisible, and
-re-exports through barrel files count as a dependency on the barrel. Imports that cannot be resolved to scanned
+Tree-sitter sees syntax only: dependency injection, reflection and string-built imports are invisible. Outside
+TypeScript and JavaScript, re-exports through barrel files count as a dependency on the barrel. Imports that cannot be resolved to scanned
 project files are counted as external, including missing imports and third-party packages. Per language:
 
 - **Go**: a package import resolves to the scanned source files in that package.

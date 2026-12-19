@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import type { ImportRef, LanguagePlugin, ResolveContext } from '@plumbline/core';
+import { namedImports, ownExports } from './names.js';
 
 const require = createRequire(import.meta.url);
 const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
@@ -129,6 +130,8 @@ export const typescript: LanguagePlugin = {
     const statements = root.namedChildren.filter((n) => n && n.type !== 'comment' && n.type !== 'hash_bang_line');
     return statements.length > 0 && statements.every((n) => n!.type === 'export_statement' && n!.childForFieldName('source'));
   },
+  toImports: namedImports,
+  exports: ownExports,
   setup,
   resolve(ref: ImportRef, fromFile: string, ctx: ResolveContext, raw: unknown): string[] {
     const state = raw as State;

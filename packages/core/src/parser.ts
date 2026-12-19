@@ -28,6 +28,8 @@ export interface ParsedSource {
   declares: string[];
   /** The file only re-exports (see `LanguagePlugin.passThrough`). */
   passThrough?: boolean;
+  /** Names the file defines and exports itself (see `LanguagePlugin.exports`); left out when there are none. */
+  exports?: string[];
 }
 
 /** Parses source text with the plugin's grammar and returns the imports and declarations it contains. */
@@ -56,11 +58,12 @@ export async function parseSource(plugin: LanguagePlugin, extension: string, sou
         }
         imports.push(...toImports(match, tree.rootNode));
       }
-      const passThrough = plugin.passThrough?.(tree.rootNode) ? { passThrough: true } : {};
-      if (!plugin.distinctImports) return { imports, declares: [...declares], ...passThrough };
+      const exported = plugin.exports?.(tree.rootNode) ?? [];
+      const facts = { ...(plugin.passThrough?.(tree.rootNode) ? { passThrough: true } : {}), ...(exported.length ? { exports: exported } : {}) };
+      if (!plugin.distinctImports) return { imports, declares: [...declares], ...facts };
       const seen = new Set<string>();
       const distinct = imports.filter((ref) => !seen.has(ref.specifier) && !!seen.add(ref.specifier));
-      return { imports: distinct, declares: [...declares], ...passThrough };
+      return { imports: distinct, declares: [...declares], ...facts };
     } finally {
       tree.delete();
     }

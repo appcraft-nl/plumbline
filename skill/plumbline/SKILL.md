@@ -34,11 +34,15 @@ or coupling.
 2. **Before an import into another folder**, ask `can_import` with file or folder paths (the importing file may not exist yet).
    - If the tool blocks the import, follow each violation's `fix`. Put the code at a path that may depend on the target,
      move the shared piece down a layer, or invert the dependency (interface below, implementation above).
+     Never do what its `avoid` list names: re-exporting the target from an allowed path or copying it there only hides
+     the dependency, and Plumbline follows re-exports and reports copies as `lookalikes`.
      If none fits, ask the user. Never edit `architecture.yml` to make a change pass unless the user asks.
    - `wouldCreateCycle` gives the return path. Cycles warn by default. Use `allowed` for the decision under the repository's settings.
 3. **Before changing a shared file**, check its impact with `who_depends_on`.
 4. **After editing**, run `check_rules` (a hook may already report violations after each edit). Fix violations
-   your change introduced; mention pre-existing ones, don't fix them unasked.
+   marked `origin: "introduced"`, and only their `introducedImports`; report those marked `existing` and never fix them
+   unasked, however easy. Without a mark (no Git history to compare with), fix only what your own edits added.
+   Treat `lookalikes` from your change like violations: call the original from code in an allowed path, don't copy it.
 
 Both Codex and Claude Code can run the built-in `plumbline hook` command as a `PostToolUse` hook with an
 `Edit|Write` matcher. It provides automatic architecture feedback without a separate script. See the README

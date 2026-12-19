@@ -63,8 +63,8 @@ describe('pass-through files', () => {
     expect(rest).toEqual([]);
     expect(v).toMatchObject({ kind: 'rule', from: 'src/ui', to: 'src/domain' });
     expect(v!.edges.map(formatEdge)).toEqual(['src/ui/App.tsx:1 -> src/app/pricing.ts -> src/domain/pricing.ts']);
-    expect(v!.fix).toBe('src/app/pricing.ts only re-exports from src/domain, so importing it counts as importing src/domain: '
-      + 'give src/app code of its own for what src/ui needs, or import from a path the rules permit.');
+    expect(v!.fix).toBe('src/ui uses `price` from src/domain/pricing.ts: call it from code in src/app that does what src/ui needs, '
+      + 'or move it to src/ui if only src/ui needs it. src/app/pricing.ts only passes it on: importing it there counts as importing src/domain.');
   });
 
   it('follow chains of re-exports and stop at re-export cycles', async () => {
@@ -99,7 +99,7 @@ describe('pass-through files', () => {
     const check = checkImport(p, 'src/ui/Cart.tsx', 'src/app/pricing.ts');
     expect(check.allowed).toBe(false);
     expect(check.violations[0]).toMatchObject({ kind: 'rule', from: 'src/ui', to: 'src/domain' });
-    expect(check.violations[0]!.fix).toMatch(/^src\/app\/pricing\.ts only re-exports from src\/domain/);
+    expect(check.violations[0]!.fix).toMatch(/ src\/app\/pricing\.ts only passes it on: importing it there counts as importing src\/domain\.$/);
     expect(checkImport(p, 'src/ui/Cart.tsx', 'src/app').allowed).toBe(true);
   });
 });

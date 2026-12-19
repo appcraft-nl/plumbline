@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
-import { buildModuleGraph, checkGraph, findConfigFile, relativeInside, toPosix } from '@plumbline/core';
+import { buildModuleGraph, checkGraph, findConfigFile, findLookalikes, markOrigin, relativeInside, toPosix, type Edge, type Violation } from '@plumbline/core';
+import { gitChanges } from './git.js';
 import { parseCacheFor } from './builds.js';
 import { defaultPlugins, openProject } from './index.js';
 
@@ -38,6 +39,19 @@ function nearestConfig(file: string, root: string): string | undefined {
   }
 }
 
+const label = (v: { severity: string; origin?: string }) => (v.origin ? `${v.severity}, ${v.origin}` : v.severity);
+
+/** One entry per violation with imports that `select` picks: what it breaks, where, how to fix it and what not to do. */
+function describe(violations: Violation[], select: (edge: Edge) => boolean): string[] {
+  return violations.flatMap((violation) => {
+    const edges = violation.edges.filter(select);
+    if (!edges.length) return [];
+    const where = edges.map((edge) => `${edge.from}:${edge.line} imports '${edge.specifier}'${edge.via ? ` -> ${[...edge.via, edge.to].join(' -> ')}` : ''}`);
+    const avoid = violation.avoid.length ? `\n  Not a fix: ${violation.avoid.join('; ')}.` : '';
+    return [`- [${label(violation)}] ${violation.message}${violation.reason ? ` (${violation.reason})` : ''}\n  ${where.join('\n  ')}\n  Fix: ${violation.fix}${avoid}`];
+  });
+}
+
 /** PostToolUse hook for Codex and Claude Code. Both accept the same JSON feedback on stdout. */
 export async function runHook(rootOption?: string, configOption?: string): Promise<number> {
   try {
@@ -69,23 +83,29 @@ export async function runHook(rootOption?: string, configOption?: string): Promi
       const cache = parseCacheFor(projectRoot); // runs on every edit: parse only what changed since the last one
       const project = await openProject(projectRoot, config, cache);
       cache.save();
-      const violations = checkGraph(buildModuleGraph(project), project.config);
+      const changes = gitChanges(projectRoot);
+      const violations = checkGraph(buildModuleGraph(project), project.config).map((v) => markOrigin(v, changes));
+      const lookalikes = findLookalikes(project).map((l) => markOrigin(l, changes, [l.file]));
+      const configName = toPosix(relative(root, config));
       for (const file of files) {
         const path = relativeInside(project.root, file)!;
-        const lines: string[] = [];
-        for (const violation of violations) {
-          const edges = violation.edges.filter((edge) => edge.from === path);
-          if (!edges.length) continue;
-          const where = edges.map((edge) => `${edge.from}:${edge.line} imports '${edge.specifier}'`);
-          lines.push(`- [${violation.severity}] ${violation.message}${violation.reason ? ` (${violation.reason})` : ''}\n  ${where.join('\n  ')}\n  Fix: ${violation.fix}`);
-        }
-        if (lines.length) sections.push(`Plumbline: ${path} has imports that break ${toPosix(relative(root, config))}:\n${lines.join('\n')}`);
+        // Its own imports, and imports of other files that it passes on by re-exporting what they import.
+        const own = describe(violations, (edge) => edge.from === path);
+        const passed = describe(violations, (edge) => edge.from !== path && !!edge.via?.includes(path));
+        if (own.length) sections.push(`Plumbline: ${path} has imports that break ${configName}:\n${own.join('\n')}`);
+        if (passed.length) sections.push(`Plumbline: ${path} passes on imports that break ${configName}:\n${passed.join('\n')}`);
+        const copies = lookalikes.filter((l) => l.file === path || l.edges.some((edge) => edge.from === path)).map((l) => {
+          const where = l.edges.map((edge) => `${edge.from}:${edge.line} imports '${edge.specifier}'`);
+          return `- [${label(l)}] ${l.message}\n  ${where.join('\n  ')}\n  Fix: ${l.fix}`;
+        });
+        if (copies.length) sections.push(`Plumbline: ${path} may copy what ${configName} keeps out of reach:\n${copies.join('\n')}`);
       }
     }
     if (sections.length) {
       writeFileSync(1, JSON.stringify({
         decision: 'block',
-        reason: sections.join('\n\n') + '\nFix the violations this edit introduced and report existing ones for review. Do not edit the architecture configuration to make them pass unless the user asks.',
+        reason: sections.join('\n\n') + '\nFix the violations this edit introduced (marked introduced, when Git can tell) and report existing ones for '
+          + 'review without fixing them. Do not edit the architecture configuration to make them pass unless the user asks.',
       }) + '\n');
     }
     return 0;

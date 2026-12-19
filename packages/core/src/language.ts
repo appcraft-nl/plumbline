@@ -4,8 +4,17 @@ import type { Node as SyntaxNode, QueryMatch } from 'web-tree-sitter';
 export interface ImportRef {
   /** The import string as written, e.g. `./util`, `..pkg.mod`, `github.com/x/y`. */
   specifier: string;
-  /** Names imported from the specifier, when the language can import submodules by name (Python). */
+  /**
+   * Names imported from the specifier, as the imported file exports them (`default` for a default import, `*` for the
+   * whole module, none for an import for its side effects), when the plugin records them. Shown to people and agents,
+   * and used by languages that import submodules by name (Python). Plumbline follows names re-exported elsewhere.
+   */
   names?: string[];
+  /**
+   * Names the importing file exports again of what this import brings in, each with the name it is imported by:
+   * `export { a as b } from './x'` and `import { a } from './x'; export { a as b }` both give `[['b', 'a']]`.
+   */
+  reexportAs?: [exported: string, imported: string][];
   /** 1-based line of the import. */
   line: number;
   /**
@@ -55,6 +64,11 @@ export interface LanguagePlugin {
    * Its importers are then checked against what it re-exports too, so it cannot carry a dependency past a rule.
    */
   passThrough?(root: SyntaxNode): boolean;
+  /**
+   * Names a parsed file defines and exports itself, not those it re-exports. Lets a name re-exported with `export *`
+   * be followed to the file that defines it, and finds files that export the same name (look-alikes).
+   */
+  exports?(root: SyntaxNode): string[];
   /** Turns one query match into import refs. Defaults to the text of every `@import.source` and `@import.reexport` capture. */
   toImports?(match: QueryMatch, root: SyntaxNode): ImportRef[];
   /**

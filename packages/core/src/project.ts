@@ -17,6 +17,10 @@ export interface Edge {
   line: number;
   /** The import re-exports what it imports (`export … from`). */
   reexport?: boolean;
+  /** What the import names (see `ImportRef.names`); on a `via` edge, the names as the file at `to` exports them. */
+  names?: string[];
+  /** Imported names the importing file exports again (see `ImportRef.reexportAs`). */
+  reexportAs?: [exported: string, imported: string][];
   /**
    * Pass-through files the import goes through to reach `to`, in order; the first is what it imports. Only on the
    * edges that rules are checked against (`ModuleGraph.forwarded`), never on a file's own edges.
@@ -36,6 +40,8 @@ export interface FileFacts {
   declares: string[];
   /** The file only re-exports: its importers are checked against what it re-exports as well. */
   passThrough: boolean;
+  /** Names the file defines and exports itself (see `LanguagePlugin.exports`); empty when its plugin records none. */
+  exports: string[];
   edges: Edge[];
   /** Imports that did not resolve to a project file (packages, stdlib, or broken). */
   external: ImportRef[];
@@ -236,8 +242,10 @@ export class Project {
     for (const ref of f.imports) {
       const targets = plugin.resolve(ref, f.path, ctx, state).filter((t) => t !== f.path && ctx.files.has(t));
       if (targets.length === 0 && !ref.reference) f.external.push(ref);
-      const reexport = ref.reexport ? { reexport: true } : {};
-      for (const to of new Set(targets)) f.edges.push({ from: f.path, to, specifier: ref.specifier, line: ref.line, ...reexport });
+      const extra = {
+        ...(ref.reexport ? { reexport: true } : {}), ...(ref.names ? { names: ref.names } : {}), ...(ref.reexportAs ? { reexportAs: ref.reexportAs } : {}),
+      };
+      for (const to of new Set(targets)) f.edges.push({ from: f.path, to, specifier: ref.specifier, line: ref.line, ...extra });
     }
   }
 
@@ -266,6 +274,7 @@ export class Project {
       imports: found.imports,
       declares: found.declares,
       passThrough: found.passThrough ?? false,
+      exports: found.exports ?? [],
       edges: existing?.edges ?? [],
       external: existing?.external ?? [],
     });

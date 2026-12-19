@@ -62,6 +62,16 @@ describe('FileParseCache', () => {
     expect(project.files.get('src/app/checkout.ts')!.passThrough).toBe(false);
   });
 
+  it('keeps imported and exported names', async () => {
+    const { root, file } = setup();
+    const first = await open(root, FileParseCache.load(file, 'build-1'));
+    const { project, count } = await parsedBy(root, FileParseCache.load(file, 'build-1'));
+    expect(count).toBe(0);
+    expect(project.files.get('src/domain/pricing.ts')!.exports).toEqual(['price', 'formatPrice']);
+    expect(project.files.get('src/ui/App.tsx')!.edges.map((e) => e.names)).toEqual([['checkout'], ['formatPrice']]);
+    expect([...project.files.values()]).toEqual([...first.files.values()]);
+  });
+
   it('starts over for another build', async () => {
     const { root, file } = setup();
     await open(root, FileParseCache.load(file, 'build-1'));

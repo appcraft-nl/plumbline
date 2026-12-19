@@ -11,16 +11,24 @@ export interface ParseCache {
 }
 
 /**
- * The shape of what is cached. Bump it when parsing records something new (2: pass-through files and re-exports), so a
- * cache written before is not read as if those facts were absent.
+ * The shape of what is cached. Bump it when parsing records something new (2: pass-through files and re-exports;
+ * 3: imported and exported names), so a cache written before is not read as if those facts were absent.
  */
-const VERSION = 2;
+const VERSION = 3;
+
+/** One file's parse result. Declarations, exports and the pass-through flag are left out when empty or false. */
+interface Entry {
+  hash: string;
+  imports: ImportRef[];
+  declares?: string[];
+  exports?: string[];
+  passThrough?: 1;
+}
 
 interface CacheFile {
   version: number;
   fingerprint: string;
-  /** Declarations are left out when a file has none, which is most files; the pass-through flag when it is false. */
-  files: Record<string, [hash: string, imports: ImportRef[], declares?: string[], passThrough?: 1]>;
+  files: Record<string, Entry>;
 }
 
 /** A ParseCache in one JSON file. Entries from another `fingerprint` (another parser build) or `VERSION` are ignored. */
@@ -48,13 +56,18 @@ export class FileParseCache implements ParseCache {
 
   get(path: string, hash: string): ParsedSource | undefined {
     const entry = this.stored[path];
-    if (entry?.[0] !== hash) return undefined;
+    if (entry?.hash !== hash) return undefined;
     this.used[path] = entry;
-    return { imports: entry[1], declares: entry[2] ?? [], ...(entry[3] ? { passThrough: true } : {}) };
+    return {
+      imports: entry.imports, declares: entry.declares ?? [], ...(entry.exports ? { exports: entry.exports } : {}),
+      ...(entry.passThrough ? { passThrough: true } : {}),
+    };
   }
 
-  set(path: string, hash: string, { imports, declares, passThrough }: ParsedSource): void {
-    this.used[path] = passThrough ? [hash, imports, declares, 1] : declares.length ? [hash, imports, declares] : [hash, imports];
+  set(path: string, hash: string, { imports, declares, exports, passThrough }: ParsedSource): void {
+    this.used[path] = {
+      hash, imports, ...(declares.length ? { declares } : {}), ...(exports?.length ? { exports } : {}), ...(passThrough ? { passThrough: 1 } : {}),
+    };
     this.changed = true;
   }
 

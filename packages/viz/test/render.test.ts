@@ -549,7 +549,7 @@ describe('renderHtml', () => {
         { path: 'web', kind: 'folder', files: 1, children: [{ path: 'web/json.ts', kind: 'file', children: [], files: 1 }] },
       ],
       cells: [{ from: 'domain', to: 'web', weight: 1, violation: 'error', edges: [edge] }],
-      violations: [{ kind: 'layer', severity: 'error', from: 'domain', to: 'web', message, fix: 'move it into domain', edges: [edge] }],
+      violations: [{ kind: 'layer', severity: 'error', from: 'domain', to: 'web', message, fix: 'move it into domain', avoid: [], edges: [edge] }],
     };
     const { click, has, column, detail } = renderPage(tree);
     const expectPair = (row: number, col: number) => {
@@ -609,7 +609,7 @@ describe('renderHtml', () => {
       ],
       violations: [{
         kind: 'cycle', severity: 'warn', from: 'app/a.ts', to: 'app/a.ts', cycle: ['app/a.ts', 'app/b.ts'],
-        message: 'dependency cycle between app/a.ts, app/b.ts', fix: 'remove app/b.ts → app/a.ts', edges: [ab, ba],
+        message: 'dependency cycle between app/a.ts, app/b.ts', fix: 'remove app/b.ts → app/a.ts', avoid: [], edges: [ab, ba],
       }],
     };
     const { matrix, click, has } = renderPage(tree);

@@ -13,6 +13,9 @@ beforeAll(() => {
   cpSync(example('ts-shop'), join(project, 'alternate'), { recursive: true });
   renameSync(join(project, 'alternate/architecture.yml'), join(project, 'alternate/plumbline.yaml'));
   writeFileSync(join(project, 'loose.ts'), "import './shop/src/infra/db';\n");
+  cpSync(example('ts-shop'), join(project, 'reexport'), { recursive: true });
+  writeFileSync(join(project, 'reexport/src/app/checkout.ts'), "export { formatPrice } from '../domain/pricing';\nexport const checkout = (id: string) => id;\n");
+  writeFileSync(join(project, 'reexport/src/ui/App.tsx'), "import { checkout, formatPrice } from '../app/checkout';\nexport const App = () => checkout(formatPrice(1));\n");
 });
 afterAll(() => rmSync(project, { recursive: true, force: true }));
 
@@ -40,8 +43,17 @@ describe('plumbline hook', () => {
     expect(r?.reason).toContain('src/ui/App.tsx has imports that break shop/architecture.yml');
     expect(r?.reason).toContain("src/ui/App.tsx:2 imports '@/domain/pricing'");
     expect(r?.reason).toContain('Screens must not reach');
-    expect(r?.reason).toContain('Fix: Reach src/domain through src/app instead of importing it from src/ui directly.');
+    expect(r?.reason).toContain('Fix: src/ui uses `formatPrice` from src/domain/pricing.ts: call it from code in src/app that does what src/ui needs, '
+      + 'or move it to src/ui if only src/ui needs it.');
+    expect(r?.reason).toContain('Not a fix: re-exporting `formatPrice` from src/app: Plumbline follows re-exports; copying `formatPrice`');
     expect(r?.reason).not.toContain('layer 4');
+  });
+
+  it('reports an import that goes through the edited file to the file that re-exports it', () => {
+    const r = claudeEdit(join(project, 'reexport/src/app/checkout.ts'));
+    expect(r?.reason).toContain('src/app/checkout.ts passes on imports that break reexport/architecture.yml');
+    expect(r?.reason).toContain("src/ui/App.tsx:1 imports '../app/checkout' -> src/app/checkout.ts -> src/domain/pricing.ts");
+    expect(r?.reason).toContain('src/app/checkout.ts only passes it on');
   });
 
   it('accepts a path relative to the Claude working folder', () => {

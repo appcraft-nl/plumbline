@@ -22,7 +22,8 @@ export interface ImportProblem {
  */
 export function importProblems(violations: readonly Violation[]): ImportProblem[] {
   return violations.flatMap((v) => {
-    const message = [v.message, v.reason, `Fix: ${v.fix}`].filter(Boolean).join('\n');
+    const avoid = v.avoid.length ? `Not a fix: ${v.avoid.join('; ')}.` : undefined;
+    const message = [v.message, v.reason, `Fix: ${v.fix}`, avoid].filter(Boolean).join('\n');
     const edges = v.kind === 'cycle' ? (v.breakAt ?? []).flatMap((b) => b.edges) : v.edges;
     return edges.map((e) => ({ file: e.from, line: e.line, specifier: e.specifier, target: e.to, severity: v.severity, kind: v.kind, message }));
   });

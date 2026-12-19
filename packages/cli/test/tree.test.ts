@@ -59,12 +59,16 @@ describe('scan defaults', () => {
       'architecture.yml': 'layers: [ui, domain]\n',
       'ui/index.ts': '', 'domain/index.ts': "import '../ui/index';\n",
     });
-    const fix = 'Keep domain independent of ui: move what it uses from ui into domain, or invert the dependency';
+    const fix = 'Keep domain independent of ui: move ui/index.ts into domain, or invert the dependency';
     const text = cli(project.root, 'check');
     expect(text.status).toBe(1);
     expect(text.stdout).toContain(`fix: ${fix}`);
     expect(JSON.parse(cli(project.root, 'check', '--json').stdout).violations[0].fix).toContain(fix);
     expect(cli(project.root, 'check', '--format', 'github').stdout).toContain(`Fix: ${fix}`);
+    const avoid = 'changing architecture.yml to allow the dependency, unless the user asks';
+    expect(text.stdout).toMatch(new RegExp(`not a fix: re-exporting it from another path: .*; ${avoid};`));
+    expect(JSON.parse(cli(project.root, 'check', '--json').stdout).violations[0].avoid).toContain(avoid);
+    expect(cli(project.root, 'check', '--format', 'github').stdout).toContain(`Not a fix: re-exporting it from another path: Plumbline follows re-exports; copying it`);
   });
 });
 

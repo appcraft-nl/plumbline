@@ -32,6 +32,7 @@ describe('MCP server', () => {
     const r = await call('can_import', { from: 'src/ui/Cart.tsx', to: 'src/infra/db.ts' });
     expect(r.allowed).toBe(false);
     expect(r.violations[0].reason).toMatch(/Screens/);
+    expect(r.violations[0].avoid).toContain('re-exporting it from src/app: Plumbline follows re-exports');
   });
 
   it('reports current violations and the matrix', async () => {
@@ -54,6 +55,7 @@ describe('MCP server', () => {
     expect((await call('check_rules')).violations).toContainEqual(expect.objectContaining({
       kind: 'cycle', loop: ['src/domain', 'src/infra', 'src/domain'], breakAt: ['src/domain/order.ts:3 -> src/infra/db.ts'],
       fix: expect.stringContaining('Remove src/domain → src/infra'),
+      avoid: expect.arrayContaining(['moving the import into a function or a dynamic import(): it is still a dependency']),
     }));
   });
 

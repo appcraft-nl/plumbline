@@ -1,14 +1,16 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
-  buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, explainCycle, findCycles, formatEdge, normalizeTarget, ruleHints,
-  type Project, type Violation,
+  buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, explainCycle, findCycles, findLookalikes, formatEdge, normalizeTarget,
+  markOrigin, ruleHints, type Changes, type Project, type Violation,
 } from '@plumbline/core';
 import { z } from 'zod';
 
 export interface ServerOptions {
   /** Called before every tool call so answers reflect files the agent just wrote. */
   refresh?: () => Promise<void>;
+  /** Lines changed since the last commit, so check_rules can tell introduced violations from existing ones. */
+  changes?: () => Changes | undefined;
   version?: string;
 }
 
@@ -28,8 +30,11 @@ function describeViolation(v: Violation) {
     ...(v.loop ? { loop: v.loop } : {}),
     ...(v.breakAt ? { breakAt: v.breakAt.flatMap((b) => b.edges).map(formatEdge) } : {}),
     fix: v.fix,
+    avoid: v.avoid,
     imports: v.edges.slice(0, 20).map(formatEdge),
     ...(v.edges.length > 20 ? { moreImports: v.edges.length - 20 } : {}),
+    ...(v.origin ? { origin: v.origin } : {}),
+    ...(v.introducedEdges?.length ? { introducedImports: v.introducedEdges.slice(0, 20).map(formatEdge) } : {}),
   };
 }
 
@@ -99,20 +104,31 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
     'check_rules',
     {
       title: 'Check the codebase against the architecture',
-      description: 'Lists every layer, rule and cycle violation in the current code, with the imports (file:line) that cause each.',
+      description: 'Lists every layer, rule and cycle violation in the current code, with the imports (file:line) that cause each, '
+        + 'and lookalikes: names imported from a file that a file the importer may not use exports too (perhaps a copy). '
+        + 'In a Git work tree each is marked origin "introduced" (uncommitted changes added it: fix it) or "existing" (report it, do not fix it unasked).',
       inputSchema: { onlyPath: z.string().optional().describe('Only report violations involving this file or folder path') },
     },
     async ({ onlyPath }) => {
       await refresh();
-      let vs = checkGraph(buildModuleGraph(project), project.config);
+      const changes = options.changes?.();
+      let vs = checkGraph(buildModuleGraph(project), project.config).map((v) => markOrigin(v, changes));
+      let lookalikes = findLookalikes(project).map((l) => markOrigin(l, changes, [l.file]));
       if (onlyPath) {
         const path = normalizeTarget(project, onlyPath);
-        vs = vs.filter((v) => v.edges.some((e) => containsPath(path, e.from) || containsPath(path, e.to)));
+        const involves = (e: { from: string; to: string }) => containsPath(path, e.from) || containsPath(path, e.to);
+        vs = vs.filter((v) => v.edges.some(involves));
+        lookalikes = lookalikes.filter((l) => containsPath(path, l.original) || l.edges.some(involves));
       }
       return text({
         errors: vs.filter((v) => v.severity === 'error').length,
-        warnings: vs.filter((v) => v.severity === 'warn').length,
+        warnings: vs.filter((v) => v.severity === 'warn').length + lookalikes.length,
         violations: vs.map(describeViolation),
+        ...(lookalikes.length ? {
+          lookalikes: lookalikes.map(({ edges, introducedEdges, ...l }) => ({
+            ...l, imports: edges.slice(0, 20).map(formatEdge), ...(introducedEdges?.length ? { introducedImports: introducedEdges.map(formatEdge) } : {}),
+          })),
+        } : {}),
       });
     },
   );

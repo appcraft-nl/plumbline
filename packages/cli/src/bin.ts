@@ -2,11 +2,14 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildDsm, checkImport, dependencies, findConfigFile, formatEdge, watchProject, type DsmCell, type DsmNode } from '@plumbline/core';
+import {
+  buildDsm, checkImport, dependencies, findConfigFile, findLookalikes, formatEdge, markOrigin, watchProject, type DsmCell, type DsmNode,
+} from '@plumbline/core';
+import { gitChanges } from './git.js';
 import { openProject } from './index.js';
 import { runHook } from './hook.js';
 import { starterConfig, startingFolders } from './init.js';
-import { bold, dim, printViolation, red, yellow } from './print.js';
+import { bold, dim, printLookalike, printViolation, red, yellow } from './print.js';
 import type { WatchOptions } from './watch.js';
 
 const packageVersion = (): string => JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -116,22 +119,32 @@ async function main(argv: string[]): Promise<number> {
     case 'check': {
       const dsm = buildDsm(project);
       const format = values.json ? 'json' : values.format ?? 'text';
-      const failing = dsm.violations.filter((v) => v.severity === 'error' || values.strict);
+      const changes = gitChanges(root);
+      const violations = dsm.violations.map((v) => markOrigin(v, changes));
+      const lookalikes = findLookalikes(project).map((l) => markOrigin(l, changes, [l.file]));
+      const failing = [...violations, ...lookalikes].filter((v) => v.severity === 'error' || values.strict);
       if (format === 'json') {
-        console.log(JSON.stringify({ stats: dsm.stats, violations: dsm.violations, hints: dsm.hints }, null, 2));
+        console.log(JSON.stringify({ stats: dsm.stats, violations, lookalikes, hints: dsm.hints }, null, 2));
       } else if (format === 'github') {
-        for (const v of dsm.violations) {
+        for (const v of violations) {
           const level = v.severity === 'error' ? 'error' : 'warning';
           const e = v.edges[0];
           const where = e ? ` file=${e.from},line=${e.line}` : '';
-          console.log(`::${level}${where},title=Plumbline ${v.kind}::${v.message}${v.reason ? ` (${v.reason})` : ''}. Fix: ${v.fix}`);
+          const avoid = v.avoid.length ? ` Not a fix: ${v.avoid.join('; ')}.` : '';
+          console.log(`::${level}${where},title=Plumbline ${v.kind}::${v.message}${v.reason ? ` (${v.reason})` : ''}. Fix: ${v.fix}${avoid}`);
+        }
+        for (const l of lookalikes) {
+          const e = l.edges[0]!;
+          console.log(`::warning file=${e.from},line=${e.line},title=Plumbline look-alike::${l.message}. Fix: ${l.fix}`);
         }
         for (const hint of dsm.hints) console.log(`::notice title=Plumbline rule::${hint.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
       } else {
         if (!project.config.path) console.log(dim('No architecture.yml found: only cycles are checked. Run `plumbline init` to create one.'));
-        for (const v of dsm.violations) printViolation(v);
+        for (const v of violations) printViolation(v);
+        for (const l of lookalikes) printLookalike(l);
         for (const hint of dsm.hints) console.log(dim(`hint: ${hint}`));
-        const { errors, warnings } = dsm.stats;
+        const errors = dsm.stats.errors;
+        const warnings = dsm.stats.warnings + lookalikes.length;
         console.log(errors || warnings ? `\n${errors} error(s), ${warnings} warning(s) in ${dsm.stats.files} files` : `No violations in ${dsm.stats.files} files.`);
       }
       return failing.length ? 1 : 0;
@@ -192,7 +205,7 @@ async function main(argv: string[]): Promise<number> {
       // stdout belongs to the MCP protocol: log to stderr only.
       const { serveStdio } = await import('@plumbline/mcp');
       const watcher = watchProject(project, { onUpdate() {}, onError: (e) => console.error(e) });
-      await serveStdio(project, { refresh: () => watcher.flush(), version: packageVersion() });
+      await serveStdio(project, { refresh: () => watcher.flush(), changes: () => gitChanges(root), version: packageVersion() });
       console.error(`plumbline MCP server ready for ${root} (${project.files.size} files)`);
       return new Promise<number>(() => {});
     }
