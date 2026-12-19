@@ -6,6 +6,7 @@
 // Posts { type: 'ready' } once client.js is listening; the extension answers with the latest matrix. The state also
 // holds the project root, so the extension knows which project a restored panel shows. Script errors and anything the
 // Content Security Policy blocks are posted as { type: 'error', message }, since a webview's console is out of sight.
+// A file's open button posts { type: 'open', path, line? }: the extension opens it in the editor, at the import's line.
 // Plain ES2017; inlined by renderHtml({ host: 'vscode', nonce }).
 // @ts-check
 (function () {
@@ -36,6 +37,12 @@
     vscode.setState(next);
   }
   save('root', window.__DSM__.root);
+  document.addEventListener('click', function (e) {
+    const button = e.target instanceof Element ? e.target.closest('button[data-open-file]') : null;
+    if (!(button instanceof HTMLButtonElement)) return;
+    const line = Number(button.dataset.line);
+    vscode.postMessage({ type: 'open', path: decodeURIComponent(button.dataset.openFile || ''), line: line > 0 ? line : undefined });
+  });
   window.livePage = {
     on: function (event, fn) { (listeners[event] = listeners[event] || []).push(fn); },
     onStatus: function (fn) { fn('live'); },

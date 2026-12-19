@@ -54,15 +54,17 @@
   /** @param {DsmNode} node */
   function label(node) { return node.path.slice(node.path.lastIndexOf('/') + 1); }
 
-  /** @param {string} path @param {string} name @param {string} [cls] */
-  function fileLabel(path, name, cls) {
+  /** A file's name, which shows its dependencies, and in a live page a button that opens it (at `line`, where the
+   * host can). @param {string} path @param {string} name @param {string} [cls] @param {number} [line] */
+  function fileLabel(path, name, cls, line) {
     const encoded = esc(encodeURIComponent(path));
     let controls = '<button type="button" class="file-link" data-file="' + encoded +
       '" title="Show dependencies for ' + esc(path) + '">' + esc(name) + '</button>';
     if (window.livePage) {
-      const open = 'Open ' + esc(path) + ' in editor';
-      controls += '<button type="button" class="edit-file" data-open-file="' + encoded +
-        '" title="' + open + '" aria-label="' + open + '"><span aria-hidden="true">&#9998;</span></button>';
+      const open = 'Open ' + esc(path) + (line ? ' at line ' + line : '') + ' in editor';
+      controls += '<button type="button" class="edit-file" data-open-file="' + encoded + '"' +
+        (line ? ' data-line="' + line + '"' : '') +
+        ' title="' + open + '" aria-label="' + open + '"><span aria-hidden="true">&#9998;</span></button>';
     }
     return cls ? '<span class="file-header ' + cls + '">' + controls + '</span>' : controls;
   }
@@ -129,11 +131,26 @@
       expanded.set(node.path, !entry.open);
       node = node.children.length === 1 && node.children[0].kind === 'folder' ? node.children[0] : null;
     } while (node);
-    try { storage.set(storageKey, JSON.stringify(Array.from(expanded))); } catch { /* Optional persistence. */ }
+    saveExpansion();
     render();
     const next = visible.findIndex(function (item) { return item.node.path === path; });
     const button = matrix.querySelector((fromColumn ? 'thead' : 'tbody') + ' button[data-folder="' + next + '"]');
     if (button instanceof HTMLButtonElement) button.focus({ preventScroll: true });
+  }
+
+  function saveExpansion() {
+    try { storage.set(storageKey, JSON.stringify(Array.from(expanded))); } catch { /* Optional persistence. */ }
+  }
+
+  /** Opens the folders around a file, shows its dependencies and scrolls its row into view. @param {string} path */
+  function reveal(path) {
+    if (nodes.get(path)?.kind !== 'file') return;
+    filterInput.value = '';
+    for (let i = path.indexOf('/'); i !== -1; i = path.indexOf('/', i + 1)) expanded.set(path.slice(0, i), true);
+    saveExpansion();
+    render();
+    showPath(path);
+    matrix.querySelector('tbody tr[data-row="' + visibleIndex(path) + '"] th')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   function render() {
@@ -223,7 +240,7 @@
   /** @param {DsmCell['edges']} edges */
   function edgeList(edges) {
     return '<ul class="edges">' + edges.map(function (e) {
-      return '<li>' + fileLabel(e.from, e.from + ':' + e.line) + ' <span class="arrow">→</span> ' + fileLabel(e.to, e.to) + '</li>';
+      return '<li>' + fileLabel(e.from, e.from + ':' + e.line, undefined, e.line) + ' <span class="arrow">→</span> ' + fileLabel(e.to, e.to) + '</li>';
     }).join('') + '</ul>';
   }
 
@@ -480,5 +497,6 @@
   if (window.livePage) {
     window.livePage.onStatus(function (s) { liveStatus = s; render(); });
     window.livePage.on('dsm', function (next) { dsm = next; indexData(); render(); });
+    window.livePage.on('select', reveal);
   }
 })();

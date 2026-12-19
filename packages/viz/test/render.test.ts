@@ -148,6 +148,44 @@ describe('renderHtml', () => {
     expect(restored.matrix.innerHTML).not.toContain('index.ts');
   });
 
+  it('asks the VS Code extension to open a file, and an import at its line', () => {
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [
+        { path: 'app/index.ts', kind: 'file', children: [], files: 1 },
+        { path: 'lib.ts', kind: 'file', children: [], files: 1 },
+      ],
+      cells: [{ from: 'app/index.ts', to: 'lib.ts', weight: 1, edges: [{ from: 'app/index.ts', to: 'lib.ts', line: 7 }] }],
+    };
+    const { vscode, click, cell, detail, fetch } = renderPage(tree, false, { host: 'vscode' });
+    click('#matrix tbody button[data-open-file="lib.ts"]');
+    click(cell(0, 1));
+    const line = detail.querySelector('button[data-open-file="app%2Findex.ts"][data-line="7"]');
+    expect(line?.getAttribute('title')).toBe('Open app/index.ts at line 7 in editor');
+    (line as unknown as HTMLElement).click();
+    expect(vscode.posted.slice(1)).toEqual([{ type: 'open', path: 'lib.ts' }, { type: 'open', path: 'app/index.ts', line: 7 }]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('reveals the file of the active editor when the extension selects it', () => {
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [{ path: 'src', kind: 'folder', files: 1, children: [
+        { path: 'src/deep', kind: 'folder', files: 1, children: [{ path: 'src/deep/a.ts', kind: 'file', children: [], files: 1 }] },
+        { path: 'src/b.ts', kind: 'file', children: [], files: 1 },
+      ] }],
+    };
+    const { post, click, matrix, detail, filter } = renderPage(tree, false, { host: 'vscode' });
+    click('#matrix tbody button[data-folder="0"]'); // collapse src
+    filter('b.ts');
+    expect(matrix.innerHTML).not.toContain('a.ts');
+    post({ event: 'select', data: 'src/deep/a.ts' });
+    expect(matrix.querySelector('tbody button[data-file="src%2Fdeep%2Fa.ts"]')).not.toBeNull();
+    expect(detail.innerHTML).toContain('<b>src/deep/a.ts</b>');
+    post({ event: 'select', data: 'src/missing.ts' }); // not in the matrix: nothing changes
+    expect(detail.innerHTML).toContain('<b>src/deep/a.ts</b>');
+  });
+
   it('carries the data to the page unchanged', () => {
     const { window } = renderPage(dsm);
     expect((window as unknown as { __DSM__: Dsm }).__DSM__).toEqual(dsm);
