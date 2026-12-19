@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Edge, Violation } from '@plumbline/core';
-import { importProblems, specifierColumns } from '../src/problems.js';
+import type { Edge, Lookalike, Violation } from '@plumbline/core';
+import { importProblems, lookalikeProblems, specifierColumns } from '../src/problems.js';
 
 const edge = (from: string, to: string, line: number, specifier = `./${to}`): Edge => ({ from, to, line, specifier });
 
@@ -37,6 +37,20 @@ describe('importProblems', () => {
 
   it('reports nothing without violations', () => {
     expect(importProblems([])).toEqual([]);
+  });
+});
+
+describe('lookalikeProblems', () => {
+  it('warns at each import of a look-alike, pointing at the original too', () => {
+    const l: Lookalike = {
+      file: 'app/pricing.ts', name: 'formatPrice', original: 'domain/pricing.ts', severity: 'warn',
+      message: 'app/pricing.ts exports `formatPrice` like domain/pricing.ts, which ui may not import', fix: 'Call the original.',
+      edges: [edge('ui/App.tsx', 'app/pricing.ts', 3, '../app/pricing')],
+    };
+    expect(lookalikeProblems([l])).toEqual([{
+      file: 'ui/App.tsx', line: 3, specifier: '../app/pricing', target: 'app/pricing.ts', original: 'domain/pricing.ts',
+      severity: 'warn', kind: 'lookalike', message: 'app/pricing.ts exports `formatPrice` like domain/pricing.ts, which ui may not import\nFix: Call the original.',
+    }]);
   });
 });
 

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { Dsm } from '@plumbline/core';
 import type { LiveProject } from './live-project.js';
-import { importProblems, specifierColumns } from './problems.js';
+import { importProblems, lookalikeProblems, specifierColumns } from './problems.js';
 import type { WorkspaceRoots } from './workspace-roots.js';
 
 export class Diagnostics implements vscode.Disposable {
@@ -42,7 +42,7 @@ export class Diagnostics implements vscode.Disposable {
     if (!entry) return;
     const byFile = new Map<string, vscode.Diagnostic[]>();
     const lines = lineReader();
-    for (const p of importProblems(dsm.violations)) {
+    for (const p of [...importProblems(dsm.violations), ...lookalikeProblems(project.lookalikes)]) {
       const file = join(project.root, p.file);
       const text = lines(file, p.line);
       const [start, end] = specifierColumns(text, p.specifier);
@@ -54,6 +54,10 @@ export class Diagnostics implements vscode.Disposable {
       d.relatedInformation = [
         new vscode.DiagnosticRelatedInformation(new vscode.Location(vscode.Uri.file(join(project.root, p.target)), new vscode.Position(0, 0)), `imports ${p.target}`),
       ];
+      if (p.original) {
+        const at = new vscode.Location(vscode.Uri.file(join(project.root, p.original)), new vscode.Position(0, 0));
+        d.relatedInformation.push(new vscode.DiagnosticRelatedInformation(at, `looks like ${p.original}`));
+      }
       let list = byFile.get(file);
       if (!list) byFile.set(file, (list = []));
       list.push(d);

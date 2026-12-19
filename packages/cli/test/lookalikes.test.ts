@@ -57,6 +57,55 @@ describe('look-alikes', () => {
     expect(findLookalikes(p).map((l) => l.file)).toEqual(['src/app/pricing.ts']);
   });
 
+  it('include functions under another name that only pass the call on', async () => {
+    const p = await project({
+      ...DOMAIN,
+      'src/ui/App.tsx': "import { formatCheckoutPrice, pay, total } from '../app/checkout';\nexport const App = () => [formatCheckoutPrice(1), pay(1), total];\n",
+      'src/app/checkout.ts': [
+        "import { formatPrice } from '../domain/pricing';",
+        "import * as pricing from '../domain/pricing';",
+        'export function formatCheckoutPrice(amount: number) {\n  return formatPrice(amount);\n}',
+        'export const pay = async (n: number) => await pricing.price(n);',
+        'export const total = formatPrice;',
+      ].join('\n') + '\n',
+    });
+    expect(p.files.get('src/app/checkout.ts')!.imports.map((i) => i.forwardedAs)).toEqual([
+      [['formatCheckoutPrice', 'formatPrice'], ['total', 'formatPrice']], [['pay', 'price']],
+    ]);
+    const found = findLookalikes(p);
+    expect(found.map((l) => [l.name, l.forwards, l.original])).toEqual([
+      ['formatCheckoutPrice', 'formatPrice', 'src/domain/pricing.ts'], ['pay', 'price', 'src/domain/pricing.ts'],
+      ['total', 'formatPrice', 'src/domain/pricing.ts'],
+    ]);
+    expect(found[0]!.message).toBe('src/app/checkout.ts exports `formatCheckoutPrice`, which only passes the call on to `formatPrice` '
+      + 'from src/domain/pricing.ts, which src/ui may not import');
+    expect(found[0]!.fix).toBe('Give `formatCheckoutPrice` code of its own that does what src/ui needs, or move `formatPrice` to src/ui '
+      + 'if only src/ui needs it.');
+  });
+
+  it('leave alone functions that change the arguments or add code around the call', async () => {
+    const p = await project({
+      ...DOMAIN,
+      'src/ui/App.tsx': "import { label, twice, local } from '../app/checkout';\nexport const App = () => [label(1), twice(1), local(1)];\n",
+      'src/app/checkout.ts': [
+        "import { formatPrice, price } from '../domain/pricing';",
+        'export const label = (n: number) => `Pay ${formatPrice(n)}`;',
+        'export function twice(n: number) {\n  return price(n * 2);\n}',
+        'const own = (n: number) => n;',
+        'export const local = (n: number) => own(n);',
+      ].join('\n') + '\n',
+    });
+    expect(findLookalikes(p)).toEqual([]);
+  });
+
+  it('report a same-name wrapper once, as passing the call on', async () => {
+    const p = await project({
+      ...DOMAIN, ...UI,
+      'src/app/pricing.ts': "import { formatPrice as format } from '../domain/pricing';\nexport const formatPrice = (n: number) => format(n);\n",
+    });
+    expect(findLookalikes(p).map((l) => l.forwards)).toEqual(['formatPrice']);
+  });
+
   it('leave alone names the importer may import from both files, and default exports', async () => {
     const p = await project({
       ...DOMAIN,

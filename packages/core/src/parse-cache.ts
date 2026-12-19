@@ -12,9 +12,10 @@ export interface ParseCache {
 
 /**
  * The shape of what is cached. Bump it when parsing records something new (2: pass-through files and re-exports;
- * 3: imported and exported names), so a cache written before is not read as if those facts were absent.
+ * 3: imported and exported names; 4: members used on namespace imports and forwarding functions), so a cache written before is not read as if
+ * those facts were absent.
  */
-const VERSION = 3;
+const VERSION = 4;
 
 /** One file's parse result. Declarations, exports and the pass-through flag are left out when empty or false. */
 interface Entry {

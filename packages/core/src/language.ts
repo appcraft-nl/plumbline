@@ -15,6 +15,11 @@ export interface ImportRef {
    * `export { a as b } from './x'` and `import { a } from './x'; export { a as b }` both give `[['b', 'a']]`.
    */
   reexportAs?: [exported: string, imported: string][];
+  /**
+   * Functions the importing file exports that only pass their call on to an imported name, unchanged:
+   * `import { f } from './x'; export const g = (a) => f(a)` gives `[['g', 'f']]`. Such a wrapper is a copy in all but name.
+   */
+  forwardedAs?: [exported: string, imported: string][];
   /** 1-based line of the import. */
   line: number;
   /**

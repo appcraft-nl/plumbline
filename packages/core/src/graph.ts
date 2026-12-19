@@ -114,9 +114,9 @@ function namesReexported(project: Project, edge: Edge): Edge[] {
     const key = [origin.file, ...origin.via].join('\0');
     const known = out.get(key);
     if (known) known.names = [...known.names!, origin.name];
-    else out.set(key, { ...edge, to: origin.file, names: [origin.name], via: origin.via, reexportAs: undefined });
+    else out.set(key, { ...edge, to: origin.file, names: [origin.name], via: origin.via });
   }
-  return [...out.values()].map(({ reexportAs: _, ...e }) => e);
+  return [...out.values()].map(({ reexportAs: _, forwardedAs: __, ...e }) => e);
 }
 
 /** Cell weight: number of distinct import statements from the row module into the column module. */

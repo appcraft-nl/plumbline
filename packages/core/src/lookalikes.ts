@@ -2,6 +2,7 @@
 // import. There is no re-export to follow, only the same name exported by two files: a warning, since it may be a
 // coincidence.
 import type { Origin } from './changes.js';
+import { nameOrigin } from './graph.js';
 import type { Edge, Project } from './project.js';
 import { checkPair } from './rules.js';
 
@@ -9,8 +10,10 @@ export interface Lookalike {
   /** The file that exports the name like `original` does: perhaps a copy of it, or a wrapper that only calls it. */
   file: string;
   name: string;
-  /** A file that exports the same name, in a path the importers may not import. */
+  /** A file that exports the same name, or the one `forwards` calls, in a path the importers may not import. */
   original: string;
+  /** When `name` only passes its call on: the name it calls in `original` (whatever `name` is). */
+  forwards?: string;
   /** The imports of the name from `file` by paths that may not import `original`. */
   edges: Edge[];
   severity: 'warn';
@@ -21,7 +24,10 @@ export interface Lookalike {
   introducedEdges?: Edge[];
 }
 
-/** Names imported from a file that a file the importers may not import exports too. */
+/**
+ * Names imported from a file that a file the importers may not import exports too, or that only pass their call on
+ * to such a file (a wrapper under any name).
+ */
 export function findLookalikes(project: Project): Lookalike[] {
   const config = project.config;
   const exporters = new Map<string, string[]>();
@@ -44,13 +50,35 @@ export function findLookalikes(project: Project): Lookalike[] {
       if (!target || copyPath === f.module || forbidden(f.module, copyPath)) continue;
       for (const name of edge.names ?? []) {
         if (!target.exports.includes(name)) continue;
+        // A function that only calls what the importer may not import, under whatever name.
+        for (const inner of target.edges) {
+          for (const [as, called] of inner.forwardedAs ?? []) {
+            if (as !== name) continue;
+            const origin = nameOrigin(project, inner.to, called) ?? { file: inner.to, name: called };
+            const originalPath = project.moduleOf(origin.file);
+            if (originalPath === copyPath || originalPath === f.module || !forbidden(f.module, originalPath)) continue;
+            const key = `${f.module}\0${edge.to}\0${name}\0${origin.file}`;
+            const known = found.get(key);
+            if (known) {
+              if (!known.edges.includes(edge)) known.edges.push(edge);
+              continue;
+            }
+            found.set(key, {
+              file: edge.to, name, original: origin.file, forwards: origin.name, edges: [edge], severity: 'warn',
+              message: `${edge.to} exports \`${name}\`, which only passes the call on to \`${origin.name}\` from ${origin.file}, `
+                + `which ${f.module} may not import`,
+              fix: `Give \`${name}\` code of its own that does what ${f.module} needs, or move \`${origin.name}\` to ${f.module} `
+                + `if only ${f.module} needs it.`,
+            });
+          }
+        }
         for (const original of exporters.get(name) ?? []) {
           const originalPath = project.moduleOf(original);
           if (original === edge.to || originalPath === copyPath || originalPath === f.module || !forbidden(f.module, originalPath)) continue;
           const key = `${f.module}\0${edge.to}\0${name}\0${original}`;
           const known = found.get(key);
           if (known) {
-            known.edges.push(edge);
+            if (!known.edges.includes(edge)) known.edges.push(edge);
             continue;
           }
           found.set(key, {

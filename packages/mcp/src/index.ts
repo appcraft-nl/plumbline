@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, explainCycle, findCycles, findLookalikes, formatEdge, normalizeTarget,
-  markOrigin, ruleHints, type Changes, type Project, type Violation,
+  describePassedOn, markOrigin, originAdvice, ruleHints, type Changes, type Project, type Violation,
 } from '@plumbline/core';
 import { z } from 'zod';
 
@@ -85,16 +85,18 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       inputSchema: {
         from: z.string().describe('File or folder path that would contain the import'),
         to: z.string().describe('File or folder path that would be imported'),
+        names: z.array(z.string()).optional().describe('Names the import would bring in (`formatPrice`), to follow those the target re-exports'),
       },
     },
-    async ({ from, to }) => {
+    async ({ from, to, names }) => {
       await refresh();
-      const r = checkImport(project, from, to);
+      const r = checkImport(project, from, to, undefined, names);
+      const passedOn = describePassedOn(r);
       return text({
         ...r,
         violations: r.violations.map(describeViolation),
         advice: r.allowed
-          ? r.wouldCreateCycle ? 'Allowed with a dependency cycle. Consider moving the shared code down a layer.' : 'Allowed.'
+          ? r.wouldCreateCycle ? 'Allowed with a dependency cycle. Consider moving the shared code down a layer.' : passedOn ? `Allowed, but ${passedOn}` : 'Allowed.'
           : 'Move the source to a path permitted to use the target, invert the dependency, or ask the user to revise the architecture.',
       });
     },
@@ -123,6 +125,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       return text({
         errors: vs.filter((v) => v.severity === 'error').length,
         warnings: vs.filter((v) => v.severity === 'warn').length + lookalikes.length,
+        ...(originAdvice([...vs, ...lookalikes]) ? { advice: originAdvice([...vs, ...lookalikes]) } : {}),
         violations: vs.map(describeViolation),
         ...(lookalikes.length ? {
           lookalikes: lookalikes.map(({ edges, introducedEdges, ...l }) => ({

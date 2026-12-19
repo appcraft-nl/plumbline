@@ -205,7 +205,7 @@ run `plumbline watch --stop -C examples/ts-shop`.
 | `plumbline watch [-p port] [--open]` | Incremental re-analysis on save, live matrix served locally, new and fixed violations in the terminal |
 | `plumbline watch --detach [--no-open]` / `--stop` | Background server, one per root (reused for the same configuration and build), opening the browser by default; stops 10 minutes after the last page closes |
 | `plumbline deps <target> [--out] [--json]` | Imports into a file or folder from elsewhere, or imports out of it with `--out` |
-| `plumbline can-import <from> <to> [--json]` | May `from` import `to`? Works for files that don't exist yet. Exits 1 when disallowed |
+| `plumbline can-import <from> <to> [--names a,b] [--json]` | May `from` import `to`? Works for files that don't exist yet. With `--names`, names `to` re-exports are checked against the files that define them; without, it says which re-exported names `from` may not import. Exits 1 when disallowed |
 | `plumbline init` | Heuristic starter `architecture.yml` using the current folder structure and dependency order |
 | `plumbline hook` | Read a Codex or Claude Code `PostToolUse` edit event on stdin and return architecture violations as feedback |
 | `plumbline mcp` | MCP server on stdio |
@@ -246,14 +246,15 @@ boundary. Importing it counts as importing what it re-exports, so `src/ui` can't
 (`src/ui/App.tsx:2 -> src/app/pricing.ts -> src/domain/pricing.ts`) and marks the cell of the import to change. A file
 with code of its own, such as a facade, stays a boundary for what it defines, but not for names it passes on: importing
 `formatPrice` from an `src/app/checkout.ts` that re-exports it (`export { formatPrice } from …`, `export *`, or an
-import exported again) counts as importing it from `src/domain/pricing.ts`. A namespace import (`import * as app`)
-of such a file is left alone. The matrix and cycles count direct imports only. This always applies: there is no
+import exported again) counts as importing it from `src/domain/pricing.ts`. A namespace import (`import * as app`, or a
+whole `require()`) counts by the members the file uses (`app.formatPrice`); one used any other way is left alone. The matrix and cycles count direct imports only. This always applies: there is no
 switch to turn it off.
 
 Each violation's fix names what is used and from where (`` `formatPrice` from src/domain/pricing.ts ``), and its
 `avoid` list says what is not a fix: re-exporting or copying it into an allowed path, editing `architecture.yml`, or
 importing the same file under another specifier. A copy is caught as a *look-alike*, a warning: a path imports a name
-from a file it may use, and a file in a path it may not use exports the same name. In a Git work tree, `check --json`,
+from a file it may use, and a file in a path it may not use exports the same name. A function under any name that only
+passes its call on to such a file (`(n) => formatPrice(n)`) counts as a copy too. In a Git work tree, `check --json`,
 MCP `check_rules` and the hook mark each violation `introduced` (uncommitted changes added one of its imports, listed
 in `introducedEdges`) or `existing`, so an agent fixes the first and only reports the second.
 

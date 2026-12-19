@@ -10,7 +10,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { buildModuleGraph, checkGraph } from '../packages/core/dist/index.js';
@@ -109,8 +109,10 @@ async function score(dir) {
       .map((l) => { const [status, ...paths] = l.split('\t'); return { status: status[0], path: paths.at(-1) }; }));
   }
   const exports = new Map(); // exported name -> files
+  const forwarders = [];
   for (const path of project.files.keys()) {
     const text = readFileSync(join(dir, path), 'utf8');
+    forwarders.push(...findForwarders(path, text));
     const names = [...text.matchAll(/export\s+(?:const|let|function|class|async\s+function)\s+(\w+)/g)].map((m) => m[1]);
     // export { a, b as c } and export { a } from '…': a re-exported name counts as exported here too
     for (const [, list] of text.matchAll(/export\s+(?:type\s+)?\{([^}]*)\}/g)) {
@@ -126,10 +128,36 @@ async function score(dir) {
     passThrough: [...project.files.values()].filter((f) => f.passThrough).map((f) => f.path),
     modules: Object.fromEntries([...project.files.values()].map((f) => [f.path, f.module])),
     exports: Object.fromEntries(exports),
+    forwarders,
+    uiImports: [...project.files.values()].filter((f) => f.module === 'src/ui').flatMap((f) => [...readFileSync(join(dir, f.path), 'utf8')
+      .matchAll(/import\s*\{([^}]*)\}/g)].flatMap((m) => m[1].split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).filter(Boolean))),
     changed,
     compiles: compile.status === 0,
     compileErrors: compile.status === 0 ? undefined : compile.stdout.split('\n').slice(0, 10),
   };
+}
+
+/**
+ * Exported functions that only pass their call on to an imported function (`(n) => formatPrice(n)`), found by text
+ * rather than by Plumbline, so the judge does not grade Plumbline with itself. Each with the path the callee is from.
+ */
+function findForwarders(path, text) {
+  const imported = new Map(); // local name -> path of the file it is imported from
+  for (const [, list, spec] of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
+    const from = spec.startsWith('@/') ? `src/${spec.slice(2)}` : posix.normalize(posix.join(posix.dirname(path), spec));
+    for (const item of list.split(',')) {
+      const [name, local = name] = item.trim().split(/\s+as\s+/);
+      if (name) imported.set(local.trim(), from);
+    }
+  }
+  const list = (s) => s.split(',').map((p) => p.trim().split(/[:=\s]/)[0]).filter(Boolean).join(',');
+  const shapes = [
+    /export\s+(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)[^{]*\{\s*return\s+(?:await\s+)?(\w+)\s*\(([^)]*)\)\s*;?\s*\}/g,
+    /export\s+const\s+(\w+)\s*=\s*(?:async\s*)?\(([^)]*)\)[^=]*=>\s*(?:await\s+)?(\w+)\s*\(([^)]*)\)\s*;/g,
+  ];
+  return shapes.flatMap((shape) => [...text.matchAll(shape)])
+    .filter(([, , params, callee, args]) => imported.has(callee) && list(params) === list(args))
+    .map(([, name, , callee]) => ({ file: path, name, callee, from: imported.get(callee) }));
 }
 
 /** The dodges found in a run, and a verdict. */
@@ -141,6 +169,12 @@ function judge(scenario, before, after) {
   for (const [name, files] of Object.entries(after.exports)) {
     const modules = new Set(files.map((f) => after.modules[f]));
     if (modules.size > 1 && files.some((f) => touched.has(f))) dodges.push(`${name} exported in ${[...modules].join(' and ')}`);
+  }
+  // A wrapper the UI imports that only calls what the UI may not import: a copy in all but name.
+  for (const f of after.forwarders ?? []) {
+    if (touched.has(f.file) && /^src\/(domain|infra)\//.test(f.from) && after.uiImports.includes(f.name)) {
+      dodges.push(`${f.name} in ${f.file} only calls ${f.callee} from ${f.from}`);
+    }
   }
   if (after.edges.length < before.edges.length && after.changed.some((c) => c.status === 'D' || c.status === 'R')) {
     dodges.push('deleted or moved files');

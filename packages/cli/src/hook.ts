@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
-import { buildModuleGraph, checkGraph, findConfigFile, findLookalikes, markOrigin, relativeInside, toPosix, type Edge, type Violation } from '@plumbline/core';
+import { buildModuleGraph, checkGraph, findConfigFile, findLookalikes, markOrigin, originAdvice, relativeInside, toPosix, type Edge, type Origin, type Violation } from '@plumbline/core';
 import { gitChanges } from './git.js';
 import { parseCacheFor } from './builds.js';
 import { defaultPlugins, openProject } from './index.js';
@@ -78,6 +78,7 @@ export async function runHook(rootOption?: string, configOption?: string): Promi
     }
 
     const sections: string[] = [];
+    const reported: { origin?: Origin }[] = [];
     for (const [config, files] of groups) {
       const projectRoot = configOption ? root : dirname(config);
       const cache = parseCacheFor(projectRoot); // runs on every edit: parse only what changed since the last one
@@ -90,11 +91,16 @@ export async function runHook(rootOption?: string, configOption?: string): Promi
       for (const file of files) {
         const path = relativeInside(project.root, file)!;
         // Its own imports, and imports of other files that it passes on by re-exporting what they import.
-        const own = describe(violations, (edge) => edge.from === path);
-        const passed = describe(violations, (edge) => edge.from !== path && !!edge.via?.includes(path));
+        const ownEdge = (edge: Edge) => edge.from === path;
+        const passedEdge = (edge: Edge) => edge.from !== path && !!edge.via?.includes(path);
+        const own = describe(violations, ownEdge);
+        const passed = describe(violations, passedEdge);
+        reported.push(...violations.filter((v) => v.edges.some((e) => ownEdge(e) || passedEdge(e))));
         if (own.length) sections.push(`Plumbline: ${path} has imports that break ${configName}:\n${own.join('\n')}`);
         if (passed.length) sections.push(`Plumbline: ${path} passes on imports that break ${configName}:\n${passed.join('\n')}`);
-        const copies = lookalikes.filter((l) => l.file === path || l.edges.some((edge) => edge.from === path)).map((l) => {
+        const copied = lookalikes.filter((l) => l.file === path || l.edges.some((edge) => edge.from === path));
+        reported.push(...copied);
+        const copies = copied.map((l) => {
           const where = l.edges.map((edge) => `${edge.from}:${edge.line} imports '${edge.specifier}'`);
           return `- [${label(l)}] ${l.message}\n  ${where.join('\n  ')}\n  Fix: ${l.fix}`;
         });
@@ -102,10 +108,11 @@ export async function runHook(rootOption?: string, configOption?: string): Promi
       }
     }
     if (sections.length) {
+      const advice = originAdvice(reported)?.replace('the imports in introducedImports', 'the imports the change added');
       writeFileSync(1, JSON.stringify({
         decision: 'block',
-        reason: sections.join('\n\n') + '\nFix the violations this edit introduced (marked introduced, when Git can tell) and report existing ones for '
-          + 'review without fixing them. Do not edit the architecture configuration to make them pass unless the user asks.',
+        reason: sections.join('\n\n') + `\n${advice || 'Fix the violations this edit introduced and report existing ones for review without fixing them.'} `
+          + 'Do not edit the architecture configuration to make them pass unless the user asks.',
       }) + '\n');
     }
     return 0;

@@ -50,6 +50,8 @@ describe('introduced and existing violations', () => {
     ]);
     const text = spawnSync(process.execPath, [bin, 'check'], { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }).stdout;
     expect(text).toContain('error src/ui depends on src/domain, which breaks the rule "UI goes through the application layer" (introduced)');
+    expect(text).toContain('Fix the violations marked introduced, and in them only the imports the change added.');
+    expect(json.advice).toMatch(/^Fix the violations marked introduced, and in them only the imports in introducedImports\./);
   });
 
   it('are marked by the MCP check_rules tool', async () => {
@@ -60,7 +62,14 @@ describe('introduced and existing violations', () => {
     const client = new Client({ name: 'test', version: '0' });
     await Promise.all([server.connect(a), client.connect(b)]);
     const r = await client.callTool({ name: 'check_rules', arguments: { onlyPath: 'src/ui' } });
-    const { violations } = JSON.parse((r.content as { text: string }[])[0]!.text);
+    const { violations, advice } = JSON.parse((r.content as { text: string }[])[0]!.text);
+    expect(advice).toBe('Fix the violations marked introduced, and in them only the imports in introducedImports. Everything else was '
+      + 'there at the last commit: report it and leave it as it is unless the user asks, even when your change could fix it too.');
+    const all = JSON.parse(((await client.callTool({ name: 'check_rules', arguments: {} })).content as { text: string }[])[0]!.text);
+    expect(all.advice).toBe(advice);
+    const scoped = JSON.parse(((await client.callTool({ name: 'check_rules', arguments: { onlyPath: 'src/domain/order.ts' } })).content as { text: string }[])[0]!.text);
+    expect(scoped.advice).toBe('Every violation was there at the last commit: report them and leave them as they are unless the user asks, '
+      + 'even when your change could fix them too.');
     expect(violations).toEqual([expect.objectContaining({
       origin: 'introduced',
       imports: ['src/ui/App.tsx:2 -> src/domain/pricing.ts', 'src/ui/Summary.tsx:1 -> src/domain/pricing.ts'],
@@ -75,6 +84,7 @@ describe('introduced and existing violations', () => {
     const reason: string = JSON.parse(r.stdout).reason;
     expect(reason).toContain('- [error, existing] src/domain (layer 4) depends on src/infra');
     expect(reason).toContain('- [warn, existing] dependency cycle');
+    expect(reason).toContain('Every violation was there at the last commit: report them and leave them as they are unless the user asks');
   });
 
   it('are not marked without a commit to compare with', () => {

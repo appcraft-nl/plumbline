@@ -84,6 +84,126 @@ function bindings(owner: SyntaxNode): [imported: string, local: string][] {
   return [['*', pattern?.type === 'identifier' ? pattern.text : '']];
 }
 
+/** Identifiers by name, once per tree: where a file uses what it binds. */
+const identifiersByTree = new WeakMap<Tree, Map<string, SyntaxNode[]>>();
+function identifiers(root: SyntaxNode, name: string): SyntaxNode[] {
+  let byName = identifiersByTree.get(root.tree);
+  if (!byName) {
+    byName = new Map();
+    for (const id of root.descendantsOfType('identifier')) if (id) byName.set(id.text, [...(byName.get(id.text) ?? []), id]);
+    identifiersByTree.set(root.tree, byName);
+  }
+  return byName.get(name) ?? [];
+}
+
+const same = (a: SyntaxNode | null | undefined, b: SyntaxNode) => a?.startIndex === b.startIndex && a.endIndex === b.endIndex;
+const BINDS = new Set(['namespace_import', 'import_require_clause']);
+
+/**
+ * What a file uses of a module it binds as a whole (`import * as ns`, `const m = require()`): the members it reads
+ * (`ns.a`, `ns.T` in a type), then `*` if it uses the binding any other way or not at all, since then any name may be.
+ */
+function namespaceNames(root: SyntaxNode, local: string): string[] {
+  const members = new Set<string>();
+  let whole = false;
+  let used = false;
+  for (const id of identifiers(root, local)) {
+    const parent = id.parent;
+    if (!parent || BINDS.has(parent.type) || (parent.type === 'variable_declarator' && same(parent.childForFieldName('name'), id))) continue;
+    used = true;
+    const member = parent.type === 'member_expression' && same(parent.childForFieldName('object'), id) ? parent.childForFieldName('property')
+      : parent.type === 'nested_type_identifier' && same(parent.childForFieldName('module'), id) ? parent.childForFieldName('name') : undefined;
+    if (member && member.type !== 'private_property_identifier') members.add(member.text);
+    else whole = true;
+  }
+  return whole || !used ? [...members, '*'] : [...members];
+}
+
+/** A parameter's name (`...rest` for a rest parameter), or undefined for a pattern or a default value. */
+function parameterName(p: SyntaxNode): string | undefined {
+  const pattern = p.type === 'required_parameter' ? p.childForFieldName('pattern') : p.type === 'optional_parameter' ? undefined : p;
+  if (pattern?.type === 'identifier') return pattern.text;
+  if (pattern?.type === 'rest_pattern') {
+    const name = children(pattern)[0];
+    return name?.type === 'identifier' ? `...${name.text}` : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * What a function only passes its call on to: `(a, b) => f(a, b)`, `function g(...xs) { return await m.f(...xs); }`,
+ * or an alias (`const g = f`). The callee as written (an identifier or `ns.member`), else undefined.
+ */
+function forwardedCallee(fn: SyntaxNode): SyntaxNode | undefined {
+  const callee = (node: SyntaxNode | null | undefined) => {
+    if (node?.type === 'identifier') return node;
+    const object = node?.type === 'member_expression' ? node.childForFieldName('object') : undefined;
+    return object?.type === 'identifier' && node!.childForFieldName('property')?.type === 'property_identifier' ? node! : undefined;
+  };
+  if (fn.type === 'identifier' || fn.type === 'member_expression') return callee(fn);
+  if (!['function_declaration', 'function_expression', 'arrow_function'].includes(fn.type)) return undefined;
+  const single = fn.childForFieldName('parameter');
+  const params = single ? [single.text] : children(fn.childForFieldName('parameters')).filter((p) => p.type !== 'comment').map(parameterName);
+  if (params.some((p) => p === undefined)) return undefined;
+  const body = fn.childForFieldName('body');
+  let expr: SyntaxNode | undefined = body ?? undefined;
+  if (body?.type === 'statement_block') {
+    const statements = children(body).filter((s) => s.type !== 'comment');
+    const only = statements.length === 1 ? statements[0]! : undefined;
+    expr = only && (only.type === 'return_statement' || only.type === 'expression_statement') ? children(only)[0] : undefined;
+  }
+  while (expr && (expr.type === 'await_expression' || expr.type === 'parenthesized_expression')) expr = children(expr)[0];
+  if (expr?.type !== 'call_expression') return undefined;
+  const args = children(expr.childForFieldName('arguments')).filter((a) => a.type !== 'comment').map((a) => {
+    if (a.type === 'identifier') return a.text;
+    const spread = a.type === 'spread_element' ? children(a)[0] : undefined;
+    return spread?.type === 'identifier' ? `...${spread.text}` : undefined;
+  });
+  if (args.length !== params.length || args.some((a, i) => a !== params[i])) return undefined;
+  return callee(expr.childForFieldName('function'));
+}
+
+/** Top-level functions (and aliases) with the local name they are declared by. */
+function functionsOf(decl: SyntaxNode): [name: string, fn: SyntaxNode][] {
+  if (decl.type === 'function_declaration') {
+    const name = decl.childForFieldName('name');
+    return name ? [[name.text, decl]] : [];
+  }
+  if (decl.type !== 'lexical_declaration' && decl.type !== 'variable_declaration') return [];
+  return children(decl).filter((d) => d.type === 'variable_declarator').flatMap((d): [string, SyntaxNode][] => {
+    const name = d.childForFieldName('name');
+    const value = d.childForFieldName('value');
+    return name?.type === 'identifier' && value ? [[name.text, value]] : [];
+  });
+}
+
+/**
+ * Exported functions that only pass their call on, by the local name they call: the name each is exported as, and
+ * the member they call when the local is a namespace (`ns.f`).
+ */
+const forwardersByTree = new WeakMap<Tree, Map<string, [exported: string, member: string | undefined][]>>();
+function forwarders(root: SyntaxNode): Map<string, [exported: string, member: string | undefined][]> {
+  let out = forwardersByTree.get(root.tree);
+  if (out) return out;
+  out = new Map();
+  const exported = localExports(root);
+  for (const stmt of children(root)) {
+    const inline = stmt.type === 'export_statement';
+    const decl = inline ? (sourceless(stmt) && !isDefault(stmt) ? stmt.childForFieldName('declaration') : null) : stmt;
+    if (!decl) continue;
+    for (const [name, fn] of functionsOf(decl)) {
+      const names = inline ? [name] : exported.get(name) ?? [];
+      const callee = names.length ? forwardedCallee(fn) : undefined;
+      if (!callee) continue;
+      const [local, member] = callee.type === 'identifier'
+        ? [callee.text, undefined] : [callee.childForFieldName('object')!.text, callee.childForFieldName('property')!.text];
+      out.set(local, [...(out.get(local) ?? []), ...names.map((as): [string, string | undefined] => [as, member])]);
+    }
+  }
+  forwardersByTree.set(root.tree, out);
+  return out;
+}
+
 /** Import refs with the names each import brings in and exports again. */
 export function namedImports(match: QueryMatch, root: SyntaxNode): ImportRef[] {
   const refs = defaultToImports(match);
@@ -103,7 +223,13 @@ export function namedImports(match: QueryMatch, root: SyntaxNode): ImportRef[] {
     const bound = bindings(owner);
     const exported = localExports(root);
     const reexportAs = bound.flatMap(([imported, local]) => (exported.get(local) ?? []).map((as): [string, string] => [as, imported]));
-    return { ...ref, names: bound.map(([imported]) => imported), ...(reexportAs.length ? { reexportAs } : {}) };
+    const names = bound.flatMap(([imported, local]) => (imported === '*' && local ? namespaceNames(root, local) : [imported]));
+    const forwarded = forwarders(root);
+    const forwardedAs = bound.flatMap(([imported, local]) => (forwarded.get(local) ?? []).flatMap(([as, member]): [string, string][] => {
+      if (imported === '*') return member ? [[as, member]] : [];
+      return member ? [] : [[as, imported]];
+    }));
+    return { ...ref, names, ...(reexportAs.length ? { reexportAs } : {}), ...(forwardedAs.length ? { forwardedAs } : {}) };
   });
 }
 

@@ -25,3 +25,19 @@ export function markOrigin<T extends { edges: Edge[] }>(item: T, changes: Change
   if (introducedEdges.length) return { ...item, origin: 'introduced', introducedEdges };
   return { ...item, origin: files.some((file) => changes.has(file)) ? 'introduced' : 'existing' };
 }
+
+/**
+ * What to do with marked violations, to show next to the marks: an agent that reads `origin: "existing"` still tends
+ * to fix existing violations its change could fix too, unless told so where it reads them. Undefined without marks.
+ */
+export function originAdvice(items: readonly { origin?: Origin }[]): string | undefined {
+  if (items.some((v) => v.origin === 'introduced')) {
+    return 'Fix the violations marked introduced, and in them only the imports in introducedImports. Everything else was '
+      + 'there at the last commit: report it and leave it as it is unless the user asks, even when your change could fix it too.';
+  }
+  if (items.some((v) => v.origin === 'existing')) {
+    return 'Every violation was there at the last commit: report them and leave them as they are unless the user asks, '
+      + 'even when your change could fix them too.';
+  }
+  return undefined;
+}

@@ -8,6 +8,7 @@ The live dependency structure matrix of [Plumbline](../../README.md) inside VS C
 - "by uses" weighs cells by references instead of imports, counted by the installed language extensions (see
   "Known limits" in the main README).
 - Violations appear in the Problems panel, on the import that causes them; for a cycle, on the imports to remove.
+  Look-alikes (a name imported from a possible copy of a file the importer may not use) appear as warnings there too.
 - Agents in VS Code get the Plumbline MCP server for each root, with no `.mcp.json`.
 
 ## Build and install

@@ -21,6 +21,8 @@ export interface Edge {
   names?: string[];
   /** Imported names the importing file exports again (see `ImportRef.reexportAs`). */
   reexportAs?: [exported: string, imported: string][];
+  /** Exported functions of the importing file that only call an imported name (see `ImportRef.forwardedAs`). */
+  forwardedAs?: [exported: string, imported: string][];
   /**
    * Pass-through files the import goes through to reach `to`, in order; the first is what it imports. Only on the
    * edges that rules are checked against (`ModuleGraph.forwarded`), never on a file's own edges.
@@ -244,6 +246,7 @@ export class Project {
       if (targets.length === 0 && !ref.reference) f.external.push(ref);
       const extra = {
         ...(ref.reexport ? { reexport: true } : {}), ...(ref.names ? { names: ref.names } : {}), ...(ref.reexportAs ? { reexportAs: ref.reexportAs } : {}),
+        ...(ref.forwardedAs ? { forwardedAs: ref.forwardedAs } : {}),
       };
       for (const to of new Set(targets)) f.edges.push({ from: f.path, to, specifier: ref.specifier, line: ref.line, ...extra });
     }

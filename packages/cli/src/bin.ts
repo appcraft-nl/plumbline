@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
-  buildDsm, checkImport, dependencies, findConfigFile, findLookalikes, formatEdge, markOrigin, watchProject, type DsmCell, type DsmNode,
+  buildDsm, checkImport, dependencies, describePassedOn, findConfigFile, findLookalikes, formatEdge, markOrigin, originAdvice, watchProject, type DsmCell, type DsmNode,
 } from '@plumbline/core';
 import { gitChanges } from './git.js';
 import { openProject } from './index.js';
@@ -24,7 +24,7 @@ Commands
   report                  Write an interactive HTML matrix (-o file, default plumbline-report.html)
   watch                   Keep the matrix live in the browser at http://127.0.0.1:<port>
   deps <target>           Who depends on a file or folder (--out: what it depends on)
-  can-import <from> <to>  May <from> import <to>? Exits 1 if not
+  can-import <from> <to>  May <from> import <to>? Exits 1 if not (--names a,b: what the import names)
   init                    Write a starter architecture.yml from the current structure
   hook                    Read a Codex or Claude Code PostToolUse event from stdin and report violations
   mcp                     Run the MCP server on stdio (stays live while files change)
@@ -41,6 +41,7 @@ Options
       --open / --no-open  watch: open the page in the browser (default: only with --detach)
       --stop              watch: stop the background server for this root
       --out               deps: show outgoing dependencies
+      --names <a,b>       can-import: names the import brings in, followed through re-exports
 `;
 
 async function main(argv: string[]): Promise<number> {
@@ -60,6 +61,7 @@ async function main(argv: string[]): Promise<number> {
       open: { type: 'boolean' },
       'no-open': { type: 'boolean' },
       stop: { type: 'boolean' },
+      names: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -124,7 +126,8 @@ async function main(argv: string[]): Promise<number> {
       const lookalikes = findLookalikes(project).map((l) => markOrigin(l, changes, [l.file]));
       const failing = [...violations, ...lookalikes].filter((v) => v.severity === 'error' || values.strict);
       if (format === 'json') {
-        console.log(JSON.stringify({ stats: dsm.stats, violations, lookalikes, hints: dsm.hints }, null, 2));
+        const advice = originAdvice([...violations, ...lookalikes]);
+        console.log(JSON.stringify({ stats: dsm.stats, ...(advice ? { advice } : {}), violations, lookalikes, hints: dsm.hints }, null, 2));
       } else if (format === 'github') {
         for (const v of violations) {
           const level = v.severity === 'error' ? 'error' : 'warning';
@@ -146,6 +149,8 @@ async function main(argv: string[]): Promise<number> {
         const errors = dsm.stats.errors;
         const warnings = dsm.stats.warnings + lookalikes.length;
         console.log(errors || warnings ? `\n${errors} error(s), ${warnings} warning(s) in ${dsm.stats.files} files` : `No violations in ${dsm.stats.files} files.`);
+        const advice = originAdvice([...violations, ...lookalikes]);
+        if (advice) console.log(advice.replace('the imports in introducedImports', 'the imports the change added'));
       }
       return failing.length ? 1 : 0;
     }
@@ -179,12 +184,15 @@ async function main(argv: string[]): Promise<number> {
     case 'can-import': {
       const [from, to] = args;
       if (!from || !to) throw new Error('can-import needs <from> and <to>');
-      const r = checkImport(project, from, to);
+      const names = values.names?.split(',').map((n) => n.trim()).filter(Boolean);
+      const r = checkImport(project, from, to, undefined, names);
       if (values.json) console.log(JSON.stringify(r, null, 2));
       else {
         console.log(r.allowed ? `yes: ${r.from} may depend on ${r.to}` : red(`no: ${r.from} must not depend on ${r.to}`));
         for (const v of r.violations) printViolation(v);
         if (r.wouldCreateCycle) console.log(yellow(`creates a cycle: ${r.wouldCreateCycle.join(' -> ')}`));
+        const passedOn = describePassedOn(r);
+        if (passedOn) console.log(yellow(`but: ${passedOn}`));
       }
       return r.allowed ? 0 : 1;
     }

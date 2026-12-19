@@ -1,6 +1,6 @@
 // Violations as problems at the imports behind them, for the Problems panel. No `vscode` import, so it can be
 // unit-tested; diagnostics.ts turns these into VS Code diagnostics.
-import type { Severity, Violation } from '@plumbline/core';
+import type { Lookalike, Severity, Violation } from '@plumbline/core';
 
 /** One import to flag: where it is, what it imports, and what to tell. */
 export interface ImportProblem {
@@ -11,8 +11,10 @@ export interface ImportProblem {
   specifier: string;
   /** The imported file, relative to the root. */
   target: string;
+  /** For a look-alike: the file it looks like a copy of. */
+  original?: string;
   severity: Severity;
-  kind: Violation['kind'];
+  kind: Violation['kind'] | 'lookalike';
   message: string;
 }
 
@@ -27,6 +29,14 @@ export function importProblems(violations: readonly Violation[]): ImportProblem[
     const edges = v.kind === 'cycle' ? (v.breakAt ?? []).flatMap((b) => b.edges) : v.edges;
     return edges.map((e) => ({ file: e.from, line: e.line, specifier: e.specifier, target: e.to, severity: v.severity, kind: v.kind, message }));
   });
+}
+
+/** A warning per import of a look-alike: the copy may stand in for a file the importer may not import. */
+export function lookalikeProblems(lookalikes: readonly Lookalike[]): ImportProblem[] {
+  return lookalikes.flatMap((l) => l.edges.map((e) => ({
+    file: e.from, line: e.line, specifier: e.specifier, target: e.to, original: l.original,
+    severity: l.severity, kind: 'lookalike' as const, message: `${l.message}\nFix: ${l.fix}`,
+  })));
 }
 
 /** The columns [start, end) of `specifier` in an import's line; the line without its indentation if it isn't there. */
