@@ -39,7 +39,7 @@ export async function watch(o: WatchOptions): Promise<never> {
     key: serverKey(o),
     code: builds(),
     port: o.port,
-    page: () => (html ??= renderHtml(dsm, { live: true })),
+    page: () => (html ??= renderHtml(dsm, { host: 'live' })),
     handle(req, res, url) {
       if (url.pathname === '/open-file') {
         openFile(req, res, project.root, project.files, url.searchParams.get('path'));

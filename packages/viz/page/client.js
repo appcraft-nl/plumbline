@@ -18,6 +18,11 @@
   /** @type {'live' | 'reconnecting' | null} */
   let liveStatus = null;
   const storageKey = 'plumbline:folders:' + dsm.root;
+  /** Where folder choices are kept: the host's storage (a VS Code webview's state), else localStorage. */
+  const storage = window.livePage?.storage ?? {
+    /** @param {string} key */ get: function (key) { return localStorage.getItem(key); },
+    /** @param {string} key @param {string} value */ set: function (key, value) { localStorage.setItem(key, value); },
+  };
   const expanded = readExpansion();
   /** @type {VisibleNode[]} */
   let visible = [];
@@ -32,7 +37,7 @@
     /** @type {Map<string, boolean>} */
     const choices = new Map();
     try {
-      const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      const saved = JSON.parse(storage.get(storageKey) || '[]');
       if (Array.isArray(saved)) saved.forEach(function (item) {
         if (Array.isArray(item) && typeof item[0] === 'string' && typeof item[1] === 'boolean') choices.set(item[0], item[1]);
       });
@@ -124,7 +129,7 @@
       expanded.set(node.path, !entry.open);
       node = node.children.length === 1 && node.children[0].kind === 'folder' ? node.children[0] : null;
     } while (node);
-    try { localStorage.setItem(storageKey, JSON.stringify(Array.from(expanded))); } catch { /* Optional persistence. */ }
+    try { storage.set(storageKey, JSON.stringify(Array.from(expanded))); } catch { /* Optional persistence. */ }
     render();
     const next = visible.findIndex(function (item) { return item.node.path === path; });
     const button = matrix.querySelector((fromColumn ? 'thead' : 'tbody') + ' button[data-folder="' + next + '"]');

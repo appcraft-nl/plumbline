@@ -2,7 +2,7 @@
 //   livePage.on(event, fn)   fn(data) for each value the server publishes as `event`, the latest one first
 //   livePage.onStatus(fn)    fn('live' | 'reconnecting') when the connection changes
 // The page reloads when it reconnects to a server with another version (a rebuild or other arguments), so it gets that
-// server's HTML too. Plain ES2017 that browsers run as is; inlined by renderHtml({ live: true }).
+// server's HTML too. Plain ES2017 that browsers run as is; inlined by renderHtml({ host: 'live' }).
 // @ts-check
 (function () {
   const source = new EventSource('/events');

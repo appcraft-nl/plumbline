@@ -2,28 +2,28 @@
 import * as vscode from 'vscode';
 import { basename } from 'node:path';
 import type { LiveProject } from './live-project.js';
+import { MatrixPanels, type PanelReport } from './matrix-panels.js';
 import { WorkspaceRoots } from './workspace-roots.js';
 
 /** What activate() returns, for other extensions and the VSIX test. */
 export interface PlumblineApi {
   /** The open projects, once scanned: root and stats. */
   roots(): Promise<{ root: string; files: number; errors: number; warnings: number }[]>;
+  /** The open matrix panels: whether their page has loaded, and the script errors it reported. */
+  panels(): PanelReport[];
 }
 
 export function activate(context: vscode.ExtensionContext): PlumblineApi {
   const log = vscode.window.createOutputChannel('Plumbline', { log: true });
   const roots = new WorkspaceRoots(log);
-  context.subscriptions.push(log, roots);
+  const panels = new MatrixPanels(roots, log);
+  context.subscriptions.push(log, roots, panels);
   void roots.refresh();
 
   context.subscriptions.push(
     vscode.commands.registerCommand('plumbline.showMatrix', async () => {
       const project = await pickProject(roots);
-      if (!project) return;
-      const s = project.dsm.stats;
-      void vscode.window.showInformationMessage(
-        `Plumbline: ${basename(project.root)} has ${s.files} files, ${s.errors} errors and ${s.warnings} warnings.`,
-      );
+      if (project) panels.show(project);
     }),
   );
 
@@ -31,6 +31,7 @@ export function activate(context: vscode.ExtensionContext): PlumblineApi {
     async roots() {
       return (await roots.list()).map((p) => ({ root: p.root, ...pick(p.dsm.stats) }));
     },
+    panels: () => panels.list(),
   };
 }
 

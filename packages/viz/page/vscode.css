@@ -1,0 +1,19 @@
+/* In a VS Code webview: the page takes its colours and fonts from the editor's theme. VS Code sets the --vscode-*
+   variables and a vscode-light, vscode-dark or vscode-high-contrast class on body; body wins over :root and its
+   prefers-color-scheme colours. */
+body{
+--bg:var(--vscode-editor-background);--panel:var(--vscode-sideBar-background,var(--vscode-editor-background));
+--ink:var(--vscode-foreground);--muted:var(--vscode-descriptionForeground);
+--line:var(--vscode-panel-border,var(--vscode-widget-border,var(--vscode-editorGroup-border)));
+--dep:var(--vscode-textLink-foreground);--warn:var(--vscode-editorWarning-foreground);--err:var(--vscode-editorError-foreground);
+--live:var(--vscode-testing-iconPassed,var(--vscode-charts-green));--hl:var(--vscode-list-hoverBackground);
+--diag:var(--vscode-editorWidget-background,var(--vscode-editor-background));
+padding:0;color:var(--ink);background:var(--bg);font-family:var(--vscode-font-family);font-size:var(--vscode-font-size)}
+header{padding-block:12px}
+.toolbar input[type=search]{background:var(--vscode-input-background);color:var(--vscode-input-foreground);border-color:var(--vscode-input-border,var(--line))}
+.toolbar input[type=search]:focus{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+button:focus-visible{outline-color:var(--vscode-focusBorder)}
+.edges{font-family:var(--vscode-editor-font-family)}
+.tag{color:var(--vscode-editor-background)}
+body.vscode-high-contrast td.sel{outline-color:var(--vscode-contrastActiveBorder)!important}
+body.vscode-high-contrast .matrix-wrap,body.vscode-high-contrast .panel{border-color:var(--vscode-contrastBorder)}

@@ -28,7 +28,8 @@ try {
     vscodeExecutablePath,
     extensionDevelopmentPath: join(here, 'test-vsix'),
     extensionTestsPath: join(here, 'test-vsix/run.cjs'),
-    extensionTestsEnv: { PLUMBLINE_EXPECT: JSON.stringify(expected) },
+    // PLUMBLINE_PAUSE_MS keeps the window open after the checks, to look at it.
+    extensionTestsEnv: { PLUMBLINE_EXPECT: JSON.stringify(expected), PLUMBLINE_PAUSE_MS: process.env.PLUMBLINE_PAUSE_MS ?? '' },
     launchArgs: [workspace, ...profile, '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes'],
   });
   console.log(`VSIX ok: ${stats.files} files in ${workspace}`);

@@ -28,7 +28,8 @@
     "workspaceContains:**/architecture.yml",
     "workspaceContains:**/architecture.yaml",
     "workspaceContains:**/plumbline.yml",
-    "workspaceContains:**/plumbline.yaml"
+    "workspaceContains:**/plumbline.yaml",
+    "onWebviewPanel:plumbline.matrix"
   ],
   "contributes": {
     "commands": [

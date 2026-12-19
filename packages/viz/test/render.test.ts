@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Dsm } from '@plumbline/core';
-import { renderHtml } from '../src/index.js';
+import { renderHtml, type PageHost } from '../src/index.js';
 const dsm: Dsm = {
   root: '/example', generatedAt: 't', stats: { files: 1, folders: 0, dependencies: 0, externalImports: 0, errors: 0, warnings: 0 },
   nodes: [{ path: 'ui</script><b>', kind: 'file', children: [], files: 1 }], cells: [], violations: [], cycles: [], hints: [],
@@ -10,15 +10,18 @@ const dsm: Dsm = {
 
 const pageFile = (name: string) => readFileSync(new URL(`../page/${name}`, import.meta.url), 'utf8');
 /** The page's inline scripts, unescaped. */
-const scripts = (html: string) => [...html.matchAll(/<script>\n([\s\S]*?)<\/script>/g)].map((m) => m[1].replaceAll('\\u003c', '<'));
+const scripts = (html: string) => [...html.matchAll(/<script[^>]*>\n([\s\S]*?)<\/script>/g)].map((m) => m[1].replaceAll('\\u003c', '<'));
 
 const windows: Window[] = [];
 afterEach(async () => {
   for (const w of windows.splice(0)) await w.happyDOM.close();
 });
 
-/** The rendered page in a real DOM (happy-dom), its scripts run, with fetch and the live event stream stubbed. */
-function renderPage(data: Dsm, live = false) {
+/**
+ * The rendered page in a real DOM (happy-dom), its scripts run, with fetch, the live event stream and the VS Code
+ * webview API stubbed. `vscodeState` is what the webview's getState() returns at first.
+ */
+function renderPage(data: Dsm, live = false, { host = live ? 'live' : 'static', vscodeState }: { host?: PageHost; vscodeState?: unknown } = {}) {
   const window = new Window({
     url: 'http://127.0.0.1/',
     settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true },
@@ -29,13 +32,19 @@ function renderPage(data: Dsm, live = false) {
   const fetch = vi.fn(async () => ({ ok: true }));
   const streams = new Map<string, (event: { data: string }) => void>();
   const reload = vi.fn();
+  const vscode = { state: vscodeState, posted: [] as unknown[] };
   Object.assign(window, {
+    acquireVsCodeApi: () => ({
+      getState: () => vscode.state,
+      setState: (state: unknown) => { vscode.state = state; },
+      postMessage: (message: unknown) => vscode.posted.push(message),
+    }),
     fetch,
     EventSource: class { addEventListener(type: string, fn: (event: { data: string }) => void) { streams.set(type, fn); } },
   });
   Object.defineProperty(window.location, 'reload', { value: reload });
   const { document } = window;
-  document.write(renderHtml(data, { live }));
+  document.write(renderHtml(data, { host, nonce: host === 'vscode' ? 'n0nce+/=' : undefined }));
 
   const $ = (selector: string) => {
     const element = document.querySelector(selector);
@@ -47,7 +56,7 @@ function renderPage(data: Dsm, live = false) {
   const handle = $('#sidebar-resize');
   const has = (selector: string, name: string) => $('#matrix ' + selector).classList.contains(name);
   return {
-    window, document, matrix, detail, handle, fetch, reload, $, has,
+    window, document, matrix, detail, handle, fetch, reload, vscode, $, has,
     /** Every element of column `col` carries `name`. */
     column: (col: number, name: string) => [...matrix.querySelectorAll(`[data-col="${col}"]`)].every((el) => el.classList.contains(name)),
     sidebarWidth: () => $('#matrix-layout').style.getPropertyValue('--sidebar-width'),
@@ -73,6 +82,8 @@ function renderPage(data: Dsm, live = false) {
       window.dispatchEvent(new window.Event('resize'));
     },
     send: (event: string, value: unknown) => streams.get(event)!({ data: JSON.stringify(value) }),
+    /** A message from the VS Code extension to its webview. */
+    post: (message: unknown) => window.dispatchEvent(new window.MessageEvent('message', { data: message }) as unknown as Event),
   };
 }
 
@@ -89,9 +100,52 @@ describe('renderHtml', () => {
   });
 
   it('adds the live client before the page script when served live', () => {
-    const inlined = scripts(renderHtml(dsm, { live: true }));
+    const inlined = scripts(renderHtml(dsm, { host: 'live' }));
     expect(inlined.indexOf(pageFile('live.js'))).toBeGreaterThan(-1);
     expect(inlined.indexOf(pageFile('live.js'))).toBeLessThan(inlined.indexOf(pageFile('client.js')));
+  });
+
+  it('gives a VS Code webview a Content Security Policy that allows only its own nonce', () => {
+    const html = renderHtml(dsm, { host: 'vscode', nonce: 'abc+/=' });
+    const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/)?.[1];
+    expect(csp).toBe("default-src 'none'; script-src 'nonce-abc+/='; style-src 'nonce-abc+/='; style-src-attr 'unsafe-inline'");
+    const tags = [...html.matchAll(/<(script|style)\b[^>]*>/g)].map((m) => m[0]);
+    expect(tags).toHaveLength(4); // styles, data, vscode.js, client.js
+    expect(tags.every((tag) => tag.includes(' nonce="abc+/="'))).toBe(true);
+    expect(html).toContain(pageFile('vscode.css'));
+    expect(scripts(html)).toContain(pageFile('vscode.js'));
+    expect(scripts(html)).not.toContain(pageFile('live.js'));
+  });
+
+  it('refuses a VS Code page without a nonce, or a nonce that could leave its attribute', () => {
+    expect(() => renderHtml(dsm, { host: 'vscode' })).toThrow(/nonce/);
+    expect(() => renderHtml(dsm, { host: 'vscode', nonce: 'a" onload="x' })).toThrow(/nonce/);
+    expect(renderHtml(dsm)).not.toMatch(/Content-Security-Policy|nonce|--vscode-/);
+  });
+
+  it('follows the matrix the VS Code extension posts, after telling it the page is ready', () => {
+    const { vscode, post, matrix, $ } = renderPage(dsm, false, { host: 'vscode' });
+    expect(vscode.posted).toEqual([{ type: 'ready' }]);
+    expect(vscode.state).toEqual({ root: '/example' }); // tells the extension what a restored panel shows
+    expect($('#stats').textContent).toContain('live');
+    post({ event: 'dsm', data: { ...dsm, nodes: [{ path: 'next.ts', kind: 'file', children: [], files: 1 }] } });
+    expect(matrix.innerHTML).toContain('next.ts');
+    post({ type: 'something else' });
+    expect(matrix.innerHTML).toContain('next.ts');
+  });
+
+  it('keeps folder choices in the VS Code webview state, where a restored panel finds them', () => {
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [{ path: 'src', kind: 'folder', files: 1, children: [{ path: 'src/index.ts', kind: 'file', children: [], files: 1 }] }],
+    };
+    const first = renderPage(tree, false, { host: 'vscode' });
+    first.click('#matrix thead button[data-folder="0"]');
+    expect(first.vscode.state).toEqual({ root: '/example', 'plumbline:folders:/example': '[["src",false]]' });
+    expect(first.storage().getItem('plumbline:folders:/example')).toBeNull();
+
+    const restored = renderPage(tree, false, { host: 'vscode', vscodeState: first.vscode.state });
+    expect(restored.matrix.innerHTML).not.toContain('index.ts');
   });
 
   it('carries the data to the page unchanged', () => {
