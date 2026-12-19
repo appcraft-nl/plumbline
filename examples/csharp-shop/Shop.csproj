@@ -1,4 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- One assembly, one folder per layer: the compiler accepts any reference
+       between folders, so architecture.yml is what keeps the layers apart. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
