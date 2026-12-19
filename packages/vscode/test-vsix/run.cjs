@@ -1,7 +1,34 @@
 // Runs inside VS Code (scripts/test-vsix.mjs): activates the installed Plumbline VSIX on the opened example and checks
 // that it scanned it. A thrown error fails the run.
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
 const vscode = require('vscode');
+
+/** Starts an MCP stdio server, initializes it and returns the names of its tools. */
+function listTools({ command, args, env }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'inherit'] });
+    const timer = setTimeout(() => { child.kill(); reject(new Error('the MCP server did not answer')); }, 20000);
+    let buffer = '';
+    const send = (message) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+    child.on('error', reject);
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      for (let i; (i = buffer.indexOf('\n')) !== -1; buffer = buffer.slice(i + 1)) {
+        const message = JSON.parse(buffer.slice(0, i));
+        if (message.id === 1) {
+          send({ method: 'notifications/initialized' });
+          send({ id: 2, method: 'tools/list' });
+        } else if (message.id === 2) {
+          clearTimeout(timer);
+          child.kill();
+          resolve(message.result.tools.map((t) => t.name));
+        }
+      }
+    });
+    send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test-vsix', version: '0' } } });
+  });
+}
 
 const sortBy = (list) => [...list].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
@@ -23,6 +50,13 @@ exports.run = async function run() {
     })));
   console.log('Plumbline problems:', reported.length);
   assert.deepEqual(sortBy(reported), sortBy(problems));
+
+  // MCP: the server provided for the root starts as VS Code would start it, and lists Plumbline's tools.
+  const servers = await api.mcpServers();
+  assert.deepEqual(servers.map((s) => s.label), ['Plumbline: ts-shop']);
+  const tools = await listTools(servers[0]);
+  console.log('Plumbline MCP tools:', tools.join(', '));
+  assert.ok(tools.includes('can_import'), 'the MCP server offers can_import');
 
   // The matrix panel: its page loads under the webview's Content Security Policy and reports no errors.
   await vscode.commands.executeCommand('plumbline.showMatrix');

@@ -119,6 +119,9 @@ args = ["mcp", "-C", "/absolute/path/to/your/project"]
 
 Replace the example path with the absolute path to the target repository and restart the agent.
 
+**VS Code** — with the Plumbline extension installed (see [Development](#development)), agents in VS Code get a
+`Plumbline: <folder>` server for every folder with an architecture file, without an `.mcp.json` or anything on PATH.
+
 Tools: `get_architecture`, `can_import`, `check_rules`, `get_dsm`, `who_depends_on`, `dependencies_of`, `find_cycles`.
 The server watches the repo, and applies pending file changes before each answer, so an agent sees the import it just wrote.
 [`skill/plumbline/SKILL.md`](skill/plumbline/SKILL.md) tells an agent when to call which tool, with the CLI as fallback. The `init` and `check`

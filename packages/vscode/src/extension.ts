@@ -4,6 +4,7 @@ import { basename } from 'node:path';
 import { Diagnostics } from './diagnostics.js';
 import type { LiveProject } from './live-project.js';
 import { MatrixPanels, type PanelReport } from './matrix-panels.js';
+import { McpServers } from './mcp-servers.js';
 import { WorkspaceRoots } from './workspace-roots.js';
 
 /** What activate() returns, for other extensions and the VSIX test. */
@@ -12,13 +13,16 @@ export interface PlumblineApi {
   roots(): Promise<{ root: string; files: number; errors: number; warnings: number }[]>;
   /** The open matrix panels: whether their page has loaded, and the script errors it reported. */
   panels(): PanelReport[];
+  /** The MCP servers the extension provides to VS Code, one per root. */
+  mcpServers(): Promise<{ label: string; command: string; args: string[]; env: Record<string, string | number | null> }[]>;
 }
 
 export function activate(context: vscode.ExtensionContext): PlumblineApi {
   const log = vscode.window.createOutputChannel('Plumbline', { log: true });
   const roots = new WorkspaceRoots(log);
   const panels = new MatrixPanels(roots, log);
-  context.subscriptions.push(log, roots, panels, new Diagnostics(roots));
+  const mcp = new McpServers(roots, context.extension.packageJSON.version);
+  context.subscriptions.push(log, roots, panels, new Diagnostics(roots), mcp);
   void roots.refresh();
 
   context.subscriptions.push(
@@ -33,6 +37,9 @@ export function activate(context: vscode.ExtensionContext): PlumblineApi {
       return (await roots.list()).map((p) => ({ root: p.root, ...pick(p.dsm.stats) }));
     },
     panels: () => panels.list(),
+    async mcpServers() {
+      return (await mcp.definitions()).map(({ label, command, args, env }) => ({ label, command, args, env }));
+    },
   };
 }
 

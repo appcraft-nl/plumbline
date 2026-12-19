@@ -38,6 +38,12 @@
         "title": "Show Dependency Matrix",
         "category": "Plumbline"
       }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "plumbline.mcp",
+        "label": "Plumbline"
+      }
     ]
   },
   "scripts": {

@@ -3,7 +3,10 @@
 The live dependency structure matrix of [Plumbline](../../README.md) inside VS Code, for every folder with an
 `architecture.yml`.
 
-- **Plumbline: Show Dependency Matrix** opens the matrix of a project root.
+- **Plumbline: Show Dependency Matrix** opens the matrix of a project root beside the editor. It follows every change,
+  reveals the active editor's file, and its pencil buttons open files, at the import's line where there is one.
+- Violations appear in the Problems panel, on the import that causes them; for a cycle, on the imports to remove.
+- Agents in VS Code get the Plumbline MCP server for each root, with no `.mcp.json`.
 
 ## Build and install
 
