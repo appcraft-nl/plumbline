@@ -1,5 +1,5 @@
 import { extname, resolve } from 'node:path';
-import { buildModuleGraph, type ModuleGraph } from './graph.js';
+import { buildModuleGraph, reexported, type ModuleGraph } from './graph.js';
 import { containsPath, FALLBACK_DEPTH, moduleOf } from './modules.js';
 import { relativeInside } from './posix.js';
 import type { Project } from './project.js';
@@ -77,6 +77,11 @@ export function checkImport(project: Project, source: string, target: string, gr
         if (back) wouldCreateCycle = [a, ...back];
       }
     }
+  }
+  // Importing a pass-through file is importing what it re-exports.
+  if (project.files.get(to)?.passThrough) {
+    const ends = new Set(reexported(project, to).map(({ file }) => project.moduleOf(file)));
+    for (const a of fromPaths) for (const c of ends) if (!toPaths.includes(c)) violations.push(...checkPair(project.config, a, c, [], [to]));
   }
   return {
     allowed: !violations.some((v) => v.severity === 'error') && !(wouldCreateCycle && project.config.cycles === 'error'),

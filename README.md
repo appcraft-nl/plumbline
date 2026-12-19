@@ -238,6 +238,13 @@ Build output, dot folders and common test files are skipped by default. Each lan
 such as `*.test.ts`, `*_test.go`, `test_*.py`, `*Test.java`, `*_spec.rb`, and files under `test/`, `tests/` and
 `spec/`. Cycles between architecture paths warn by default. `check` and MCP `get_architecture` point out rules already covered by layers for the scanned paths.
 
+A file that only re-exports (TypeScript and JavaScript files with nothing but `export … from` statements) is not a
+boundary. Importing it counts as importing what it re-exports, so `src/ui` can't get past the rule above with an
+`src/app/pricing.ts` that only says `export { formatPrice } from '../domain/pricing'`. The violation names the chain
+(`src/ui/App.tsx:2 -> src/app/pricing.ts -> src/domain/pricing.ts`) and marks the cell of the import to change. A file
+with any code of its own, such as a facade or a barrel that adds a function, stays a boundary. The matrix and cycles
+count direct imports only. This always applies: there is no switch to turn it off.
+
 Unknown keys are errors (with the closest known key suggested), so a typo can't silently switch a check off. A file
 with a higher `version` than this Plumbline reads is refused rather than half-applied. The first line points editors
 with YAML language support (VS Code's YAML extension, JetBrains IDEs, Zed, Neovim) at the JSON Schema in
@@ -335,6 +342,7 @@ the CLI commands and options are kept compatible where possible.
 
 1. VS Code extension: hosts the core, renders the matrix in a webview, jump to code, LSP-weighted cells, registers the MCP server.
 2. Team tier: history and trends, PR comments, multi-repo views.
+3. Pass-through re-exports in more languages: Python `__init__.py` files that only re-export (`from .x import *`), Rust `pub use`.
 
 ## Development
 

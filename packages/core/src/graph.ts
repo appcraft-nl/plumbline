@@ -7,6 +7,12 @@ export interface ModuleGraph {
   modules: string[];
   /** from module -> to module -> edges (file-level evidence). Self-dependencies are left out. */
   deps: Map<string, Map<string, Edge[]>>;
+  /**
+   * Dependencies that imports of pass-through files carry on to what those files re-export, as edges with `via`.
+   * Rules hold for these as for `deps`; the matrix and cycles go by `deps` alone. Pairs equal to the import's own
+   * (the re-export stays in the imported path) are left out.
+   */
+  forwarded?: Map<string, Map<string, Edge[]>>;
   /** Number of files per module. */
   sizes: Map<string, number>;
 }
@@ -14,19 +20,47 @@ export interface ModuleGraph {
 export function buildModuleGraph(project: Project): ModuleGraph {
   const sizes = new Map<string, number>();
   const deps = new Map<string, Map<string, Edge[]>>();
+  const forwarded = new Map<string, Map<string, Edge[]>>();
   for (const f of project.files.values()) {
     sizes.set(f.module, (sizes.get(f.module) ?? 0) + 1);
     for (const e of f.edges) {
       const to = project.moduleOf(e.to);
-      if (to === f.module) continue;
-      let row = deps.get(f.module);
-      if (!row) deps.set(f.module, (row = new Map()));
-      let list = row.get(to);
-      if (!list) row.set(to, (list = []));
-      list.push(e);
+      if (to !== f.module) add(deps, f.module, to, e);
+      if (!project.files.get(e.to)?.passThrough) continue;
+      for (const { file, via } of reexported(project, e.to)) {
+        const end = project.moduleOf(file);
+        if (end !== f.module && end !== to) add(forwarded, f.module, end, { ...e, to: file, via: [e.to, ...via] });
+      }
     }
   }
-  return { modules: [...sizes.keys()].sort(), deps, sizes };
+  return { modules: [...sizes.keys()].sort(), deps, sizes, forwarded };
+}
+
+function add(map: Map<string, Map<string, Edge[]>>, from: string, to: string, edge: Edge): void {
+  let row = map.get(from);
+  if (!row) map.set(from, (row = new Map()));
+  let list = row.get(to);
+  if (!list) row.set(to, (list = []));
+  list.push(edge);
+}
+
+/**
+ * The files a pass-through file forwards its importers to: what it re-exports, followed through further pass-through
+ * files (each once, so re-export cycles end). `via` lists the pass-through files after the first one, in order.
+ */
+export function reexported(project: Project, passThrough: string): { file: string; via: string[] }[] {
+  const out = new Map<string, string[]>();
+  const seen = new Set([passThrough]);
+  const visit = (path: string, via: string[]) => {
+    for (const { to, reexport } of project.files.get(path)?.edges ?? []) {
+      if (!reexport || seen.has(to)) continue;
+      seen.add(to);
+      if (project.files.get(to)?.passThrough) visit(to, [...via, to]);
+      else out.set(to, via);
+    }
+  };
+  visit(passThrough, []);
+  return [...out].map(([file, via]) => ({ file, via }));
 }
 
 /** Cell weight: number of distinct import statements from the row module into the column module. */

@@ -10,13 +10,20 @@ export interface ParseCache {
   set(path: string, hash: string, parsed: ParsedSource): void;
 }
 
+/**
+ * The shape of what is cached. Bump it when parsing records something new (2: pass-through files and re-exports), so a
+ * cache written before is not read as if those facts were absent.
+ */
+const VERSION = 2;
+
 interface CacheFile {
+  version: number;
   fingerprint: string;
-  /** Declarations are left out when a file has none, which is most files. */
-  files: Record<string, [hash: string, imports: ImportRef[], declares?: string[]]>;
+  /** Declarations are left out when a file has none, which is most files; the pass-through flag when it is false. */
+  files: Record<string, [hash: string, imports: ImportRef[], declares?: string[], passThrough?: 1]>;
 }
 
-/** A ParseCache in one JSON file. Entries from another `fingerprint` (another parser build) are ignored. */
+/** A ParseCache in one JSON file. Entries from another `fingerprint` (another parser build) or `VERSION` are ignored. */
 export class FileParseCache implements ParseCache {
   /** What save() writes: the entries looked up or added in this run, so files that are gone drop out. */
   private readonly used: CacheFile['files'] = {};
@@ -32,7 +39,7 @@ export class FileParseCache implements ParseCache {
     let stored: CacheFile['files'] = {};
     try {
       const data = JSON.parse(readFileSync(file, 'utf8')) as CacheFile;
-      if (data.fingerprint === fingerprint && data.files) stored = data.files;
+      if (data.version === VERSION && data.fingerprint === fingerprint && data.files) stored = data.files;
     } catch {
       // Missing or unreadable: start empty.
     }
@@ -43,18 +50,18 @@ export class FileParseCache implements ParseCache {
     const entry = this.stored[path];
     if (entry?.[0] !== hash) return undefined;
     this.used[path] = entry;
-    return { imports: entry[1], declares: entry[2] ?? [] };
+    return { imports: entry[1], declares: entry[2] ?? [], ...(entry[3] ? { passThrough: true } : {}) };
   }
 
-  set(path: string, hash: string, { imports, declares }: ParsedSource): void {
-    this.used[path] = declares.length ? [hash, imports, declares] : [hash, imports];
+  set(path: string, hash: string, { imports, declares, passThrough }: ParsedSource): void {
+    this.used[path] = passThrough ? [hash, imports, declares, 1] : declares.length ? [hash, imports, declares] : [hash, imports];
     this.changed = true;
   }
 
   /** Writes the file when anything changed (atomically: concurrent runs each leave a whole file). */
   save(): void {
     if (!this.changed && Object.keys(this.used).length === Object.keys(this.stored).length) return;
-    const data: CacheFile = { fingerprint: this.fingerprint, files: this.used };
+    const data: CacheFile = { version: VERSION, fingerprint: this.fingerprint, files: this.used };
     const tmp = `${this.file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(data));
     renameSync(tmp, this.file);

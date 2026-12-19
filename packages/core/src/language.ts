@@ -15,6 +15,8 @@ export interface ImportRef {
   reference?: boolean;
   /** For a reference: the namespaces it was written in, outermost first, which it may be relative to. */
   scope?: string[];
+  /** The import re-exports what it imports (`export … from`), from an `@import.reexport` capture. */
+  reexport?: boolean;
 }
 
 /** What a resolver can see of the project. Paths are project-relative, POSIX style. */
@@ -48,7 +50,12 @@ export interface LanguagePlugin {
   importsQueryFiles(extension: string): string[];
   /** The name a `@declares.name` capture declares. Defaults to its text; C# prefixes the enclosing namespaces. */
   declaredName?(node: SyntaxNode): string;
-  /** Turns one query match into import refs. Defaults to the text of every `@import.source` capture. */
+  /**
+   * Whether a parsed file only forwards what other files export (a TypeScript file of `export … from` statements).
+   * Its importers are then checked against what it re-exports too, so it cannot carry a dependency past a rule.
+   */
+  passThrough?(root: SyntaxNode): boolean;
+  /** Turns one query match into import refs. Defaults to the text of every `@import.source` and `@import.reexport` capture. */
   toImports?(match: QueryMatch, root: SyntaxNode): ImportRef[];
   /**
    * Keep only the first import of each specifier in a file. For plugins that count references in code (Rust paths,
@@ -68,8 +75,10 @@ export interface LanguagePlugin {
 
 export function defaultToImports(match: QueryMatch): ImportRef[] {
   return match.captures
-    .filter((c) => c.name === 'import.source')
-    .map((c) => ({ specifier: stripQuotes(c.node.text), line: c.node.startPosition.row + 1 }));
+    .filter((c) => c.name === 'import.source' || c.name === 'import.reexport')
+    .map((c) => ({
+      specifier: stripQuotes(c.node.text), line: c.node.startPosition.row + 1, ...(c.name === 'import.reexport' ? { reexport: true } : {}),
+    }));
 }
 
 export function stripQuotes(s: string): string {

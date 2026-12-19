@@ -125,6 +125,10 @@ export const typescript: LanguagePlugin = {
     if (['.ts', '.tsx', '.mts', '.cts'].includes(ext)) files.push(require.resolve('../queries/imports-ts.scm'));
     return files;
   },
+  passThrough(root) {
+    const statements = root.namedChildren.filter((n) => n && n.type !== 'comment' && n.type !== 'hash_bang_line');
+    return statements.length > 0 && statements.every((n) => n!.type === 'export_statement' && n!.childForFieldName('source'));
+  },
   setup,
   resolve(ref: ImportRef, fromFile: string, ctx: ResolveContext, raw: unknown): string[] {
     const state = raw as State;

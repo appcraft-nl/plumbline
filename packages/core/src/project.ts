@@ -15,10 +15,17 @@ export interface Edge {
   to: string;
   specifier: string;
   line: number;
+  /** The import re-exports what it imports (`export … from`). */
+  reexport?: boolean;
+  /**
+   * Pass-through files the import goes through to reach `to`, in order; the first is what it imports. Only on the
+   * edges that rules are checked against (`ModuleGraph.forwarded`), never on a file's own edges.
+   */
+  via?: string[];
 }
 
-/** How an edge is shown to people and agents: `from:line -> to`. */
-export const formatEdge = (e: Pick<Edge, 'from' | 'to' | 'line'>) => `${e.from}:${e.line} -> ${e.to}`;
+/** How an edge is shown to people and agents: `from:line -> to`, or `from:line -> via -> to`. */
+export const formatEdge = (e: Pick<Edge, 'from' | 'to' | 'line' | 'via'>) => [`${e.from}:${e.line}`, ...(e.via ?? []), e.to].join(' -> ');
 
 export interface FileFacts {
   path: string;
@@ -27,6 +34,8 @@ export interface FileFacts {
   imports: ImportRef[];
   /** Packages or namespaces the file declares (Java, C#); empty for most languages. */
   declares: string[];
+  /** The file only re-exports: its importers are checked against what it re-exports as well. */
+  passThrough: boolean;
   edges: Edge[];
   /** Imports that did not resolve to a project file (packages, stdlib, or broken). */
   external: ImportRef[];
@@ -227,7 +236,8 @@ export class Project {
     for (const ref of f.imports) {
       const targets = plugin.resolve(ref, f.path, ctx, state).filter((t) => t !== f.path && ctx.files.has(t));
       if (targets.length === 0 && !ref.reference) f.external.push(ref);
-      for (const to of new Set(targets)) f.edges.push({ from: f.path, to, specifier: ref.specifier, line: ref.line });
+      const reexport = ref.reexport ? { reexport: true } : {};
+      for (const to of new Set(targets)) f.edges.push({ from: f.path, to, specifier: ref.specifier, line: ref.line, ...reexport });
     }
   }
 
@@ -255,6 +265,7 @@ export class Project {
       hash,
       imports: found.imports,
       declares: found.declares,
+      passThrough: found.passThrough ?? false,
       edges: existing?.edges ?? [],
       external: existing?.external ?? [],
     });

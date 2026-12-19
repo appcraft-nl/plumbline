@@ -89,11 +89,13 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
   }
 
   const violations = checkGraph(graph, project.config);
-  const violationsByEdge = new Map<Edge, number[]>();
+  // By the import behind each edge: an edge through pass-through files marks the cell of the import that starts it.
+  const importKey = (e: Edge) => `${e.from}:${e.line}:${e.specifier}:${e.via?.[0] ?? e.to}`;
+  const violationsByEdge = new Map<string, number[]>();
   violations.forEach((violation, index) => {
     for (const edge of violation.edges) {
-      let indices = violationsByEdge.get(edge);
-      if (!indices) violationsByEdge.set(edge, indices = []);
+      let indices = violationsByEdge.get(importKey(edge));
+      if (!indices) violationsByEdge.set(importKey(edge), indices = []);
       indices.push(index);
     }
   });
@@ -123,7 +125,7 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
     });
     for (const child of parent.children) {
       for (const [to, edges] of siblingGraph.deps.get(child.path) ?? []) {
-        const indices = [...new Set(edges.flatMap((edge) => violationsByEdge.get(edge) ?? []))].sort((a, b) => a - b);
+        const indices = [...new Set(edges.flatMap((edge) => violationsByEdge.get(importKey(edge)) ?? []))].sort((a, b) => a - b);
         const severity = indices.some((i) => violations[i]!.severity === 'error') ? 'error' : indices.length ? 'warn' : undefined;
         const cyclic = cycleOf.has(child.path) && cycleOf.get(child.path) === cycleOf.get(to);
         cells.push({

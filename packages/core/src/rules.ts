@@ -1,6 +1,6 @@
 import type { PlumblineConfig, Rule, Severity } from './config.js';
 import { cycleBreaks, findCycles, type ModuleGraph } from './graph.js';
-import { covers, layerIndex } from './modules.js';
+import { covers, layerIndex, moduleOf } from './modules.js';
 import type { Edge } from './project.js';
 
 export interface Violation {
@@ -57,9 +57,27 @@ export function ruleHints(graph: ModuleGraph, config: PlumblineConfig): string[]
   });
 }
 
-/** Checks one module-level dependency against layers and rules. Edges are attached as evidence. */
-export function checkPair(config: PlumblineConfig, from: string, to: string, edges: Edge[] = []): Violation[] {
+/**
+ * Checks one module-level dependency against layers and rules. Edges are attached as evidence. `through` names the
+ * pass-through files the dependency only goes through (by default those of its edges when every edge has `via`):
+ * then the fix is to stop re-exporting, not to reach `to` some other way.
+ */
+export function checkPair(config: PlumblineConfig, from: string, to: string, edges: Edge[] = [], through = passThroughFiles(edges)): Violation[] {
   if (from === to) return [];
+  const out = checkLayersAndRules(config, from, to, edges);
+  if (!through.length) return out;
+  const via = moduleOfFiles(config, through);
+  const fix = `${through.join(', ')} only re-export${through.length === 1 ? 's' : ''} from ${to}, so importing ${through.length === 1 ? 'it' : 'them'} `
+    + `counts as importing ${to}: give ${via} code of its own for what ${from} needs, or import from a path the rules permit.`;
+  return out.map((v) => ({ ...v, fix }));
+}
+
+const passThroughFiles = (edges: Edge[]) =>
+  edges.length && edges.every((e) => e.via) ? [...new Set(edges.map((e) => e.via![0]!))].sort() : [];
+
+const moduleOfFiles = (config: PlumblineConfig, files: string[]) => [...new Set(files.map((f) => moduleOf(f, config)))].join(' and ');
+
+function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, edges: Edge[]): Violation[] {
   const out: Violation[] = [];
   const lf = layerIndex(config, from);
   const lt = layerIndex(config, to);
@@ -111,7 +129,15 @@ export function explainCycle(graph: ModuleGraph, config: PlumblineConfig, cycle:
 /** Every layer, rule and cycle violation in the graph. */
 export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violation[] {
   const out: Violation[] = [];
-  for (const [from, row] of graph.deps) for (const [to, edges] of row) out.push(...checkPair(config, from, to, edges));
+  const pairs = new Map<string, Map<string, Edge[]>>();
+  for (const map of [graph.deps, graph.forwarded ?? new Map<string, Map<string, Edge[]>>()]) {
+    for (const [from, row] of map) {
+      const merged = pairs.get(from) ?? new Map<string, Edge[]>();
+      pairs.set(from, merged);
+      for (const [to, edges] of row) merged.set(to, [...(merged.get(to) ?? []), ...edges]);
+    }
+  }
+  for (const [from, row] of pairs) for (const [to, edges] of row) out.push(...checkPair(config, from, to, edges));
   if (config.cycles !== 'off') {
     for (const cycle of findCycles(graph)) {
       const edges: Edge[] = [];

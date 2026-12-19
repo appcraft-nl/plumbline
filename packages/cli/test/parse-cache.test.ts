@@ -1,4 +1,4 @@
-import { cpSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { defaultToImports, FileParseCache, Project, type LanguagePlugin } from '@plumbline/core';
@@ -52,10 +52,29 @@ describe('FileParseCache', () => {
     expect(project.files.get('src/ui/App.tsx')!.edges.map((e) => e.to)).toEqual(['src/infra/db.ts']);
   });
 
+  it('keeps which files only re-export', async () => {
+    const { root, file } = setup();
+    writeFileSync(join(root, 'src/app/pricing.ts'), "export { formatPrice } from '../domain/pricing';\n");
+    await open(root, FileParseCache.load(file, 'build-1'));
+    const { project, count } = await parsedBy(root, FileParseCache.load(file, 'build-1'));
+    expect(count).toBe(0);
+    expect(project.files.get('src/app/pricing.ts')!.passThrough).toBe(true);
+    expect(project.files.get('src/app/checkout.ts')!.passThrough).toBe(false);
+  });
+
   it('starts over for another build', async () => {
     const { root, file } = setup();
     await open(root, FileParseCache.load(file, 'build-1'));
     const { count } = await parsedBy(root, FileParseCache.load(file, 'build-2'));
+    expect(count).toBeGreaterThan(0);
+  });
+
+  it('starts over for a cache written in an older format', async () => {
+    const { root, file } = setup();
+    await open(root, FileParseCache.load(file, 'build-1'));
+    const { version: _, ...unversioned } = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify(unversioned)); // what a cache from before the version field looks like
+    const { count } = await parsedBy(root, FileParseCache.load(file, 'build-1'));
     expect(count).toBeGreaterThan(0);
   });
 
