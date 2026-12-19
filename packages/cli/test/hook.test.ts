@@ -40,6 +40,7 @@ describe('plumbline hook', () => {
     expect(r?.reason).toContain('src/ui/App.tsx has imports that break shop/architecture.yml');
     expect(r?.reason).toContain("src/ui/App.tsx:2 imports '@/domain/pricing'");
     expect(r?.reason).toContain('Screens must not reach');
+    expect(r?.reason).toContain('Fix: Reach src/domain through src/app instead of importing it from src/ui directly.');
     expect(r?.reason).not.toContain('layer 4');
   });
 

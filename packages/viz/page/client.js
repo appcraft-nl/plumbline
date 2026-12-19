@@ -325,7 +325,8 @@
       return v.edges.some(function (edge) { return matchesPair(edge.from, edge.to); });
     });
     violations.forEach(function (v) {
-      h += '<p>' + violationLabel(v) + (v.reason ? '<br><span class="reason">' + esc(v.reason) + '</span>' : '') + '</p>';
+      h += '<p>' + violationLabel(v) + (v.reason ? '<br><span class="reason">' + esc(v.reason) + '</span>' : '') +
+        '<br><span class="fix">' + esc(v.fix) + '</span></p>';
     });
     detail.innerHTML = h + edgeList(edges);
   }
@@ -361,7 +362,7 @@
     selected = { violation: v.message };
     highlightViolation(v);
     detail.innerHTML = '<h2>Details</h2><p>' + violationLabel(v) + '</p>' +
-      (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + edgeList(v.edges);
+      (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + '<p class="fix">' + esc(v.fix) + '</p>' + edgeList(v.edges);
   }
 
   function setupSidebarResize() {

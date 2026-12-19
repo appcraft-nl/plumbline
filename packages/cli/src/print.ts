@@ -16,6 +16,7 @@ export function printViolation(v: Violation) {
   if (v.reason) out(`      ${dim(v.reason)}`);
   if (v.loop) out(`      ${dim(`loop: ${v.loop.join(' → ')}`)}`);
   for (const e of v.breakAt?.flatMap((b) => b.edges) ?? []) out(`      ${yellow('break here:')} ${dim(formatEdge(e))}`);
+  out(`      ${green('fix:')} ${v.fix}`);
   for (const e of v.edges.slice(0, 5)) out(`      ${dim(formatEdge(e))}`);
   if (v.edges.length > 5) out(`      ${dim(`...and ${v.edges.length - 5} more`)}`);
 }

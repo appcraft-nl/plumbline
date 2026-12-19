@@ -12,6 +12,8 @@ export interface Violation {
   message: string;
   /** Why the rule exists, from the architecture file. */
   reason?: string;
+  /** How to resolve the violation, naming the paths involved. */
+  fix: string;
   /** Modules in the cycle (cycle violations only). */
   cycle?: string[];
   /** Cycle violations: a closed path through the first dependency in `breakAt`, ending where it starts. */
@@ -62,25 +64,34 @@ export function checkPair(config: PlumblineConfig, from: string, to: string, edg
   const lf = layerIndex(config, from);
   const lt = layerIndex(config, to);
   if (lf !== -1 && lt !== -1) {
+    const lower = lf < config.layers.length - 1;
     if (lt < lf) {
       out.push({
         kind: 'layer', severity: 'error', from, to, edges,
         message: `${from} (layer ${lf + 1}) depends on ${to} (layer ${lt + 1}), but layers may only depend on layers below them`,
+        fix: `Keep ${from} independent of ${to}: move what it uses from ${to} into ${from}${lower ? ' or a lower layer' : ''}, `
+          + `or invert the dependency (declare an interface in ${from} and implement it in ${to}).`,
       });
     } else if (lt === lf) {
       out.push({
         kind: 'layer', severity: 'error', from, to, edges,
         message: `${from} and ${to} are siblings in layer ${lf + 1} and must not depend on each other`,
+        fix: `Keep ${from} and ${to} independent: move what ${from} uses from ${to} into ${lower ? 'a lower layer' : 'a new layer below them'}, `
+          + 'or let a higher layer combine the two.',
       });
     }
   }
   for (const rule of config.rules) {
     if (!covers(rule.from, from)) continue;
     if (forbids(rule, to)) {
-      const label = rule.name ?? (denies(rule, to) ? `${rule.from} must not depend on ${rule.deny!.join(', ')}` : `${rule.from} may only depend on ${rule.allow!.join(', ')}`);
+      const denied = denies(rule, to);
+      const label = rule.name ?? (denied ? `${rule.from} must not depend on ${rule.deny!.join(', ')}` : `${rule.from} may only depend on ${rule.allow!.join(', ')}`);
       out.push({
         kind: 'rule', severity: rule.severity ?? 'error', from, to, edges, reason: rule.reason,
         message: `${from} depends on ${to}, which breaks the rule "${label}"`,
+        fix: denied
+          ? `Reach what ${from} needs from ${to} through a path the rule permits, or move that code out of ${to} to a path ${from} may use.`
+          : `Reach ${to} through ${rule.allow!.join(' or ')} instead of importing it from ${from} directly.`,
       });
     }
   }
@@ -110,6 +121,8 @@ export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violati
       out.push({
         kind: 'cycle', severity: config.cycles, from: cycle[0]!, to: cycle[0]!, cycle, loop, breakAt, edges,
         message: `dependency cycle between ${cycle.join(', ')}; remove ${remove} to break it`,
+        fix: breakAt.map((b) => `Remove ${b.from} → ${b.to}: move what ${b.from} uses from ${b.to} into ${b.from} or a path both may depend on, `
+          + `or invert it (an interface in ${b.from}, implemented in ${b.to}).`).join(' '),
       });
     }
   }

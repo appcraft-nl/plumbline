@@ -1,7 +1,7 @@
 {
   "name": "plumbline",
   "version": "0.1.0",
-  "description": "Architecture design, dependency matrix and architecture checks",
+  "description": "Architecture guardrails: check imports against declared layers and rules, report violations with fixes, and explore a live dependency matrix",
   "author": {
     "name": "appcraft-nl"
   },

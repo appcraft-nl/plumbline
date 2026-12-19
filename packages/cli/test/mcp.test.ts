@@ -53,6 +53,7 @@ describe('MCP server', () => {
     });
     expect((await call('check_rules')).violations).toContainEqual(expect.objectContaining({
       kind: 'cycle', loop: ['src/domain', 'src/infra', 'src/domain'], breakAt: ['src/domain/order.ts:3 -> src/infra/db.ts'],
+      fix: expect.stringContaining('Remove src/domain → src/infra'),
     }));
   });
 

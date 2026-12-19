@@ -27,6 +27,7 @@ function describeViolation(v: Violation) {
     ...(v.cycle ? { cycle: v.cycle } : {}),
     ...(v.loop ? { loop: v.loop } : {}),
     ...(v.breakAt ? { breakAt: v.breakAt.flatMap((b) => b.edges).map(formatEdge) } : {}),
+    fix: v.fix,
     imports: v.edges.slice(0, 20).map(formatEdge),
     ...(v.edges.length > 20 ? { moreImports: v.edges.length - 20 } : {}),
   };

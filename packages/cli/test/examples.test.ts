@@ -28,6 +28,15 @@ describe('TypeScript example', () => {
     ]);
   });
 
+  it('says how to fix the cycle at the import that breaks it', async () => {
+    const p = await openProject(example('ts-shop'));
+    const cycle = checkGraph(buildModuleGraph(p), p.config).find((v) => v.kind === 'cycle')!;
+    expect(cycle.fix).toBe(
+      'Remove src/domain → src/infra: move what src/domain uses from src/infra into src/domain or a path both may depend on, '
+      + 'or invert it (an interface in src/domain, implemented in src/infra).',
+    );
+  });
+
   it('answers can-import before code is written', async () => {
     const p = await openProject(example('ts-shop'));
     expect(checkImport(p, 'src/app/new-feature.ts', 'src/domain/order.ts').allowed).toBe(true);

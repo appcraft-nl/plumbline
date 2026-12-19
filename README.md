@@ -49,7 +49,8 @@ claude plugin install plumbline@plumbline
 
 To install from a local checkout, substitute its absolute path for `appcraft-nl/plumbline` in the marketplace
 command. Start a new agent session after installing. Invoke `$plumbline:plumbline` in Codex or
-`/plumbline:plumbline` in Claude Code, with `init`, `live` or `stop` as the argument.
+`/plumbline:plumbline` in Claude Code, with `init`, `check`, `live` or `stop` as the argument. `check` reports every
+violation with its evidence and a concrete fix, without changing files; add a path to limit it to that file or folder.
 
 ### Adopt Plumbline in an existing codebase
 
@@ -120,7 +121,8 @@ Replace the example path with the absolute path to the target repository and res
 
 Tools: `get_architecture`, `can_import`, `check_rules`, `get_dsm`, `who_depends_on`, `dependencies_of`, `find_cycles`.
 The server watches the repo, and applies pending file changes before each answer, so an agent sees the import it just wrote.
-[`skill/plumbline/SKILL.md`](skill/plumbline/SKILL.md) tells an agent when to call which tool, with the CLI as fallback.
+[`skill/plumbline/SKILL.md`](skill/plumbline/SKILL.md) tells an agent when to call which tool, with the CLI as fallback. The `init` and `check`
+workflows live in `init.md` and `check.md` beside it, so they load only when used.
 
 ### Automatic architecture checks with hooks
 
@@ -158,7 +160,7 @@ See the [Codex hook documentation](https://learn.chatgpt.com/docs/hooks) and [Cl
 The hook uses Claude's project directory or Codex's Git root (falling back to its working directory) and accepts
 `-C <root>` to set the boundary explicitly. It discovers the Git root directly from the filesystem.
 
-The hook stays silent on clean edits and returns JSON feedback for violations, including their reasons and offending imports.
+The hook stays silent on clean edits and returns JSON feedback for violations, including their reasons, offending imports and fixes.
 The edit has already occurred when feedback is delivered. The agent can correct newly introduced violations and report
 existing ones. Keep `plumbline check` in CI to catch violations from all changes, including shell commands and manual edits.
 
@@ -193,7 +195,7 @@ run `plumbline watch --stop -C examples/ts-shop`.
 | Command | What it does |
 | --- | --- |
 | `plumbline scan [--json]` | File and folder paths, their dependencies and cycles (`--json` returns the matrix tree and cells) |
-| `plumbline check [--format text\|json\|github] [--strict]` | Violations. Exits 1 on errors (and warnings with `--strict`). `--json` is shorthand for `--format json` |
+| `plumbline check [--format text\|json\|github] [--strict]` | Violations, each with a suggested fix. Exits 1 on errors (and warnings with `--strict`). `--json` is shorthand for `--format json` |
 | `plumbline report [-o file]` | Self-contained interactive HTML matrix |
 | `plumbline watch [-p port] [--open]` | Incremental re-analysis on save, live matrix served locally, new and fixed violations in the terminal |
 | `plumbline watch --detach [--no-open]` / `--stop` | Background server, one per root (reused for the same configuration and build), opening the browser by default; stops 10 minutes after the last page closes |

@@ -77,7 +77,7 @@ export async function runHook(rootOption?: string, configOption?: string): Promi
           const edges = violation.edges.filter((edge) => edge.from === path);
           if (!edges.length) continue;
           const where = edges.map((edge) => `${edge.from}:${edge.line} imports '${edge.specifier}'`);
-          lines.push(`- [${violation.severity}] ${violation.message}${violation.reason ? ` (${violation.reason})` : ''}\n  ${where.join('\n  ')}`);
+          lines.push(`- [${violation.severity}] ${violation.message}${violation.reason ? ` (${violation.reason})` : ''}\n  ${where.join('\n  ')}\n  Fix: ${violation.fix}`);
         }
         if (lines.length) sections.push(`Plumbline: ${path} has imports that break ${toPosix(relative(root, config))}:\n${lines.join('\n')}`);
       }

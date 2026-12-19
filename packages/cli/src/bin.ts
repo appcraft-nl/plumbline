@@ -124,7 +124,7 @@ async function main(argv: string[]): Promise<number> {
           const level = v.severity === 'error' ? 'error' : 'warning';
           const e = v.edges[0];
           const where = e ? ` file=${e.from},line=${e.line}` : '';
-          console.log(`::${level}${where},title=Plumbline ${v.kind}::${v.message}${v.reason ? ` (${v.reason})` : ''}`);
+          console.log(`::${level}${where},title=Plumbline ${v.kind}::${v.message}${v.reason ? ` (${v.reason})` : ''}. Fix: ${v.fix}`);
         }
         for (const hint of dsm.hints) console.log(`::notice title=Plumbline rule::${hint.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
       } else {

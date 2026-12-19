@@ -53,6 +53,19 @@ describe('scan defaults', () => {
     expect(JSON.parse(check.stdout).hints).toEqual(dsm.hints);
     expect(cli(project.root, 'check', '--format', 'github').stdout).toContain('::notice title=Plumbline rule::');
   });
+
+  it('prints how to fix each violation in every check format', async () => {
+    const project = await fixture({
+      'architecture.yml': 'layers: [ui, domain]\n',
+      'ui/index.ts': '', 'domain/index.ts': "import '../ui/index';\n",
+    });
+    const fix = 'Keep domain independent of ui: move what it uses from ui into domain, or invert the dependency';
+    const text = cli(project.root, 'check');
+    expect(text.status).toBe(1);
+    expect(text.stdout).toContain(`fix: ${fix}`);
+    expect(JSON.parse(cli(project.root, 'check', '--json').stdout).violations[0].fix).toContain(fix);
+    expect(cli(project.root, 'check', '--format', 'github').stdout).toContain(`Fix: ${fix}`);
+  });
 });
 
 describe('folder tree', () => {

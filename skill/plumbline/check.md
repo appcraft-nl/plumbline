@@ -1,0 +1,18 @@
+# Check report
+
+When the user invokes the skill with `check`, report the violations and how to fix them without changing any files.
+A path after `check` limits the report to violations involving that file or folder.
+
+1. Run `check_rules` (with `onlyPath` for a path), or `plumbline check --format json` and filter its violations by
+   their imports. Without an architecture file only cycles are checked: say so and suggest `init`.
+2. If nothing is wrong, reply in one line with the number of files checked.
+3. Otherwise start with one line: errors, warnings and files checked. Then give one section per violation, errors first,
+   each with:
+   - **Problem**: which rule or layer order it breaks, and the rule's `reason` when it has one.
+   - **Evidence**: the offending imports as `file:line`. For a cycle, give its `loop` and only the `breakAt` imports.
+   - **Fix**: start from the violation's `fix`. Make it concrete by reading the importing and imported code: name the
+     function, type or constant to move and its destination, or the interface to declare and who implements it.
+     When the fix is unclear or a deliberate design choice, say so rather than guessing.
+4. End with any redundant-rule `hints`, then offer to apply the fixes. Do not edit code or `architecture.yml` in this mode.
+
+Write it so a person can review it and another agent can act on it as is.
