@@ -8,4 +8,7 @@ export type LiveEvents = {
   dsm: Dsm;
   /** VS Code only: the file of the active editor, relative to the root. The page reveals and selects it. */
   select: string;
+  /** VS Code only: uses counted by language servers for cells the page asked about (`livePage.requestUses`), as
+   * [from, to, uses]; null when no language server had data for the cell. */
+  uses: [from: string, to: string, uses: number | null][];
 };

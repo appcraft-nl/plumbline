@@ -11,6 +11,7 @@ body{
 padding:0;color:var(--ink);background:var(--bg);font-family:var(--vscode-font-family);font-size:var(--vscode-font-size)}
 header{padding-block:12px}
 .toolbar input[type=search]{background:var(--vscode-input-background);color:var(--vscode-input-foreground);border-color:var(--vscode-input-border,var(--line))}
+.toolbar select{background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border-color:var(--vscode-dropdown-border,var(--line))}
 .toolbar input[type=search]:focus{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
 button:focus-visible{outline-color:var(--vscode-focusBorder)}
 .edges{font-family:var(--vscode-editor-font-family)}

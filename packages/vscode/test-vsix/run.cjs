@@ -58,6 +58,19 @@ exports.run = async function run() {
   console.log('Plumbline MCP tools:', tools.join(', '));
   assert.ok(tools.includes('can_import'), 'the MCP server offers can_import');
 
+  // Uses, from the built-in TypeScript server: references, without the import naming what it imports. order.ts calls
+  // price() once; checkout.ts uses Order once (`new Order`). The server answers partially while it loads the project,
+  // so count afresh (each api.uses call does) until the answer is complete.
+  const cells = [['src/domain/order.ts', 'src/domain/pricing.ts'], ['src/app', 'src/domain']];
+  const want = [['src/domain/order.ts', 'src/domain/pricing.ts', 1], ['src/app', 'src/domain', 1]];
+  let uses;
+  for (const until = Date.now() + 30000; Date.now() < until; await new Promise((r) => setTimeout(r, 500))) {
+    uses = await api.uses(expected[0].root, cells);
+    if (JSON.stringify(uses) === JSON.stringify(want)) break;
+  }
+  console.log('Plumbline uses:', JSON.stringify(uses));
+  assert.deepEqual(uses, want);
+
   // The matrix panel: its page loads under the webview's Content Security Policy and reports no errors.
   await vscode.commands.executeCommand('plumbline.showMatrix');
   const deadline = Date.now() + 15000;

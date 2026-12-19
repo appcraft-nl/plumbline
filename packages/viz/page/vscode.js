@@ -1,6 +1,7 @@
 // In a VS Code webview (the Plumbline extension): defines window.livePage for client.js over the webview's messages.
 //   livePage.on(event, fn)   fn(data) for each { event, data } message the extension posts
 //   livePage.onStatus(fn)    fn('live'): the extension is always there
+//   livePage.requestUses(c)  asks the extension to count uses (references, from language servers) for cells c
 //   livePage.storage         the webview's state (getState/setState), which VS Code keeps when the panel is hidden,
 //                            moved or restored after a restart; localStorage in a webview is not kept reliably
 // Posts { type: 'ready' } once client.js is listening; the extension answers with the latest matrix. The state also
@@ -46,6 +47,7 @@
   window.livePage = {
     on: function (event, fn) { (listeners[event] = listeners[event] || []).push(fn); },
     onStatus: function (fn) { fn('live'); },
+    requestUses: function (cells, fresh) { vscode.postMessage({ type: 'uses', cells: cells, fresh: fresh }); },
     storage: {
       get: function (key) { const value = state()[key]; return typeof value === 'string' ? value : null; },
       set: save,

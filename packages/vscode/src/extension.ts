@@ -5,6 +5,7 @@ import { Diagnostics } from './diagnostics.js';
 import type { LiveProject } from './live-project.js';
 import { MatrixPanels, type PanelReport } from './matrix-panels.js';
 import { McpServers } from './mcp-servers.js';
+import { UsesFeed, type CellUses } from './uses.js';
 import { WorkspaceRoots } from './workspace-roots.js';
 
 /** What activate() returns, for other extensions and the VSIX test. */
@@ -15,6 +16,8 @@ export interface PlumblineApi {
   panels(): PanelReport[];
   /** The MCP servers the extension provides to VS Code, one per root. */
   mcpServers(): Promise<{ label: string; command: string; args: string[]; env: Record<string, string | number | null> }[]>;
+  /** Uses of matrix cells (from, to) of a root, counted as the matrix does when weighed by uses. */
+  uses(root: string, cells: [string, string][]): Promise<CellUses[]>;
 }
 
 export function activate(context: vscode.ExtensionContext): PlumblineApi {
@@ -37,6 +40,13 @@ export function activate(context: vscode.ExtensionContext): PlumblineApi {
       return (await roots.list()).map((p) => ({ root: p.root, ...pick(p.dsm.stats) }));
     },
     panels: () => panels.list(),
+    async uses(root, cells) {
+      const project = await roots.get(root);
+      if (!project) return [];
+      const results: CellUses[] = [];
+      await new UsesFeed(project, (batch) => results.push(...batch)).request(cells);
+      return results;
+    },
     async mcpServers() {
       return (await mcp.definitions()).map(({ label, command, args, env }) => ({ label, command, args, env }));
     },

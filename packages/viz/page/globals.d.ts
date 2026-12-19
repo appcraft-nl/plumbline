@@ -13,6 +13,9 @@ declare global {
       onStatus(fn: (status: 'live' | 'reconnecting') => void): void;
       /** Where the page keeps its choices, when not in localStorage. */
       storage?: { get(key: string): string | null; set(key: string, value: string): void };
+      /** Where the host can count uses: asks for these cells (from, to), the first first, replacing earlier requests.
+       * The answers come as `uses` events. `fresh`: count again rather than reuse earlier counts. */
+      requestUses?(cells: [from: string, to: string][], fresh: boolean): void;
     };
   }
 }

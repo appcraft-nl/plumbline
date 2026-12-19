@@ -9,6 +9,7 @@ import { relativeInside } from '@plumbline/core';
 import { renderHtml } from '@plumbline/viz';
 import type { LiveProject } from './live-project.js';
 import { parsePageMessage } from './page-messages.js';
+import { UsesFeed } from './uses.js';
 import type { WorkspaceRoots } from './workspace-roots.js';
 
 export const VIEW_TYPE = 'plumbline.matrix';
@@ -65,7 +66,12 @@ export class MatrixPanels implements vscode.Disposable {
     panel.webview.html = renderHtml(project.dsm, { host: 'vscode', nonce: randomBytes(16).toString('base64'), title: title(project) });
     // A hidden panel drops what it is sent and reloads its page when shown again, which then asks for the matrix.
     const post = () => void panel.webview.postMessage({ event: 'dsm', data: project.dsm });
-    const stop = project.onUpdate(() => { if (panel.visible) post(); });
+    // Uses are counted on request, for the cells the page shows (uses.ts); the page asks again after each update.
+    const uses = new UsesFeed(project, (results) => void panel.webview.postMessage({ event: 'uses', data: results }));
+    const stop = project.onUpdate(() => {
+      uses.reset();
+      if (panel.visible) post();
+    });
     const received = panel.webview.onDidReceiveMessage((raw: unknown) => {
       const message = parsePageMessage(raw, project.project.files);
       if (message?.type === 'ready') {
@@ -77,10 +83,14 @@ export class MatrixPanels implements vscode.Disposable {
         this.log.error(`Matrix page of ${project.root}: ${message.message}`);
       } else if (message?.type === 'open') {
         void this.open(panel, join(project.root, message.path), message.line);
+      } else if (message?.type === 'uses') {
+        if (message.fresh) uses.reset();
+        void uses.request(message.cells);
       }
     });
     panel.onDidDispose(() => {
       stop();
+      uses.reset();
       received.dispose();
       if (this.panels.get(project.root) === p) this.panels.delete(project.root);
     });

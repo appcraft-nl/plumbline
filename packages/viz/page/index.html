@@ -17,11 +17,16 @@
     <div class="toolbar">
       <input id="filter" type="search" placeholder="Filter paths" aria-label="Filter paths">
       <label><input id="showWeights" type="checkbox" checked> Weights</label>
+      <select id="weightKind" aria-label="Weigh cells by" hidden>
+        <option value="imports">by imports</option>
+        <option value="uses">by uses</option>
+      </select>
       <span class="legend">
         <span><i class="sw dep"></i>Dependency</span>
         <span><i class="sw warn"></i>Warning</span>
         <span><i class="sw err"></i>Violation</span>
         <span><i class="sw cyc"></i>In a cycle</span>
+        <span id="legend-nolsp" hidden><i class="sw nolsp"></i>No language data</span>
       </span>
     </div>
     <p class="hint">Columns depend on rows. Open folders to see dependencies between their files and subfolders.</p>

@@ -5,6 +5,8 @@ The live dependency structure matrix of [Plumbline](../../README.md) inside VS C
 
 - **Plumbline: Show Dependency Matrix** opens the matrix of a project root beside the editor. It follows every change,
   reveals the active editor's file, and its pencil buttons open files, at the import's line where there is one.
+- "by uses" weighs cells by references instead of imports, counted by the installed language extensions (see
+  "Known limits" in the main README).
 - Violations appear in the Problems panel, on the import that causes them; for a cycle, on the imports to remove.
 - Agents in VS Code get the Plumbline MCP server for each root, with no `.mcp.json`.
 

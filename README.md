@@ -297,8 +297,7 @@ examples/           ts-shop, js-shop, python-shop, go-shop, java-shop, csharp-sh
 
 Tree-sitter sees syntax only: dependency injection, reflection and string-built imports are invisible, and
 re-exports through barrel files count as a dependency on the barrel. Imports that cannot be resolved to scanned
-project files are counted as external, including missing imports and third-party packages. LSP enrichment
-(symbol-level weights) is planned for the VS Code extension. Per language:
+project files are counted as external, including missing imports and third-party packages. Per language:
 
 - **Go**: a package import resolves to the scanned source files in that package.
 - **Java**: an import resolves to the file named after the type. Types used from their own package need no import,
@@ -312,6 +311,19 @@ project files are counted as external, including missing imports and third-party
 - **Ruby**: constants resolve by file naming under `app/*` and `lib/`, so Rails apps need no `require`. Constants
   that match no project file (Rails, gems) are not counted as external. Code loaded under other names (custom
   inflections, `const_get`) is not seen.
+
+**Uses in VS Code.** The extension's matrix can weigh cells by uses instead of imports: how often the importing files
+refer to the symbols the imported files declare, not counting the import itself. The language servers of the
+installed VS Code extensions count them, so Plumbline stays syntax-only everywhere else. A cell with no language
+server data is hatched and still counts its imports. Uses miss what the language server misses:
+
+- A language without an installed extension has no data. The first file of a language waits up to 5 seconds for its
+  extension to start.
+- A language server that is still loading the project answers with partial results, which look like few or no uses:
+  TypeScript for the first seconds, Java (Red Hat's extension, Maven) until its project import is done. Counts are
+  redone after each change, and when "by uses" is picked again.
+- References the language server can't link are not counted, such as a CommonJS `require` of a TypeScript file.
+- In an import over several lines, the names on lines other than the specifier's count as uses.
 
 ### Stability
 

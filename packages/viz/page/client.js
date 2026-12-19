@@ -10,6 +10,7 @@
   const detail = $('detail');
   const filterInput = /** @type {HTMLInputElement} */ ($('filter'));
   const weightsInput = /** @type {HTMLInputElement} */ ($('showWeights'));
+  const weightKindInput = /** @type {HTMLSelectElement} */ ($('weightKind'));
   /** @param {unknown} s */
   const esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   /** A violation is kept by its message, which survives live updates that renumber the list. */
@@ -24,6 +25,20 @@
     /** @param {string} key @param {string} value */ set: function (key, value) { localStorage.setItem(key, value); },
   };
   const expanded = readExpansion();
+  /** Cells weighed by imports, or by uses where the host counts them (requestUses). */
+  const usesKey = 'plumbline:weights';
+  const canCountUses = typeof window.livePage?.requestUses === 'function';
+  /** @type {'imports' | 'uses'} */
+  let weightKind = canCountUses && readStorage(usesKey) === 'uses' ? 'uses' : 'imports';
+  /** Uses per cell key, as the host counted them: null where no language server had data. @type {Map<string, number | null>} */
+  const uses = new Map();
+  /** The cells last asked for, and the selected one among them. Answers shrink what is missing but need no new request:
+   * only cells not asked for yet, or another selected cell, do. @type {Set<string>} */
+  let usesRequested = new Set();
+  /** @type {string | null} */
+  let usesPriority = null;
+  /** Set when the user picks "by uses": the next request asks the host to count again rather than reuse its counts. */
+  let usesFresh = false;
   /** @type {VisibleNode[]} */
   let visible = [];
   /** @type {Map<string, DsmNode>} */
@@ -33,11 +48,16 @@
   /** The cell that holds each import: every edge sits in exactly one. @type {Map<string, DsmCell>} */
   let edgeCells = new Map();
 
+  /** @param {string} key */
+  function readStorage(key) {
+    try { return storage.get(key); } catch { return null; }
+  }
+
   function readExpansion() {
     /** @type {Map<string, boolean>} */
     const choices = new Map();
     try {
-      const saved = JSON.parse(storage.get(storageKey) || '[]');
+      const saved = JSON.parse(readStorage(storageKey) || '[]');
       if (Array.isArray(saved)) saved.forEach(function (item) {
         if (Array.isArray(item) && typeof item[0] === 'string' && typeof item[1] === 'boolean') choices.set(item[0], item[1]);
       });
@@ -155,8 +175,10 @@
 
   function render() {
     visible = visibleNodes();
-    const max = dsm.cells.reduce(function (n, cell) { return Math.max(n, cell.weight); }, 1);
+    const byUses = weightKind === 'uses';
+    const max = dsm.cells.reduce(function (n, cell) { return Math.max(n, weightOf(cell) || 0); }, 1);
     const weights = weightsInput.checked;
+    $('legend-nolsp').hidden = !byUses;
     const s = dsm.stats;
     $('stats').innerHTML =
       stat(s.folders, 'folders') + stat(s.files, 'files') + stat(s.dependencies, 'imports') +
@@ -195,16 +217,20 @@
         const c = cells.get(cellKey(column.node.path, node.path));
         let cls = outside ? 'outside' + band : band;
         let style = '';
+        const weight = c ? weightOf(c) : undefined;
         if (c) {
+          const u = uses.get(cellKey(c.from, c.to));
           cls += ' dep' + (c.violation === 'error' ? ' err' : c.violation === 'warn' ? ' warn' : '') +
-            (j > i ? ' up' : '') + (c.cyclic ? ' cyc' : '');
-          const alpha = 0.35 + 0.65 * Math.log(1 + c.weight) / Math.log(1 + max);
+            (j > i ? ' up' : '') + (c.cyclic ? ' cyc' : '') + (byUses ? (u === null ? ' nolsp' : u === undefined ? ' pending' : '') : '');
+          const alpha = 0.35 + 0.65 * Math.log(1 + (weight || 0)) / Math.log(1 + max);
           style = ' style="--strength:' + Math.round(alpha * 100) + '%"';
         }
         const pair = column.node.path + ' → ' + node.path;
-        const caption = outside ? pair + ': show imports' : pair + ': ' + (c?.weight ?? 0) + ' imports' + (c?.cyclic ? ', in a sibling cycle' : '');
+        const caption = outside ? pair + ': show imports' : pair + ': ' + (c?.weight ?? 0) + ' imports' + (c && byUses ? ', ' + usesText(c) : '') +
+          (c?.cyclic ? ', in a sibling cycle' : '');
+        const text = !weights || !c ? '' : weight === undefined ? '…' : weight === null ? '' : weight;
         h += '<td' + attrs + ' class="' + cls + '"' + style + '><button type="button"' + (c ? '' : ' tabindex="-1"') + ' data-pair="' + j +
-          '" aria-label="' + esc(caption) + '" title="' + esc(caption) + '">' + (weights ? c?.weight ?? '' : '') + '</button></td>';
+          '" aria-label="' + esc(caption) + '" title="' + esc(caption) + '">' + text + '</button></td>';
       });
       h += '</tr>';
     });
@@ -216,6 +242,7 @@
       vl += '<li><button type="button" data-violation="' + k + '">' + violationLabel(v) + '</button></li>';
     });
     $('violations').innerHTML = vl || '<li class="muted">No violations.</li>';
+    weightKindInput.value = weightKind;
     if (selected) {
       const message = 'violation' in selected ? selected.violation : null;
       const violation = dsm.violations.findIndex(function (v) { return v.message === message; });
@@ -227,6 +254,49 @@
         detail.innerHTML = '<h2>Details</h2><p class="muted">Select a file, cell or violation.</p>';
       }
     }
+    requestUses();
+  }
+
+  /**
+   * A cell's weight as the matrix shows it: its imports, or its uses (null: no language data, undefined: not counted yet).
+   * @param {DsmCell} cell @returns {number | null | undefined}
+   */
+  function weightOf(cell) {
+    return weightKind === 'uses' ? uses.get(cellKey(cell.from, cell.to)) : cell.weight;
+  }
+
+  /** @param {DsmCell} cell */
+  function usesText(cell) {
+    const u = uses.get(cellKey(cell.from, cell.to));
+    return u === undefined ? 'counting uses' : u === null ? 'no language data for uses' : u + (u === 1 ? ' use' : ' uses');
+  }
+
+  function forgetUsesRequest() {
+    usesRequested = new Set();
+    usesPriority = null;
+  }
+
+  /** Asks the host to count the uses of the cells in view that it has not counted, the selected cell first. */
+  function requestUses() {
+    if (weightKind !== 'uses' || !window.livePage?.requestUses) return;
+    /** @type {[string, string][]} */
+    const want = [];
+    const seen = new Set();
+    /** @param {string} from @param {string} to */
+    function add(from, to) {
+      const key = cellKey(from, to);
+      if (cells.has(key) && !uses.has(key) && !seen.has(key)) { seen.add(key); want.push([from, to]); }
+    }
+    const priority = selected && 'from' in selected ? cellKey(visibleAncestor(selected.from), visibleAncestor(selected.to)) : '';
+    if (selected && 'from' in selected) add(visibleAncestor(selected.from), visibleAncestor(selected.to));
+    visible.forEach(function (row) { visible.forEach(function (column) { add(column.node.path, row.node.path); }); });
+    const fresh = want.some(function (pair) { return !usesRequested.has(cellKey(pair[0], pair[1])); });
+    if (!fresh && priority === usesPriority) return;
+    usesRequested = new Set(want.map(function (pair) { return cellKey(pair[0], pair[1]); }));
+    usesPriority = priority;
+    if (!want.length) return;
+    window.livePage.requestUses(want, usesFresh);
+    usesFresh = false;
   }
 
   /** @param {number} value @param {string} label @param {string} [cls] */
@@ -341,7 +411,7 @@
       h += '<p><b>' + fromLabel + '</b> → <b>' + toLabel + '</b></p>';
     }
     if (!edges.length) { detail.innerHTML = h + '<p>No imports.</p>'; return; }
-    if (cell) h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + '</p>';
+    if (cell) h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + (weightKind === 'uses' ? ', ' + usesText(cell) : '') + '</p>';
     if (cell?.cyclic) h += cycleExplanation(cell);
     const violations = dsm.violations.filter(function (v) {
       return v.edges.some(function (edge) { return matchesPair(edge.from, edge.to); });
@@ -351,6 +421,7 @@
         '<br><span class="fix">' + esc(v.fix) + '</span></p>';
     });
     detail.innerHTML = h + edgeList(edges);
+    requestUses();
   }
 
   /** @param {string} path */
@@ -490,13 +561,26 @@
   });
   filterInput.addEventListener('input', render);
   weightsInput.addEventListener('change', render);
+  weightKindInput.hidden = !canCountUses;
+  weightKindInput.addEventListener('change', function () {
+    weightKind = weightKindInput.value === 'uses' ? 'uses' : 'imports';
+    try { storage.set(usesKey, weightKind); } catch { /* Optional persistence. */ }
+    uses.clear();
+    usesFresh = true;
+    forgetUsesRequest();
+    render();
+  });
   setupSidebarResize();
   indexData();
   render();
 
   if (window.livePage) {
     window.livePage.onStatus(function (s) { liveStatus = s; render(); });
-    window.livePage.on('dsm', function (next) { dsm = next; indexData(); render(); });
+    window.livePage.on('dsm', function (next) { dsm = next; uses.clear(); forgetUsesRequest(); indexData(); render(); });
+    window.livePage.on('uses', function (results) {
+      results.forEach(function (r) { uses.set(cellKey(r[0], r[1]), r[2]); });
+      render();
+    });
     window.livePage.on('select', reveal);
   }
 })();

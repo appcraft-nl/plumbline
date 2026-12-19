@@ -33,6 +33,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 16px var(--sidebar-width,3
 .legend{color:var(--muted);font-size:12px;display:flex;gap:6px 12px;align-items:center}
 .legend>span{display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
 .sw{width:10px;height:10px;border-radius:2px}
+.toolbar select{padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
 .sw.dep{background:var(--dep)}.sw.warn{background:var(--warn)}.sw.err{background:var(--err)}
 .hint{color:var(--muted);font-size:12px;margin:8px 0}
 .scroller{overflow:auto;max-height:max(220px,calc(100vh - 210px))}
@@ -53,6 +54,10 @@ tr:not(.open-row) td.outside:not(.open-band){background:color-mix(in srgb,var(--
 td.diag{background:var(--diag)}
 td button{width:100%;min-height:27px;padding:0 2px}
 td.dep{background:color-mix(in srgb,var(--dep) var(--strength),var(--panel));color:var(--ink);font-weight:700}
+/* Weighed by uses: a cell no language server answered for is hatched; one still being counted is faded */
+td.dep.nolsp{background-image:repeating-linear-gradient(135deg,transparent 0 3px,var(--panel) 3px 5px)}
+.sw.nolsp{background:repeating-linear-gradient(135deg,var(--dep) 0 3px,var(--panel) 3px 5px)}
+td.dep.pending button{color:var(--muted);font-weight:400}
 td.dep.warn{background:var(--warn)!important}td.dep.err{background:var(--err)!important}
 td.up:not(.warn):not(.err){outline:2px solid var(--warn);outline-offset:-2px}
 thead th{vertical-align:bottom;padding-bottom:4px}
