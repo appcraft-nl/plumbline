@@ -1,0 +1,7 @@
+{
+  // Typechecks the test suites, which the package builds leave out and Vitest runs untyped. Run after `pnpm build`:
+  // tests import sibling packages through their built declarations.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "composite": false, "declaration": false, "declarationMap": false },
+  "include": ["packages/*/test/**/*.ts"]
+}

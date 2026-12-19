@@ -8,7 +8,8 @@
   },
   "scripts": {
     "build": "tsc -b packages/cli packages/mcp packages/vscode && tsc -p packages/viz/page",
-    "test": "pnpm build && vitest run",
+    "test": "pnpm build && pnpm typecheck && vitest run",
+    "typecheck": "tsc -p tsconfig.test.json",
     "check:self": "node packages/cli/dist/bin.js check",
     "report:self": "node packages/cli/dist/bin.js report -o plumbline-report.html",
     "schema": "pnpm build && node packages/core/scripts/write-schema.mjs"
