@@ -1,0 +1,8 @@
+{
+  "name": "plumbline-vsix-test",
+  "description": "Test harness for scripts/test-vsix.mjs: VS Code loads it as the extension under development, and it checks the installed VSIX.",
+  "version": "0.0.0",
+  "publisher": "plumbline",
+  "private": true,
+  "engines": { "vscode": "^1.151.0" }
+}

@@ -328,3 +328,14 @@ pnpm install
 pnpm test          # builds, then runs vitest
 pnpm check:self    # Plumbline checks its own architecture
 ```
+
+The VS Code extension lives in `packages/vscode` and ships unbundled, so the language plugins find their grammars and
+queries as they do in the CLI:
+
+```sh
+pnpm build
+pnpm --filter plumbline-vscode package    # packages/vscode/build/plumbline-vscode-<version>.vsix
+pnpm --filter plumbline-vscode test:vsix  # installs it in a separate VS Code and scans examples/ts-shop
+```
+
+`test:vsix` downloads the lowest VS Code the extension supports, unless `VSCODE_EXECUTABLE` names one.

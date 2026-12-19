@@ -7,7 +7,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -b packages/cli packages/mcp && tsc -p packages/viz/page",
+    "build": "tsc -b packages/cli packages/mcp packages/vscode && tsc -p packages/viz/page",
     "test": "pnpm build && vitest run",
     "check:self": "node packages/cli/dist/bin.js check",
     "report:self": "node packages/cli/dist/bin.js report -o plumbline-report.html",

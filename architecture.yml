@@ -4,6 +4,7 @@ version: 1
 exclude: [examples, vitest.config.ts]
 
 layers:
+  - packages/vscode                                         # the VS Code extension: hosts the CLI's project
   - packages/cli                                            # wires everything together
   - [packages/mcp, packages/viz, packages/lang-*]           # independent adapters and plugins; a new language must
                                                             # be addable without touching anything but its own plugin

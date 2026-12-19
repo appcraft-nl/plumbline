@@ -249,7 +249,7 @@ describe('Plumbline itself', () => {
     const dsm = buildDsm(p);
     expect(dsm.violations).toEqual([]);
     expect(orderModules(buildModuleGraph(p), p.config)).toEqual([
-      'packages/cli', 'packages/lang-csharp', 'packages/lang-go', 'packages/lang-java', 'packages/lang-php', 'packages/lang-python', 'packages/lang-ruby', 'packages/lang-rust', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
+      'packages/vscode', 'packages/cli', 'packages/lang-csharp', 'packages/lang-go', 'packages/lang-java', 'packages/lang-php', 'packages/lang-python', 'packages/lang-ruby', 'packages/lang-rust', 'packages/lang-typescript', 'packages/mcp', 'packages/viz', 'packages/core',
     ]);
   });
 });

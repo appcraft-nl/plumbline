@@ -1,0 +1,56 @@
+{
+  "name": "plumbline-vscode",
+  "displayName": "Plumbline",
+  "description": "Live dependency structure matrix and architecture guardrails in VS Code.",
+  "version": "0.1.0",
+  "publisher": "plumbline",
+  "private": true,
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/appcraft-nl/plumbline",
+    "directory": "packages/vscode"
+  },
+  "type": "module",
+  "main": "./dist/extension.js",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "vscode": "^1.151.0"
+  },
+  "categories": [
+    "Linters",
+    "Visualization"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/architecture.yml",
+    "workspaceContains:**/architecture.yaml",
+    "workspaceContains:**/plumbline.yml",
+    "workspaceContains:**/plumbline.yaml"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "plumbline.showMatrix",
+        "title": "Show Dependency Matrix",
+        "category": "Plumbline"
+      }
+    ]
+  },
+  "scripts": {
+    "package": "node scripts/package.mjs",
+    "test:vsix": "node scripts/test-vsix.mjs"
+  },
+  "dependencies": {
+    "@plumbline/core": "workspace:*",
+    "@plumbline/viz": "workspace:*",
+    "plumbline": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.150.0",
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1"
+  }
+}

@@ -1,0 +1,18 @@
+# What the VSIX leaves out of the staged extension (scripts/package.mjs). A file is kept if no pattern ignores it or a
+# `!` pattern names it.
+**/*.map
+**/*.d.ts
+**/*.tsbuildinfo
+**/*.md
+!README.md
+node_modules/.bin/**
+node_modules/web-tree-sitter/debug/**
+node_modules/web-tree-sitter/src/**
+node_modules/web-tree-sitter/lib/**
+# Grammars: Plumbline loads only the WebAssembly build, never the native bindings or the C sources.
+node_modules/node-addon-api/**
+node_modules/node-gyp-build/**
+node_modules/tree-sitter-*/**
+!node_modules/tree-sitter-*/*.wasm
+!node_modules/tree-sitter-*/package.json
+!node_modules/tree-sitter-*/LICENSE

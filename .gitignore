@@ -6,3 +6,5 @@ coverage/
 dsm.html
 .claude/skills/plumbline
 .agents/skills/plumbline
+packages/vscode/build/
+.vscode-test/
