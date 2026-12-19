@@ -1,8 +1,8 @@
 import type { Severity } from './config.js';
-import { buildModuleGraph, findCycles, orderPaths, weight, type ModuleGraph } from './graph.js';
+import { buildModuleGraph, cycleBreaks, findCycles, orderPaths, weight, type ModuleGraph } from './graph.js';
 import { layerIndex } from './modules.js';
 import type { Edge, Project } from './project.js';
-import { checkGraph, ruleHints, type Violation } from './rules.js';
+import { checkGraph, findPath, ruleHints, type Violation } from './rules.js';
 
 export interface DsmNode {
   path: string;
@@ -23,6 +23,10 @@ export interface DsmCell {
   weight: number;
   violation?: Severity;
   cyclic?: boolean;
+  /** In a sibling cycle: a closed path that starts with this dependency and ends where it starts. */
+  loop?: string[];
+  /** In a sibling cycle: removing this dependency (with the other ones marked) breaks the cycle. */
+  breaksCycle?: boolean;
   /** Every import behind this cell. */
   edges: DsmEdge[];
 }
@@ -109,11 +113,13 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
     }
     parent.children = orderPaths(siblingGraph, (path) => ranks.get(path)!).map((path) => nodes.get(path)!);
     const cycleOf = new Map<string, number>();
+    const breaks = new Set<string>();
     findCycles(siblingGraph).forEach((group, i) => {
       for (const path of group) {
         cycleOf.set(path, i);
         nodes.get(path)!.cyclic = true;
       }
+      for (const pair of cycleBreaks(siblingGraph, group, (path) => ranks.get(path)!)) breaks.add(JSON.stringify(pair));
     });
     for (const child of parent.children) {
       for (const [to, edges] of siblingGraph.deps.get(child.path) ?? []) {
@@ -123,7 +129,8 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
         cells.push({
           from: child.path, to, weight: weight(edges),
           ...(severity ? { violation: severity } : {}),
-          ...(cyclic ? { cyclic: true } : {}),
+          ...(cyclic ? { cyclic: true, loop: [child.path, ...findPath(siblingGraph, to, child.path)!] } : {}),
+          ...(breaks.has(JSON.stringify([child.path, to])) ? { breaksCycle: true } : {}),
           edges: edges.map(({ from, to, line }) => ({ from, to, line })),
         });
       }

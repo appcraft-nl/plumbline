@@ -400,6 +400,33 @@ describe('renderHtml', () => {
     expect(detail.textContent).toContain(message);
   });
 
+  it('tells which import of a cycle to remove, and why the others may stay', () => {
+    const ab = { from: 'app/a.ts', to: 'app/b.ts', line: 1 };
+    const bc = { from: 'app/b.ts', to: 'app/c.ts', line: 2 };
+    const ca = { from: 'app/c.ts', to: 'app/a.ts', line: 3 };
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [{ path: 'app', kind: 'folder', files: 3, children: ['a', 'b', 'c'].map((name) => (
+        { path: `app/${name}.ts`, kind: 'file' as const, children: [], files: 1 }
+      )) }],
+      cells: [
+        { from: 'app/a.ts', to: 'app/b.ts', weight: 1, cyclic: true, loop: ['app/a.ts', 'app/b.ts', 'app/c.ts', 'app/a.ts'], edges: [ab] },
+        { from: 'app/b.ts', to: 'app/c.ts', weight: 1, cyclic: true, loop: ['app/b.ts', 'app/c.ts', 'app/a.ts', 'app/b.ts'], edges: [bc] },
+        { from: 'app/c.ts', to: 'app/a.ts', weight: 1, cyclic: true, breaksCycle: true, loop: ['app/c.ts', 'app/a.ts', 'app/b.ts', 'app/c.ts'], edges: [ca] },
+      ],
+    };
+    const { click, cell, detail, has } = renderPage(tree);
+
+    click(cell(2, 3)); // b.ts -> c.ts
+    expect(detail.textContent).toContain('This import is in the loop b.ts → c.ts → a.ts → b.ts.');
+    expect(detail.textContent).toContain('It can stay: remove c.ts → a.ts to break the cycle.');
+    expect(detail.textContent).not.toContain('same dependency cycle');
+
+    click('#detail button[data-from]');
+    expect(has('tr[data-row="1"] td[data-col="3"]', 'sel')).toBe(true);
+    expect(detail.textContent).toContain('This import closes the loop c.ts → a.ts → b.ts → c.ts. Remove it to break the cycle');
+  });
+
   it('highlights every cell of a cycle violation, or the folder that hides them', () => {
     const ab = { from: 'app/a.ts', to: 'app/b.ts', line: 1, specifier: './b' };
     const ba = { from: 'app/b.ts', to: 'app/a.ts', line: 3, specifier: './a' };

@@ -46,7 +46,14 @@ describe('MCP server', () => {
     expect((await call('dependencies_of', { target: 'src/ui' })).paths).toEqual(expect.arrayContaining([
       expect.objectContaining({ path: 'src/domain/pricing.ts' }),
     ]));
-    expect((await call('find_cycles'))[0].paths).toEqual(['src/domain', 'src/infra']);
+    expect((await call('find_cycles'))[0]).toMatchObject({
+      paths: ['src/domain', 'src/infra'],
+      loop: ['src/domain', 'src/infra', 'src/domain'],
+      breakAt: ['src/domain/order.ts:3 -> src/infra/db.ts'],
+    });
+    expect((await call('check_rules')).violations).toContainEqual(expect.objectContaining({
+      kind: 'cycle', loop: ['src/domain', 'src/infra', 'src/domain'], breakAt: ['src/domain/order.ts:3 -> src/infra/db.ts'],
+    }));
   });
 
   it('explains which rules are already covered by layers', async () => {

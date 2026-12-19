@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
-  buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, findCycles, formatEdge, normalizeTarget, ruleHints,
+  buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, explainCycle, findCycles, formatEdge, normalizeTarget, ruleHints,
   type Project, type Violation,
 } from '@plumbline/core';
 import { z } from 'zod';
@@ -25,6 +25,8 @@ function describeViolation(v: Violation) {
     message: v.message,
     ...(v.reason ? { reason: v.reason } : {}),
     ...(v.cycle ? { cycle: v.cycle } : {}),
+    ...(v.loop ? { loop: v.loop } : {}),
+    ...(v.breakAt ? { breakAt: v.breakAt.flatMap((b) => b.edges).map(formatEdge) } : {}),
     imports: v.edges.slice(0, 20).map(formatEdge),
     ...(v.edges.length > 20 ? { moreImports: v.edges.length - 20 } : {}),
   };
@@ -118,7 +120,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
     'get_dsm',
     {
       title: 'Get the dependency structure matrix',
-      description: 'The folder and file tree in layer and dependency order, with import counts and cycle flags between siblings.',
+      description: 'The folder and file tree in layer and dependency order, with import counts, cycle flags between siblings, and the dependencies that break each sibling cycle.',
       inputSchema: {},
     },
     async () => {
@@ -126,7 +128,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       const dsm = buildDsm(project);
       return text({
         stats: dsm.stats, nodes: dsm.nodes, cycles: dsm.cycles,
-        cells: dsm.cells.map(({ from, to, weight, violation, cyclic }) => ({ from, to, weight, violation, cyclic })),
+        cells: dsm.cells.map(({ from, to, weight, violation, cyclic, breaksCycle }) => ({ from, to, weight, violation, cyclic, breaksCycle })),
       });
     },
   );
@@ -153,14 +155,19 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
 
   server.registerTool(
     'find_cycles',
-    { title: 'Find dependency cycles', description: 'Groups of architecture paths that depend on each other, directly or indirectly.', inputSchema: {} },
+    { title: 'Find dependency cycles', description: 'Groups of architecture paths that depend on each other, directly or indirectly, with a loop that shows why and the imports to remove to break each cycle.', inputSchema: {} },
     async () => {
       await refresh();
       const graph = buildModuleGraph(project);
-      return text(findCycles(graph).map((cycle) => ({
-        paths: cycle,
-        imports: cycle.flatMap((a) => cycle.flatMap((b) => graph.deps.get(a)?.get(b) ?? [])).slice(0, 30).map(formatEdge),
-      })));
+      return text(findCycles(graph).map((cycle) => {
+        const { loop, breakAt } = explainCycle(graph, project.config, cycle);
+        return {
+          paths: cycle,
+          loop,
+          breakAt: breakAt.flatMap((b) => b.edges).map(formatEdge),
+          imports: cycle.flatMap((a) => cycle.flatMap((b) => graph.deps.get(a)?.get(b) ?? [])).slice(0, 30).map(formatEdge),
+        };
+      }));
     },
   );
 

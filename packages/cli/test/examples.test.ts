@@ -1,7 +1,7 @@
 import { cpSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildDsm, buildModuleGraph, checkGraph, checkImport, dependencies, orderModules } from '@plumbline/core';
+import { buildDsm, buildModuleGraph, checkGraph, checkImport, dependencies, formatEdge, orderModules } from '@plumbline/core';
 import { openProject } from '../src/index.js';
 import { example, repo, tempDir } from './helpers.js';
 
@@ -22,7 +22,7 @@ describe('TypeScript example', () => {
     const dsm = buildDsm(p);
     expect(dsm.nodes[0]?.children.map((m) => m.path)).toEqual(['src/ui', 'src/app', 'src/infra', 'src/domain']);
     expect(messages(dsm.violations)).toEqual([
-      'dependency cycle between src/domain, src/infra',
+      'dependency cycle between src/domain, src/infra; remove src/domain → src/infra to break it',
       'src/domain (layer 4) depends on src/infra (layer 3), but layers may only depend on layers below them',
       'src/ui depends on src/domain, which breaks the rule "UI goes through the application layer"',
     ]);
@@ -220,6 +220,16 @@ describe('Ruby examples', () => {
     ]);
     const vs = checkGraph(buildModuleGraph(p), p.config);
     expect(vs.filter((v) => v.severity === 'error').map((v) => v.from)).toEqual(['app/models']);
+    // The model reaching up into a controller closes the loop; the downward imports may stay.
+    const cycle = vs.find((v) => v.kind === 'cycle')!;
+    expect(cycle.message).toBe('dependency cycle between app/controllers, app/models, app/services; remove app/models → app/controllers to break it');
+    expect(cycle.loop).toEqual(['app/models', 'app/controllers', 'app/models']);
+    expect(cycle.breakAt?.map((b) => b.edges.map(formatEdge))).toEqual([['app/models/order.rb:8 -> app/controllers/orders_controller.rb']]);
+    const cells = buildDsm(p).cells;
+    const cell = (from: string, to: string) => cells.find((c) => c.from === from && c.to === to);
+    expect(cell('app/models', 'app/controllers')).toMatchObject({ cyclic: true, breaksCycle: true });
+    expect(cell('app/services', 'app/models')).toMatchObject({ cyclic: true, loop: ['app/services', 'app/models', 'app/controllers', 'app/services'] });
+    expect(cell('app/services', 'app/models')?.breaksCycle).toBeUndefined();
     expect(buildDsm(p).stats.externalImports).toBe(2); // rails/all, bundler/setup; Rails constants are not counted
   });
 });

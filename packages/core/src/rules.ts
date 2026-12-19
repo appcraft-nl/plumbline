@@ -1,5 +1,5 @@
 import type { PlumblineConfig, Rule, Severity } from './config.js';
-import { findCycles, type ModuleGraph } from './graph.js';
+import { cycleBreaks, findCycles, type ModuleGraph } from './graph.js';
 import { covers, layerIndex } from './modules.js';
 import type { Edge } from './project.js';
 
@@ -14,7 +14,17 @@ export interface Violation {
   reason?: string;
   /** Modules in the cycle (cycle violations only). */
   cycle?: string[];
+  /** Cycle violations: a closed path through the first dependency in `breakAt`, ending where it starts. */
+  loop?: string[];
+  /** Cycle violations: the dependencies to remove to break the cycle, with their imports. */
+  breakAt?: CycleBreak[];
   /** File-level imports behind the violation. */
+  edges: Edge[];
+}
+
+export interface CycleBreak {
+  from: string;
+  to: string;
   edges: Edge[];
 }
 
@@ -77,6 +87,16 @@ export function checkPair(config: PlumblineConfig, from: string, to: string, edg
   return out;
 }
 
+/** Where to break a cycle of architecture paths, and a loop through the first break that shows why it is one. */
+export function explainCycle(graph: ModuleGraph, config: PlumblineConfig, cycle: string[]): { loop: string[]; breakAt: CycleBreak[] } {
+  const breakAt = cycleBreaks(graph, cycle, (path) => {
+    const index = layerIndex(config, path);
+    return index === -1 ? Infinity : index;
+  }).map(([from, to]) => ({ from, to, edges: graph.deps.get(from)!.get(to)! }));
+  const first = breakAt[0]!;
+  return { loop: [first.from, ...findPath(graph, first.to, first.from)!], breakAt };
+}
+
 /** Every layer, rule and cycle violation in the graph. */
 export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violation[] {
   const out: Violation[] = [];
@@ -85,9 +105,11 @@ export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violati
     for (const cycle of findCycles(graph)) {
       const edges: Edge[] = [];
       for (const a of cycle) for (const b of cycle) edges.push(...(graph.deps.get(a)?.get(b) ?? []));
+      const { loop, breakAt } = explainCycle(graph, config, cycle);
+      const remove = breakAt.map((b) => `${b.from} → ${b.to}`).join(' and ');
       out.push({
-        kind: 'cycle', severity: config.cycles, from: cycle[0]!, to: cycle[0]!, cycle, edges,
-        message: `dependency cycle between ${cycle.join(', ')}`,
+        kind: 'cycle', severity: config.cycles, from: cycle[0]!, to: cycle[0]!, cycle, loop, breakAt, edges,
+        message: `dependency cycle between ${cycle.join(', ')}; remove ${remove} to break it`,
       });
     }
   }
@@ -95,7 +117,7 @@ export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violati
 }
 
 /** Shortest dependency path from one module to another, or undefined. */
-export function findPath(graph: ModuleGraph, from: string, to: string): string[] | undefined {
+export function findPath(graph: Pick<ModuleGraph, 'deps'>, from: string, to: string): string[] | undefined {
   const prev = new Map<string, string | null>([[from, null]]);
   const queue = [from];
   while (queue.length) {

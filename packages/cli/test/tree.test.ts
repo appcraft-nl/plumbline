@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildDsm, dependencies, FORMAT_VERSION, parseConfig, SCHEMA_URL } from '@plumbline/core';
+import { buildDsm, buildModuleGraph, checkGraph, dependencies, formatEdge, FORMAT_VERSION, parseConfig, SCHEMA_URL } from '@plumbline/core';
 import { openProject } from '../src/index.js';
 import { bin, tempDir } from './helpers.js';
 
@@ -91,6 +91,26 @@ describe('folder tree', () => {
     expect(JSON.parse(check.stdout)).toMatchObject({
       from: 'src/domain/new.ts', to: 'src/ui/screen.ts', allowed: false,
     });
+  });
+
+  it('without layers, breaks a cycle at the dependency with the fewest imports', async () => {
+    const project = await fixture({
+      'src/a/x.ts': "import '../b/y';\nimport '../b/z';\n",
+      'src/b/y.ts': "import '../a/x';\n",
+      'src/b/z.ts': '',
+    });
+    const [cycle, ...rest] = checkGraph(buildModuleGraph(project), project.config);
+    expect(rest).toEqual([]);
+    expect(cycle).toMatchObject({
+      kind: 'cycle', loop: ['src/b', 'src/a', 'src/b'],
+      message: 'dependency cycle between src/a, src/b; remove src/b → src/a to break it',
+    });
+    expect(cycle?.breakAt?.map((b) => b.edges.map(formatEdge))).toEqual([['src/b/y.ts:1 -> src/a/x.ts']]);
+    const dsm = buildDsm(project);
+    expect(dsm.cells.find((c) => c.from === 'src/b')).toMatchObject({ breaksCycle: true, loop: ['src/b', 'src/a', 'src/b'] });
+    const kept = dsm.cells.find((c) => c.from === 'src/a');
+    expect(kept).toMatchObject({ cyclic: true, loop: ['src/a', 'src/b', 'src/a'] });
+    expect(kept?.breaksCycle).toBeUndefined();
   });
 
   it('initializes layers with scanned folder paths in dependency order', async () => {

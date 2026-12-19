@@ -320,7 +320,7 @@
     }
     if (!edges.length) { detail.innerHTML = h + '<p>No imports.</p>'; return; }
     if (cell) h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + '</p>';
-    if (cell?.cyclic) h += '<p><span class="tag warn">cycle</span>These sibling paths are in the same dependency cycle.</p>';
+    if (cell?.cyclic) h += cycleExplanation(cell);
     const violations = dsm.violations.filter(function (v) {
       return v.edges.some(function (edge) { return matchesPair(edge.from, edge.to); });
     });
@@ -328,6 +328,31 @@
       h += '<p>' + violationLabel(v) + (v.reason ? '<br><span class="reason">' + esc(v.reason) + '</span>' : '') + '</p>';
     });
     detail.innerHTML = h + edgeList(edges);
+  }
+
+  /** @param {string} path */
+  function baseName(path) { return path.slice(path.lastIndexOf('/') + 1); }
+
+  /** Why a cell is in a sibling cycle, and whether its imports are the ones to remove. @param {DsmCell} cell */
+  function cycleExplanation(cell) {
+    const tag = '<p><span class="tag warn">cycle</span>';
+    if (!cell.loop) return tag + 'These sibling paths are in the same dependency cycle.</p>';
+    const loop = '<b>' + cell.loop.map(function (path) { return esc(baseName(path)); }).join(' → ') + '</b>';
+    if (cell.breaksCycle) {
+      return tag + 'This import closes the loop ' + loop + '. Remove it to break the cycle: move the code it uses ' +
+        'to a place both sides may depend on, or have the caller pass it in.</p>';
+    }
+    /** @type {string[]} */
+    const breaks = [];
+    cell.loop.forEach(function (from, i) {
+      const to = /** @type {string[]} */ (cell.loop)[i + 1];
+      if (to !== undefined && cells.get(cellKey(from, to))?.breaksCycle) {
+        breaks.push('<button type="button" class="file-link" data-from="' + esc(encodeURIComponent(from)) + '" data-to="' +
+          esc(encodeURIComponent(to)) + '">' + esc(baseName(from)) + ' → ' + esc(baseName(to)) + '</button>');
+      }
+    });
+    return tag + 'This import is in the loop ' + loop + '.' +
+      (breaks.length ? ' It can stay: remove ' + breaks.join(' and ') + ' to break the cycle.' : '') + '</p>';
   }
 
   /** @param {number} k */
@@ -423,6 +448,12 @@
     }
   });
   detail.addEventListener('click', function (e) {
+    const pair = closest(e, 'button[data-from]');
+    if (pair) {
+      showPair(decodeURIComponent(pair.dataset.from || ''), decodeURIComponent(pair.dataset.to || ''));
+      matrix.querySelector('td.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      return;
+    }
     const path = closest(e, 'button[data-file]')?.dataset.file;
     if (path === undefined) return;
     showPath(decodeURIComponent(path));

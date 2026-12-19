@@ -273,7 +273,9 @@ examples/           ts-shop, js-shop, python-shop, go-shop, java-shop, csharp-sh
 - **Details.** Select any off-diagonal cell, including across folders, to inspect imports and their file and line
   evidence. Select a file to see its incoming and outgoing dependencies, or follow file links in the details panel.
   Cell selections highlight their row and column and follow visible ancestors when folders collapse. The sidebar is
-  resizable. Red cells show errors, amber cells show warnings, and amber borders identify sibling cycles.
+  resizable. Red cells show errors, amber cells show warnings, and amber borders identify sibling cycles. A cell in a
+  cycle shows the loop it is part of and whether its imports are the ones to remove: those that point against the
+  layers first, otherwise those with the fewest imports. `plumbline check` and `find_cycles` name the same imports.
 - **Live page.** `plumbline watch` serves the matrix from a small local server (`packages/cli/src/live/`, with the
   page's side in `packages/viz/page/live.js`): background start, one server per root, updates pushed over server-sent
   events, takeover of the port when a newer server replaces it, idle shutdown. A background server restarts itself

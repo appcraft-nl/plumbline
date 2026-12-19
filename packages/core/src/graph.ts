@@ -124,3 +124,29 @@ export function orderPaths(graph: Adjacency, layerOf: (path: string) => number):
   }
   return [...graph.modules].sort((a, b) => layers.get(a)! - layers.get(b)! || topo.get(a)! - topo.get(b)!);
 }
+
+/**
+ * Dependencies to remove so that a cycle's paths no longer loop: first those that point against the layers
+ * (to the same layer or one above), then those with the fewest imports. Greedy, so the set is small but not always minimal.
+ * `layerOf` is as for `orderPaths`: Infinity for paths outside the layers.
+ */
+export function cycleBreaks(graph: Adjacency, cycle: string[], layerOf: (path: string) => number): [string, string][] {
+  const members = new Set(cycle);
+  const against = (from: string, to: string) => layerOf(to) <= layerOf(from) && layerOf(from) !== Infinity;
+  const candidates = cycle.flatMap((from) => [...(graph.deps.get(from) ?? [])]
+    .filter(([to]) => members.has(to))
+    .map(([to, edges]) => ({ from, to, edges, against: against(from, to), weight: weight(edges) })))
+    .sort((a, b) => Number(b.against) - Number(a.against) || a.weight - b.weight);
+  const remaining = new Set(candidates);
+  const breaks: [string, string][] = [];
+  for (;;) {
+    const deps: Adjacency['deps'] = new Map();
+    for (const { from, to, edges } of remaining) deps.set(from, (deps.get(from) ?? new Map()).set(to, edges));
+    const compOf = new Map<string, number>();
+    findCycles({ modules: cycle, deps }).forEach((group, i) => group.forEach((path) => compOf.set(path, i)));
+    const next = [...remaining].find(({ from, to }) => compOf.has(from) && compOf.get(from) === compOf.get(to));
+    if (!next) return breaks;
+    remaining.delete(next);
+    breaks.push([next.from, next.to]);
+  }
+}
