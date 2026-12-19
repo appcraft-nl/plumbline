@@ -26,7 +26,8 @@ const vscodeExecutablePath = process.env.VSCODE_EXECUTABLE ?? await downloadAndU
 const dir = mkdtempSync(join(tmpdir(), 'plumbline-vsix-'));
 const profile = ['--extensions-dir', join(dir, 'extensions'), '--user-data-dir', join(dir, 'user')];
 try {
-  const [cli, ...cliArgs] = resolveCliArgsFromVSCodeExecutablePath(vscodeExecutablePath);
+  // reuseMachineInstall: leave out test-electron's own profile dirs, as `profile` gives ours.
+  const [cli, ...cliArgs] = resolveCliArgsFromVSCodeExecutablePath(vscodeExecutablePath, { reuseMachineInstall: true });
   execFileSync(cli, [...cliArgs, ...profile, '--install-extension', vsix], { stdio: 'inherit' });
   await runTests({
     vscodeExecutablePath,
