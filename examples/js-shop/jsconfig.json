@@ -1,7 +1,6 @@
 {
   // Read like tsconfig.json: comments and path aliases work.
   "compilerOptions": {
-    "baseUrl": ".",
-    "paths": { "~/*": ["src/*"] }
+    "paths": { "~/*": ["./src/*"] }
   }
 }
