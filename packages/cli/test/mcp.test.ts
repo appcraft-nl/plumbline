@@ -36,7 +36,7 @@ describe('MCP server', () => {
 
   it('reports current violations and the matrix', async () => {
     const { call } = await connect();
-    expect((await call('check_rules')).errors).toBe(3);
+    expect(await call('check_rules')).toMatchObject({ errors: 2, warnings: 1 });
     const dsm = await call('get_dsm');
     expect(dsm.nodes[0].children[0].path).toBe('src/ui');
     expect(dsm.cells).toContainEqual({ from: 'src/ui', to: 'src/app', weight: 1 });

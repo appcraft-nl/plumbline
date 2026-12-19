@@ -262,8 +262,10 @@ describe('incremental updates', () => {
     dir = tempDir('example');
     cpSync(example('ts-shop'), dir, { recursive: true });
     const p = await openProject(dir);
-    const errors = () => checkGraph(buildModuleGraph(p), p.config).filter((v) => v.severity === 'error').length;
-    expect(errors()).toBe(3);
+    const count = (severity: string) => checkGraph(buildModuleGraph(p), p.config).filter((v) => v.severity === severity).length;
+    const errors = () => count('error');
+    expect(errors()).toBe(2);
+    expect(count('warn')).toBe(1); // the cycle
 
     // Fix the domain -> infra import: layer violation and cycle disappear.
     writeFileSync(join(dir, 'src/domain/order.ts'), "import { price } from './pricing';\nexport class Order { constructor(readonly id: string) { price(1); } }\n");
@@ -271,6 +273,7 @@ describe('incremental updates', () => {
     expect(r.parsed).toEqual(['src/domain/order.ts']);
     expect(r.resolved).toBe(1);
     expect(errors()).toBe(1);
+    expect(count('warn')).toBe(0);
 
     // Saving without changes is skipped.
     r = await p.update(['src/domain/order.ts']);

@@ -9,4 +9,4 @@ rules:
     from: src/ui
     allow: [src/app]
     reason: Screens must not reach into persistence or business rules directly.
-cycles: error
+cycles: warn

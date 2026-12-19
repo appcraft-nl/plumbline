@@ -33,17 +33,17 @@ describe('plumbline watch --detach', () => {
     const out = await run('watch', '--detach', '--no-open', '-C', root);
     const url = out.match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
     expect(url, out).toBeDefined();
-    expect(out).toMatch(/3 errors/);
+    expect(out).toMatch(/2 errors, 1 warnings/);
 
     const html = await (await fetch(url!)).text();
     expect(html).toContain('window.livePage =');
 
     const page = subscribeDsm(url!);
-    await eventually(() => expect(page.dsms()[0]?.stats.errors).toBe(3), 10_000);
+    await eventually(() => expect(page.dsms()[0]?.stats.errors).toBe(2), 10_000);
 
     // A new screen that reaches into infra breaks the UI rule once more.
     writeFileSync(join(root, 'src/ui/Orders.tsx'), "import { db } from '../infra/db';\nexport const Orders = () => db;\n");
-    await eventually(() => expect(page.dsms().at(-1)!.stats.errors).toBeGreaterThan(3), 10_000);
+    await eventually(() => expect(page.dsms().at(-1)!.stats.errors).toBeGreaterThan(2), 10_000);
     page.close();
   });
 
