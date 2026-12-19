@@ -80,10 +80,12 @@ export async function watchDetached(o: WatchOptions): Promise<number> {
   // The server has analysed the project already: ask it rather than scanning again here.
   const s = (await (await fetch(new URL(STATS, url))).json()) as Dsm['stats'];
   console.log(`Live matrix at ${url}${reused ? ' (already running)' : ''}`);
-  console.log(`${s.files} files, ${s.folders} folders, ${s.errors} errors, ${s.warnings} warnings.`);
+  console.log(`${count(s.files, 'file')}, ${count(s.folders, 'folder')}, ${count(s.errors, 'error')}, ${count(s.warnings, 'warning')}.`);
   console.log(dim(`Runs in the background until no page has been open for 10 minutes, or \`plumbline watch --stop\`. Log: ${log}`));
   return 0;
 }
+
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 /** Stops the background live matrix for this root. */
 export async function stopWatch(root: string): Promise<number> {

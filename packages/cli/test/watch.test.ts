@@ -33,7 +33,7 @@ describe('plumbline watch --detach', () => {
     const out = await run('watch', '--detach', '--no-open', '-C', root);
     const url = out.match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
     expect(url, out).toBeDefined();
-    expect(out).toMatch(/2 errors, 1 warnings/);
+    expect(out).toMatch(/2 errors, 1 warning\./);
 
     const html = await (await fetch(url!)).text();
     expect(html).toContain('window.livePage =');
