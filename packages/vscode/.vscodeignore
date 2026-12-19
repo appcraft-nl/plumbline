@@ -2,6 +2,11 @@
 # `!` pattern names it.
 **/*.map
 **/*.d.ts
+**/*.d.cts
+**/*.d.mts
+# Dependencies' TypeScript sources (zod ships its own) and test suites: Node runs neither.
+node_modules/**/*.ts
+node_modules/*/test/**
 **/*.tsbuildinfo
 **/*.md
 !README.md

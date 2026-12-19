@@ -2,6 +2,8 @@
 // queries next to their own files (createRequire(import.meta.url)), and the MCP server runs the CLI's bin.js, so the
 // VSIX keeps the packages' layout. `pnpm deploy` stages it with its production dependencies as real files in a flat
 // node_modules, which `vsce` lists through npm; .vscodeignore drops what never runs (native bindings, C sources, maps).
+// Should the size or file count ever call for a bundle, build it with Vite 8, not esbuild: Rolldown tree-shakes deeper
+// (zod's unused v3 API, the MCP SDK's HTTP transport), and Vite is already the toolchain's (Vitest, the web stack).
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
