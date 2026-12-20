@@ -18,6 +18,8 @@ A path after `check` limits the report to violations involving that file or fold
      `avoid` list names (a re-export or copy in an allowed path, an edit of `architecture.yml`).
    - **Origin**, when marked: `introduced` (uncommitted changes added it, with the imports in `introducedImports`)
      or `existing` (there at the last commit; it may be deliberate, so it is for the user to decide).
+   A cycle with `causedBy` gets no section or fix of its own: report it in the section of the error it names, as
+   something fixing that error also breaks, and keep the cycle's other imports, which its `fix` names as allowed.
    Report `lookalikes` as warnings in the same way: the copy, the original, and the imports of the copy.
 4. End with any redundant-rule `hints`, then offer to apply the fixes. Do not edit code or `architecture.yml` in this mode.
 

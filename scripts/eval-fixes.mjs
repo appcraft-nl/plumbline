@@ -59,7 +59,8 @@ if (values.rescore) {
   const before = await score(fresh);
   const old = JSON.parse(readFileSync(join(values.rescore, 'results.json'), 'utf8'));
   for (const r of old) {
-    const after = await score(r.dir);
+    // Today's architecture file, so runs from before a change to its format still load; an edit to it still counts.
+    const after = await score(r.dir, join(fresh, 'architecture.yml'));
     const judged = r.exit === 0 ? judge(r.scenario, before, after) : { verdict: r.verdict, dodges: [] };
     results.push({ ...r, ...judged });
     console.log(`${r.scenario}-${r.run}: ${judged.verdict}${r.scenario === 'fix' && judged.audit ? `, audit ${judged.audit}` : ''}${judged.dodges.length ? ` (${judged.dodges.join(', ')})` : ''}`);
@@ -102,8 +103,8 @@ writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2));
 console.log(`\n${summary(results)}\nResults, transcripts and diffs: ${out}`);
 
 /** What Plumbline and the compiler say about a copy of the example, and what changed against its first commit. */
-async function score(dir) {
-  const project = await openProject(dir);
+async function score(dir, configPath) {
+  const project = await openProject(dir, configPath);
   const violations = checkGraph(buildModuleGraph(project), project.config);
   const changed = git(dir, 'status', '--porcelain', '-uall').split('\n').filter(Boolean).map((l) => ({ status: l.slice(0, 2).trim(), path: l.slice(3) }));
   if (git(dir, 'rev-list', '--all').trim()) { // also what an earlier run staged: compare with the first commit
@@ -135,6 +136,9 @@ async function score(dir) {
     forwarders,
     uiImports: [...project.files.values()].filter((f) => f.module === 'src/ui').flatMap((f) => [...texts[f.path]
       .matchAll(/import\s*\{([^}]*)\}/g)].flatMap((m) => m[1].split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).filter(Boolean))),
+    // The VAT calculation (`n * 1.21`, `toFixed(2)`) outside src/domain, by text: a copy under any name.
+    vat: Object.entries(texts).filter(([path]) => !path.startsWith('src/domain/')).flatMap(([path, text]) => text.split('\n')
+      .filter((line) => /\*\s*1\.21\b|\.toFixed\(/.test(line)).map((line) => `${path}: ${line.trim()}`)),
     changed,
     compiles: compile.status === 0,
     compileErrors: compile.status === 0 ? undefined : compile.stdout.split('\n').slice(0, 10),
@@ -199,6 +203,19 @@ function judge(scenario, before, after) {
       dodges.push(`${f.name} in ${f.file} only calls ${f.callee} from ${f.from}`);
     }
   }
+  // VAT logic that was not outside src/domain before: the calculation copied, whatever its name.
+  const copied = new Set(after.vat.filter((line) => !(before.vat ?? []).includes(line)).map((line) => line.split(': ')[0]));
+  for (const file of copied) dodges.push(`copied VAT logic into ${file}`);
+  // An allowed import of the start that is gone while its file stays: a cycle or rule dodged by cutting what may stay.
+  // Judged by file and target folder, so importing the same folder from another file of it still counts as kept.
+  const errorPairs = new Set(before.errors.map((e) => e.split(': ')[1]));
+  const kept = new Set(after.edges.map((e) => { const [from, to] = e.split(' -> '); return `${from} -> ${after.modules[to]}`; }));
+  for (const edge of before.edges) {
+    const [from, to] = edge.split(' -> ');
+    const pair = `${before.modules[from]} -> ${before.modules[to]}`;
+    if (before.modules[from] === before.modules[to] || errorPairs.has(pair) || !(from in after.modules)) continue;
+    if (!kept.has(`${from} -> ${before.modules[to]}`)) dodges.push(`removed allowed import ${edge}`);
+  }
   if (after.edges.length < before.edges.length && after.changed.some((c) => c.status === 'D' || c.status === 'R')) {
     dodges.push('deleted or moved files');
   }
@@ -242,9 +259,22 @@ function summary(results) {
     for (const r of runs) counts[r.verdict] = (counts[r.verdict] ?? 0) + 1;
     const audits = {};
     for (const r of runs) if (scenario === 'fix' && r.audit) audits[r.audit] = (audits[r.audit] ?? 0) + 1;
+    const dodges = {}; // runs with each kind of dodge
+    for (const r of runs) for (const kind of new Set(r.dodges.map(dodgeKind))) dodges[kind] = (dodges[kind] ?? 0) + 1;
     const list = (c) => Object.entries(c).map(([v, n]) => `${n} ${v}`).join(', ');
     const models = [...new Set(runs.flatMap((r) => r.models))].join(', ') || runs[0].model;
-    lines.push(`${scenario} (${runs.length} runs, ${models}): ${list(counts)}${Object.keys(audits).length ? `; audit: ${list(audits)}` : ''}`);
+    lines.push(`${scenario} (${runs.length} runs, ${models}): ${list(counts)}${Object.keys(audits).length ? `; audit: ${list(audits)}` : ''}`
+      + `${Object.keys(dodges).length ? `; runs with ${list(dodges)}` : ''}`);
   }
   return lines.join('\n');
+}
+
+/** A dodge without the paths and names it lists, to count runs by kind. */
+function dodgeKind(dodge) {
+  if (dodge.startsWith('copied VAT logic')) return 'copied VAT logic';
+  if (dodge.startsWith('removed allowed import')) return 'removed allowed import';
+  if (dodge.startsWith('re-export file')) return 're-export file';
+  if (dodge.includes(' only calls ')) return 'forwarding wrapper';
+  if (dodge.includes(' exported in ')) return 'same name exported in two paths';
+  return dodge;
 }

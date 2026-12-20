@@ -260,7 +260,10 @@ Each violation's fix names what is used and from where (`` `formatPrice` from sr
 importing the same file under another specifier. For a dependency on a higher layer or a cycle, the fix moves the code
 down only if it is pure (no I/O, and no imports that would have to move with it); otherwise it inverts the dependency:
 the lower path declares what it needs, the higher one implements it, and a layer above both passes it in. Moving code
-that does I/O down is on the `avoid` list. A copy is caught as a *look-alike*, a warning: a path imports a name
+that does I/O down is on the `avoid` list. A cycle that only layer or rule errors close (every import to remove breaks
+one) is *caused by* them: its message and `causedBy` name those errors, its fix is theirs, and it names the cycle's
+other imports as allowed, so that cutting or copying around them is on the `avoid` list. The error says its import
+closes the cycle too. The cycle still warns. A copy is caught as a *look-alike*, a warning: a path imports a name
 from a file it may use, and a file in a path it may not use exports the same name. A function under any name that only
 passes its call on to such a file (`(n) => formatPrice(n)`) counts as a copy too. In a Git work tree, `check --json`,
 MCP `check_rules` and the hook mark each violation `introduced` (uncommitted changes added one of its imports, listed

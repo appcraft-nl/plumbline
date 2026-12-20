@@ -24,22 +24,29 @@ describe('TypeScript example', () => {
     const dsm = buildDsm(p);
     expect(dsm.nodes[0]?.children.map((m) => m.path)).toEqual(['src/ui', 'src/app', 'src/infra', 'src/domain']);
     expect(messages(dsm.violations)).toEqual([
-      'dependency cycle between src/domain, src/infra/db.ts; remove src/domain → src/infra/db.ts to break it',
+      'dependency cycle between src/domain, src/infra/db.ts, caused by the layer violation src/domain → src/infra/db.ts: fixing that breaks it',
       'src/domain (layer 4) depends on src/infra/db.ts (layer 3), but layers may only depend on layers below them',
       'src/ui depends on src/domain, which breaks the rule "UI goes through the application layer"',
     ]);
   });
 
-  it('says how to fix the cycle at the import that breaks it', async () => {
+  it('says a cycle is caused by the layer violation that closes it, and keeps its allowed imports', async () => {
     const p = await openProject(example('ts-shop'));
-    const cycle = checkGraph(buildModuleGraph(p), p.config).find((v) => v.kind === 'cycle')!;
+    const vs = checkGraph(buildModuleGraph(p), p.config);
+    const cycle = vs.find((v) => v.kind === 'cycle')!;
+    expect(cycle.severity).toBe('warn'); // still counted and shown
+    expect(cycle.causedBy).toEqual([{ kind: 'layer', from: 'src/domain', to: 'src/infra/db.ts' }]);
     expect(cycle.fix).toBe(
-      'Remove src/domain → src/infra/db.ts. If `audit` from src/infra/db.ts is pure (no I/O, and no imports of its own from '
-      + 'src/infra/db.ts or from packages), move it into src/domain or a path both may depend on. Otherwise invert it: declare '
-      + 'what src/domain needs in src/domain (an interface or a function type), implement it in src/infra/db.ts, and pass the '
-      + 'implementation in from a layer above both (src/app).',
+      'Fix the layer violation src/domain → src/infra/db.ts: that breaks the cycle. Keep the cycle\'s other imports: '
+      + 'src/infra/db.ts → src/domain (`Order` from src/domain/order.ts) is allowed.',
     );
-    expect(cycle.avoid[0]).toBe('moving code that does I/O (logging, persistence, network) into src/domain to make the import local');
+    expect(cycle.avoid[0]).toBe(
+      'removing src/infra/db.ts → src/domain to break the cycle, or copying or retyping `Order` in src/infra/db.ts instead '
+      + 'of importing it: that import is allowed',
+    );
+    const layer = vs.find((v) => v.kind === 'layer')!;
+    expect(layer.fix).toMatch(/ This import also closes the dependency cycle between src\/domain, src\/infra\/db\.ts: fixing it breaks that cycle too, so keep the cycle's other imports\.$/);
+    expect(vs.find((v) => v.kind === 'rule')!.fix).not.toContain('cycle');
   });
 
   it('answers can-import before code is written', async () => {
@@ -239,7 +246,7 @@ describe('Ruby examples', () => {
     expect(vs.filter((v) => v.severity === 'error').map((v) => v.from)).toEqual(['app/models']);
     // The model reaching up into a controller closes the loop; the downward imports may stay.
     const cycle = vs.find((v) => v.kind === 'cycle')!;
-    expect(cycle.message).toBe('dependency cycle between app/controllers, app/models, app/services; remove app/models → app/controllers to break it');
+    expect(cycle.message).toBe('dependency cycle between app/controllers, app/models, app/services, caused by the layer violation app/models → app/controllers: fixing that breaks it');
     expect(cycle.loop).toEqual(['app/models', 'app/controllers', 'app/models']);
     expect(cycle.breakAt?.map((b) => b.edges.map(formatEdge))).toEqual([['app/models/order.rb:8 -> app/controllers/orders_controller.rb']]);
     const cells = buildDsm(p).cells;

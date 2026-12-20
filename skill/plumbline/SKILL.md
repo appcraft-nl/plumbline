@@ -78,5 +78,6 @@ From the repo root; `npx plumbline` if it is not on PATH.
 Columns depend on rows. A cell counts imports between sibling paths. Open folders to see their files and subfolders,
 and select a cell to see the imports and their file and line evidence. The page remembers open folders per project.
 Red cells show errors, amber cells show warnings, and amber borders mark sibling cycles. A cycle violation names the
-imports to remove to break it (`breakAt`); fix those, not the other imports in the loop. When reporting, share the
+imports to remove to break it (`breakAt`); fix those, not the other imports in the loop. With `causedBy`, those
+imports are errors of their own: fixing the errors breaks the cycle, so report it with them. When reporting, share the
 HTML report and name the most severe violations with their file and line evidence.

@@ -29,6 +29,7 @@ function describeViolation(v: Violation) {
     ...(v.cycle ? { cycle: v.cycle } : {}),
     ...(v.loop ? { loop: v.loop } : {}),
     ...(v.breakAt ? { breakAt: v.breakAt.flatMap((b) => b.edges).map(formatEdge) } : {}),
+    ...(v.causedBy ? { causedBy: v.causedBy } : {}),
     fix: v.fix,
     avoid: v.avoid,
     imports: v.edges.slice(0, 20).map(formatEdge),
@@ -108,6 +109,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       title: 'Check the codebase against the architecture',
       description: 'Lists every layer, rule and cycle violation in the current code, with the imports (file:line) that cause each, '
         + 'and lookalikes: names imported from a file that a file the importer may not use exports too (perhaps a copy). '
+        + 'A cycle with causedBy is closed by those errors: fixing them breaks it, and its other imports stay. '
         + 'In a Git work tree each is marked origin "introduced" (uncommitted changes added it: fix it) or "existing" (report it, do not fix it unasked).',
       inputSchema: { onlyPath: z.string().optional().describe('Only report violations involving this file or folder path') },
     },

@@ -23,12 +23,24 @@ export interface Violation {
   loop?: string[];
   /** Cycle violations: the dependencies to remove to break the cycle, with their imports. */
   breakAt?: CycleBreak[];
+  /**
+   * Cycle violations: the error-level layer or rule violations whose dependencies are all of `breakAt`, so that fixing
+   * them breaks the cycle. Left out when some dependency to remove breaks no layer or rule.
+   */
+  causedBy?: ViolationRef[];
   /** File-level imports behind the violation. */
   edges: Edge[];
   /** Whether uncommitted changes introduced it (see `markOrigin`); left out when there is nothing to compare with. */
   origin?: Origin;
   /** For an introduced violation: the imports among `edges` that the changes added. */
   introducedEdges?: Edge[];
+}
+
+/** Names a layer or rule violation by its kind and dependency. */
+export interface ViolationRef {
+  kind: 'layer' | 'rule';
+  from: string;
+  to: string;
 }
 
 export interface CycleBreak {
@@ -219,9 +231,19 @@ export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violati
       const edges: Edge[] = [];
       for (const a of cycle) for (const b of cycle) edges.push(...(graph.deps.get(a)?.get(b) ?? []));
       const { loop, breakAt } = explainCycle(graph, config, cycle);
+      const causes = breakAt.map((b) => out.find((v) => v.kind !== 'cycle' && v.severity === 'error' && v.from === b.from && v.to === b.to));
+      const base = { kind: 'cycle' as const, severity: config.cycles, from: cycle[0]!, to: cycle[0]!, cycle, loop, breakAt, edges };
+      if (causes.every((v) => v !== undefined)) {
+        out.push({ ...base, ...causedCycle(graph, config, cycle, breakAt, out, causes) });
+        for (const cause of causes) {
+          cause.fix += ` This import also closes the dependency cycle between ${cycle.join(', ')}: fixing it breaks that cycle too, `
+            + "so keep the cycle's other imports.";
+        }
+        continue;
+      }
       const remove = breakAt.map((b) => `${b.from} → ${b.to}`).join(' and ');
       out.push({
-        kind: 'cycle', severity: config.cycles, from: cycle[0]!, to: cycle[0]!, cycle, loop, breakAt, edges,
+        ...base,
         message: `dependency cycle between ${cycle.join(', ')}; remove ${remove} to break it`,
         fix: breakAt.map((b) => `Remove ${b.from} → ${b.to}. `
           + moveOrInvert(config, b.from, b.to, b.edges, `${b.from} or a path both may depend on`, 'invert it')).join(' '),
@@ -230,6 +252,46 @@ export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violati
     }
   }
   return out;
+}
+
+const joinAnd = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
+/**
+ * A cycle that the errors in `causes` close: fixing them breaks it, so the cycle's other dependencies, those that break
+ * no layer or rule, are allowed and stay. Agents told only "a cycle" cut or copy around those instead.
+ */
+function causedCycle(graph: ModuleGraph, config: PlumblineConfig, cycle: string[], breakAt: CycleBreak[], violations: Violation[], causes: Violation[]) {
+  const refs: ViolationRef[] = causes.map((v) => ({ kind: v.kind as ViolationRef['kind'], from: v.from, to: v.to }));
+  const named = joinAnd(refs.map((r) => `the ${r.kind} violation ${r.from} → ${r.to}`));
+  const breaks = new Set(breakAt.map((b) => `${b.from}\0${b.to}`));
+  const broken = new Set(violations.filter((v) => v.kind !== 'cycle' && v.severity === 'error').map((v) => `${v.from}\0${v.to}`));
+  const allowed: CycleBreak[] = [];
+  for (const from of cycle) {
+    for (const [to, edges] of graph.deps.get(from) ?? []) {
+      const key = `${from}\0${to}`;
+      if (to !== from && cycle.includes(to) && !breaks.has(key) && !broken.has(key)) allowed.push({ from, to, edges });
+    }
+  }
+  const shown = allowed.slice(0, 5);
+  const more = allowed.length > shown.length ? ` (and ${allowed.length - shown.length} more)` : '';
+  const listed = joinAnd(shown.map((d) => `${d.from} → ${d.to}${describeUse(d.edges) ? ` (${describeUse(d.edges)!.text})` : ''}`));
+  const keep = allowed.length
+    ? ` Keep the cycle's other imports: ${listed}${more} ${allowed.length === 1 ? 'is' : 'are'} allowed.`
+    : '';
+  const use = describeUse(allowed.flatMap((d) => d.edges));
+  const it = use?.plural ? 'them' : 'it';
+  const what = use?.names.length ? use.names.map(code).join(', ') : `what ${use?.plural ? 'they import' : 'it imports'}`;
+  const those = allowed.length === 1 ? 'that import is' : 'those imports are';
+  const froms = joinAnd([...new Set(allowed.map((d) => d.from))]);
+  return {
+    message: `dependency cycle between ${cycle.join(', ')}, caused by ${named}: fixing ${causes.length === 1 ? 'that' : 'them'} breaks it`,
+    causedBy: refs,
+    fix: `Fix ${named}: that breaks the cycle.${keep}`,
+    avoid: [
+      ...(allowed.length ? [`removing ${joinAnd(shown.map((d) => `${d.from} → ${d.to}`))}${more} to break the cycle, or copying or retyping ${what} in ${froms} instead of importing ${it}: ${those} allowed`] : []),
+      ...avoidCycleDodges(config, breakAt[0]!.from),
+    ],
+  };
 }
 
 /** Shortest dependency path from one module to another, or undefined. */

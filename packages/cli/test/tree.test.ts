@@ -124,6 +124,8 @@ describe('folder tree', () => {
       message: 'dependency cycle between src/a, src/b; remove src/b → src/a to break it',
     });
     expect(cycle?.breakAt?.map((b) => b.edges.map(formatEdge))).toEqual([['src/b/y.ts:1 -> src/a/x.ts']]);
+    expect(cycle?.causedBy).toBeUndefined(); // no layer or rule breaks there
+    expect(cycle?.fix).toMatch(/^Remove src\/b → src\/a\. /);
     const dsm = buildDsm(project);
     expect(dsm.cells.find((c) => c.from === 'src/b')).toMatchObject({ breaksCycle: true, loop: ['src/b', 'src/a', 'src/b'] });
     const kept = dsm.cells.find((c) => c.from === 'src/a');

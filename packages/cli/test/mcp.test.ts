@@ -66,7 +66,8 @@ describe('MCP server', () => {
     });
     expect((await call('check_rules')).violations).toContainEqual(expect.objectContaining({
       kind: 'cycle', loop: ['src/domain', 'src/infra/db.ts', 'src/domain'], breakAt: ['src/domain/order.ts:3 -> src/infra/db.ts'],
-      fix: expect.stringContaining('Remove src/domain → src/infra/db.ts'),
+      causedBy: [{ kind: 'layer', from: 'src/domain', to: 'src/infra/db.ts' }],
+      fix: expect.stringContaining('Fix the layer violation src/domain → src/infra/db.ts'),
       avoid: expect.arrayContaining(['moving the import into a function or a dynamic import(): it is still a dependency']),
     }));
   });

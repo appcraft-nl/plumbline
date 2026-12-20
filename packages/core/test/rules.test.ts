@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPair, parseConfig, type Violation } from '../src/index.js';
+import { checkGraph, checkPair, parseConfig, type Violation } from '../src/index.js';
 
 const config = parseConfig(`
 layers:
@@ -110,5 +110,42 @@ describe('what not to do about a violation', () => {
       'changing architecture.yml to allow the dependency, unless the user asks',
       'importing the same file by another path or alias: Plumbline resolves them all',
     ]);
+  });
+});
+
+describe('a cycle caused by errors', () => {
+  /** A dependency per pair, with `imports` imports (1 by default): without layers the lightest one breaks a cycle. */
+  const graphOf = (...pairs: [string, string, number?][]) => {
+    const deps = new Map<string, Map<string, ReturnType<typeof edge>[]>>();
+    for (const [from, to, imports = 1] of pairs) {
+      const row = deps.get(from) ?? new Map();
+      deps.set(from, row);
+      row.set(to, Array.from({ length: imports }, (_, i) => edge(`${from}/a.ts`, `${to}/b.ts`, ['x'], i + 1)));
+    }
+    const modules = [...new Set(pairs.flatMap(([from, to]) => [from, to]))];
+    return { modules, deps, sizes: new Map(modules.map((m) => [m, 1])) };
+  };
+  const cycleOf = (text: string, ...pairs: [string, string, number?][]) =>
+    checkGraph(graphOf(...pairs), parseConfig(text)).find((v) => v.kind === 'cycle')!;
+  const layered = 'layers:\n  - path: src/app\n  - path: src/domain\ncycles: warn\n';
+
+  it('names a rule error that closes the cycle', () => {
+    const cycle = cycleOf('rules:\n  - from: src/b\n    deny: [src/a]\ncycles: warn\n', ['src/a', 'src/b', 2], ['src/b', 'src/a']);
+    expect(cycle.causedBy).toEqual([{ kind: 'rule', from: 'src/b', to: 'src/a' }]);
+    expect(cycle.message).toBe('dependency cycle between src/a, src/b, caused by the rule violation src/b → src/a: fixing that breaks it');
+    expect(cycle.fix).toContain('Keep the cycle\'s other imports: src/a → src/b (`x` from src/b/b.ts) is allowed.');
+  });
+
+  it('is not caused by a rule that only warns', () => {
+    const cycle = cycleOf('rules:\n  - from: src/b\n    deny: [src/a]\n    severity: warn\ncycles: warn\n', ['src/a', 'src/b', 2], ['src/b', 'src/a']);
+    expect(cycle.causedBy).toBeUndefined();
+    expect(cycle.message).toMatch(/; remove src\/b → src\/a to break it$/);
+  });
+
+  it('leaves out the keep advice when the cycle has no other allowed imports', () => {
+    const cycle = cycleOf(`${layered}rules:\n  - from: src/app\n    deny: [src/domain]\n`, ['src/app', 'src/domain'], ['src/domain', 'src/app']);
+    expect(cycle.causedBy).toEqual([{ kind: 'layer', from: 'src/domain', to: 'src/app' }]);
+    expect(cycle.fix).toBe('Fix the layer violation src/domain → src/app: that breaks the cycle.');
+    expect(cycle.avoid[0]).toMatch(/^moving code that does I\/O/);
   });
 });
