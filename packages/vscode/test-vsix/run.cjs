@@ -33,7 +33,7 @@ function listTools({ command, args, env }) {
 const sortBy = (list) => [...list].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
 exports.run = async function run() {
-  const extension = vscode.extensions.getExtension('plumbline.plumbline-vscode');
+  const extension = vscode.extensions.getExtension('appcraft-nl.plumbline-vscode');
   assert.ok(extension, 'the Plumbline extension is installed');
   const api = await extension.activate();
   const roots = await api.roots();
