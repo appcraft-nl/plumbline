@@ -1,14 +1,42 @@
 // What the page scripts find on window: the matrix renderHtml() inlines, and the host's client (live.js or vscode.js)
 // when it has one. In a VS Code webview, also acquireVsCodeApi.
-import type { Dsm, DsmCell } from '@plumbline/core';
+import type { Dsm, DsmCell, DsmNode, Violation } from '@plumbline/core';
 import type { LiveEvents } from '../src/events.js';
 
 declare global {
+  /** What the Details panel reads from the matrix page (page/details.js): its state as it is now, and its helpers. */
+  interface DetailsPage {
+    state(): {
+      dsm: Dsm;
+      nodes: Map<string, DsmNode>;
+      cells: Map<string, DsmCell>;
+      shown: Map<string, DsmCell & { derived?: true }>;
+      weightKind: 'imports' | 'uses';
+    };
+    esc(s: unknown): string;
+    fileLabel(path: string, name: string, cls?: string, line?: number): string;
+    cellKey(from: string, to: string): string;
+    usesText(cell: DsmCell): string;
+  }
+  /** The Details panel's HTML for each kind of selection (page/details.js). */
+  interface Details {
+    path(path: string): string;
+    /** `hasImports`: the pair has imports, so its uses are worth counting. */
+    pair(from: string, to: string): { html: string; hasImports: boolean };
+    /** Null when the layers do not declare the glob. */
+    glob(pattern: string, matches: string[]): string | null;
+    violation(v: Violation): string;
+    violationLabel(v: Violation): string;
+    errorsFirst(list: Violation[]): Violation[];
+    containsPath(path: string, file: string): boolean;
+  }
   /** VS Code webviews only; callable once per page. */
   function acquireVsCodeApi(): { getState(): unknown; setState(state: unknown): void; postMessage(message: unknown): void };
   interface Window {
     __DSM__: Dsm;
     /** The matrix's cells for the paths in view, keyed by `key` (page/cells.js). */
+    /** The Details panel's HTML, for the page it describes (page/details.js). */
+    matrixDetails(page: DetailsPage): Details;
     matrixCells(dsm: Dsm, paths: string[], key: (from: string, to: string) => string): Map<string, DsmCell & { derived?: true }>;
     livePage?: {
       on<K extends keyof LiveEvents>(event: K, fn: (data: LiveEvents[K]) => void): void;

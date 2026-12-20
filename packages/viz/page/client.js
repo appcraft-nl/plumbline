@@ -52,6 +52,11 @@
   /** The cell that holds each import: every edge sits in exactly one. @type {Map<string, DsmCell>} */
   let edgeCells = new Map();
 
+  const details = window.matrixDetails({
+    state: function () { return { dsm: dsm, nodes: nodes, cells: cells, shown: shown, weightKind: weightKind }; },
+    esc: esc, fileLabel: fileLabel, cellKey: cellKey, usesText: usesText,
+  });
+
   /** @param {string} key */
   function readStorage(key) {
     try { return storage.get(key); } catch { return null; }
@@ -253,8 +258,8 @@
 
     let vl = '';
     // data-violation keeps each one's index in dsm.violations
-    errorsFirst(dsm.violations).forEach(function (v) {
-      vl += '<li><button type="button" data-violation="' + dsm.violations.indexOf(v) + '">' + violationLabel(v) + '</button></li>';
+    details.errorsFirst(dsm.violations).forEach(function (v) {
+      vl += '<li><button type="button" data-violation="' + dsm.violations.indexOf(v) + '">' + details.violationLabel(v) + '</button></li>';
     });
     $('violations').innerHTML = vl || '<li class="muted">No violations.</li>';
     $('violation-count').textContent = dsm.violations.length ? String(dsm.violations.length) : '';
@@ -365,7 +370,7 @@
    * @param {string} pattern @param {string} path
    */
   function covers(pattern, path) {
-    return isGlob(pattern) ? new RegExp('^' + globSource(pattern) + '(/.*)?$').test(path) : containsPath(pattern, path);
+    return isGlob(pattern) ? new RegExp('^' + globSource(pattern) + '(/.*)?$').test(path) : details.containsPath(pattern, path);
   }
 
   /** The paths in the matrix a glob matches itself, not those below them. @param {string} pattern */
@@ -397,62 +402,8 @@
     if (matches.length) matrix.querySelector('tbody tr[data-row="' + visibleIndex(matches[0]) + '"] th')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
-  /**
-   * Marks the rows and columns of what a glob from the layers matches, and says in Details what that is, each match
-   * a link to its own dependencies. @param {string} pattern
-   */
-  function showGlob(pattern) {
-    const declared = dsm.layers.flatMap(function (l) { return l.paths; }).find(function (p) { return p.path === pattern; });
-    if (!declared) {
-      selected = null;
-      clearSelectionHighlight();
-      detail.innerHTML = '<h2>Details</h2><p class="muted">Select a file, cell or violation.</p>';
-      return;
-    }
-    selected = { glob: pattern };
-    const matches = globMatches(pattern);
-    clearSelectionHighlight();
-    matches.forEach(function (path) {
-      const i = visibleIndex(path);
-      if (i < 0) return;
-      matrix.querySelector('tr[data-row="' + i + '"]')?.classList.add('sel-row');
-      matrix.querySelectorAll('[data-col="' + i + '"]').forEach(function (el) { el.classList.add('sel-col'); });
-    });
-    const links = matches.map(function (path) {
-      return '<button type="button" class="file-link" data-file="' + esc(encodeURIComponent(path)) + '" title="Show dependencies for ' +
-        esc(path) + '">' + esc(path) + '</button>';
-    });
-    detail.innerHTML = '<h2>Details</h2><p><b>' + esc(pattern) + '</b></p>' +
-      (declared.responsibility ? '<p class="responsibility">' + esc(declared.responsibility) + '</p>' : '') +
-      '<p>' + (links.length ? 'Matches ' + links.join(', ') : 'Matches no paths yet.') + '</p>';
-  }
-
-  /**
-   * What the declared path a file or folder sits in is responsible for, or nothing when no enclosing path has one.
-   * @param {string} path
-   */
-  function responsibilityLine(path) {
-    for (let owner = path; owner; owner = owner.slice(0, Math.max(0, owner.lastIndexOf('/')))) {
-      const responsibility = nodes.get(owner)?.responsibility;
-      if (responsibility) return '<p class="responsibility">' + (owner === path ? '' : 'In ' + esc(owner) + ': ') + esc(responsibility) + '</p>';
-    }
-    return '';
-  }
-
   /** @param {number} value @param {string} label @param {string} [cls] */
   function stat(value, label, cls) { return '<div class="stat ' + (cls || '') + '"><b>' + value + '</b><span>' + label + '</span></div>'; }
-
-  /** @param {Violation} v */
-  function violationLabel(v) {
-    return '<span class="tag ' + v.severity + '">' + v.severity + '</span>' + esc(v.message);
-  }
-
-  /** @param {DsmCell['edges']} edges */
-  function edgeList(edges) {
-    return '<ul class="edges">' + edges.map(function (e) {
-      return '<li>' + fileLabel(e.from, e.from + ':' + e.line, undefined, e.line) + ' <span class="arrow">→</span> ' + fileLabel(e.to, e.to) + '</li>';
-    }).join('') + '</ul>';
-  }
 
   function clearSelectionHighlight() {
     matrix.querySelectorAll('.sel,.sel-row,.sel-col').forEach(function (el) {
@@ -501,106 +452,42 @@
     found.forEach(function (pair) { cellElement(pair[0], pair[1])?.classList.add('sel'); });
   }
 
-  /** @param {string} path @param {string} file */
-  function containsPath(path, file) {
-    return file === path || file.startsWith(path + '/');
+
+  /** Marks the rows and columns of what a glob from the layers matches, and says in Details what that is. @param {string} pattern */
+  function showGlob(pattern) {
+    const matches = globMatches(pattern);
+    const html = details.glob(pattern, matches);
+    clearSelectionHighlight();
+    if (html === null) {
+      selected = null;
+      detail.innerHTML = '<h2>Details</h2><p class="muted">Select a file, cell or violation.</p>';
+      return;
+    }
+    selected = { glob: pattern };
+    matches.forEach(function (path) {
+      const i = visibleIndex(path);
+      if (i < 0) return;
+      matrix.querySelector('tr[data-row="' + i + '"]')?.classList.add('sel-row');
+      matrix.querySelectorAll('[data-col="' + i + '"]').forEach(function (el) { el.classList.add('sel-col'); });
+    });
+    detail.innerHTML = html;
   }
 
   /** @param {string} path @param {boolean} [mark] keep a file's row and column marked, as a folder's are */
   function showPath(path, mark) {
     selected = mark ? { path: path, mark: true } : { path: path };
-    const isFolder = nodes.get(path)?.kind === 'folder';
-    if (isFolder || mark) highlightSelection(path, path);
+    if (nodes.get(path)?.kind === 'folder' || mark) highlightSelection(path, path);
     else clearSelectionHighlight();
-    /** @type {DsmCell['edges']} */
-    const outgoing = [];
-    /** @type {DsmCell['edges']} */
-    const incoming = [];
-    for (const cell of dsm.cells) {
-      for (const edge of cell.edges) {
-        const sourceInside = containsPath(path, edge.from);
-        const targetInside = containsPath(path, edge.to);
-        if (sourceInside && !targetInside) outgoing.push(edge);
-        if (targetInside && !sourceInside) incoming.push(edge);
-      }
-    }
-    detail.innerHTML = '<h2 tabindex="-1">Dependencies</h2><p><b>' + esc(path) + '</b></p>' + responsibilityLine(path) +
-      '<h3>Imports</h3>' + (outgoing.length ? edgeList(outgoing) : '<p class="muted">No imports.</p>') +
-      '<h3>Imported by</h3>' + (incoming.length ? edgeList(incoming) : '<p class="muted">No files import this ' + (isFolder ? 'folder' : 'file') + '.</p>');
+    detail.innerHTML = details.path(path);
   }
 
   /** @param {string} from @param {string} to */
   function showPair(from, to) {
     selected = { from: from, to: to };
     highlightSelection(from, to);
-    const cell = shown.get(cellKey(from, to)) ?? cells.get(cellKey(from, to));
-    /** @param {string} source @param {string} target */
-    function matchesPair(source, target) {
-      return containsPath(from, source) && containsPath(to, target);
-    }
-    // Each edge sits in exactly one cell, so scanning them all works for sibling cells and for any other pair alike.
-    const edges = dsm.cells.flatMap(function (candidate) {
-      return candidate.edges.filter(function (edge) { return matchesPair(edge.from, edge.to); });
-    });
-    const fromFile = nodes.get(from)?.kind === 'file';
-    const toFile = nodes.get(to)?.kind === 'file';
-    let h = '<h2>Details</h2>';
-    if (!cell || !edges.length || !fromFile || !toFile) {
-      const fromLabel = fromFile ? fileLabel(from, from) : esc(from);
-      const toLabel = toFile ? fileLabel(to, to) : esc(to);
-      h += '<p><b>' + fromLabel + '</b> → <b>' + toLabel + '</b></p>';
-    }
-    if (!edges.length) { detail.innerHTML = h + '<p>No imports.</p>'; return; }
-    if (cell) h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + (weightKind === 'uses' ? ', ' + usesText(cell) : '') + '</p>';
-    const violations = errorsFirst(dsm.violations).filter(function (v) {
-      return v.edges.some(function (edge) { return matchesPair(edge.from, edge.to); });
-    });
-    violations.forEach(function (v) {
-      h += '<p>' + violationLabel(v) + (v.reason ? '<br><span class="reason">' + esc(v.reason) + '</span>' : '') +
-        '<br><span class="fix">' + esc(v.fix) + '</span></p>';
-    });
-    if (cell?.cyclic) h += cycleExplanation(cell); // below the errors, as the cycles are
-    detail.innerHTML = h + edgeList(edges);
-    requestUses();
-  }
-
-  /**
-   * The violations by severity: errors, then cycle errors, then warnings, then cycle warnings; otherwise in their order.
-   * @param {Violation[]} list
-   */
-  function errorsFirst(list) {
-    /** @param {Violation} v */
-    const rank = function (v) { return (v.severity === 'error' ? 0 : 2) + (v.kind === 'cycle' ? 1 : 0); };
-    return list.slice().sort(function (a, b) { return rank(a) - rank(b); });
-  }
-
-  /** @param {string} path */
-  function baseName(path) { return path.slice(path.lastIndexOf('/') + 1); }
-
-  /**
-   * Why a cell is in a sibling cycle, and whether its imports are the ones to remove; for a cell between paths that are
-   * not siblings, only that some of its imports are in one. @param {DsmCell & { derived?: true }} cell
-   */
-  function cycleExplanation(cell) {
-    const tag = '<p><span class="tag warn">cycle</span>';
-    if (cell.derived) return tag + 'Some of these imports are in a dependency cycle: open their folders to see where it closes.</p>';
-    if (!cell.loop) return tag + 'These sibling paths are in the same dependency cycle.</p>';
-    const loop = '<b>' + cell.loop.map(function (path) { return esc(baseName(path)); }).join(' → ') + '</b>';
-    if (cell.breaksCycle) {
-      return tag + 'This import closes the loop ' + loop + '. Remove it to break the cycle: move the code it uses ' +
-        'to a place both sides may depend on, or have the caller pass it in.</p>';
-    }
-    /** @type {string[]} */
-    const breaks = [];
-    cell.loop.forEach(function (from, i) {
-      const to = /** @type {string[]} */ (cell.loop)[i + 1];
-      if (to !== undefined && cells.get(cellKey(from, to))?.breaksCycle) {
-        breaks.push('<button type="button" class="file-link" data-from="' + esc(encodeURIComponent(from)) + '" data-to="' +
-          esc(encodeURIComponent(to)) + '">' + esc(baseName(from)) + ' → ' + esc(baseName(to)) + '</button>');
-      }
-    });
-    return tag + 'This import is in the loop ' + loop + '.' +
-      (breaks.length ? ' It can stay: remove ' + breaks.join(' and ') + ' to break the cycle.' : '') + '</p>';
+    const shownPair = details.pair(from, to);
+    detail.innerHTML = shownPair.html;
+    if (shownPair.hasImports) requestUses();
   }
 
   /** @param {number} k */
@@ -608,8 +495,7 @@
     const v = dsm.violations[k];
     selected = { violation: v.message };
     highlightViolation(v);
-    detail.innerHTML = '<h2>Details</h2><p>' + violationLabel(v) + '</p>' +
-      (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + '<p class="fix">' + esc(v.fix) + '</p>' + edgeList(v.edges);
+    detail.innerHTML = details.violation(v);
   }
 
   function setupSidebarResize() {

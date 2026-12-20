@@ -1,91 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { Window } from 'happy-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Dsm, DsmNode } from '@plumbline/core';
-import { renderHtml, type PageHost } from '../src/index.js';
-const dsm: Dsm = {
-  root: '/example', generatedAt: 't', stats: { files: 1, folders: 0, dependencies: 0, externalImports: 0, errors: 0, warnings: 0 },
-  nodes: [{ path: 'ui</script><b>', kind: 'file', children: [], files: 1 }], cells: [], violations: [], cycles: [], hints: [], layers: [],
-};
-
-const pageFile = (name: string) => readFileSync(new URL(`../page/${name}`, import.meta.url), 'utf8');
-/** The page's inline scripts, unescaped. */
-const scripts = (html: string) => [...html.matchAll(/<script[^>]*>\n([\s\S]*?)<\/script>/g)].map((m) => m[1].replaceAll('\\u003c', '<'));
-
-const windows: Window[] = [];
-afterEach(async () => {
-  for (const w of windows.splice(0)) await w.happyDOM.close();
-});
-
-/**
- * The rendered page in a real DOM (happy-dom), its scripts run, with fetch, the live event stream and the VS Code
- * webview API stubbed. `vscodeState` is what the webview's getState() returns at first.
- */
-function renderPage(data: Dsm, live = false, { host = live ? 'live' : 'static', vscodeState }: { host?: PageHost; vscodeState?: unknown } = {}) {
-  const window = new Window({
-    url: 'http://127.0.0.1/',
-    settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true },
-  });
-  windows.push(window);
-  let viewport = 1200;
-  Object.defineProperty(window.HTMLHtmlElement.prototype, 'clientWidth', { get: () => viewport, configurable: true });
-  const fetch = vi.fn(async () => ({ ok: true }));
-  const streams = new Map<string, (event: { data: string }) => void>();
-  const reload = vi.fn();
-  const vscode = { state: vscodeState, posted: [] as unknown[] };
-  Object.assign(window, {
-    acquireVsCodeApi: () => ({
-      getState: () => vscode.state,
-      setState: (state: unknown) => { vscode.state = state; },
-      postMessage: (message: unknown) => vscode.posted.push(message),
-    }),
-    fetch,
-    EventSource: class { addEventListener(type: string, fn: (event: { data: string }) => void) { streams.set(type, fn); } },
-  });
-  Object.defineProperty(window.location, 'reload', { value: reload });
-  const { document } = window;
-  document.write(renderHtml(data, { host, nonce: host === 'vscode' ? 'n0nce+/=' : undefined }));
-
-  const $ = (selector: string) => {
-    const element = document.querySelector(selector);
-    if (!element) throw new Error(`No element matches ${selector}`);
-    return element as unknown as HTMLElement;
-  };
-  const matrix = $('#matrix');
-  const detail = $('#detail');
-  const handle = $('#sidebar-resize');
-  const has = (selector: string, name: string) => $('#matrix ' + selector).classList.contains(name);
-  return {
-    window, document, matrix, detail, handle, fetch, reload, vscode, $, has,
-    /** Every element of column `col` carries `name`. */
-    column: (col: number, name: string) => [...matrix.querySelectorAll(`[data-col="${col}"]`)].every((el) => el.classList.contains(name)),
-    sidebarWidth: () => $('#matrix-layout').style.getPropertyValue('--sidebar-width'),
-    storage: () => window.localStorage,
-    click: (selector: string) => $(selector).click(),
-    /** The cell button in column `col` of row `row`. */
-    cell: (col: number, row: number) => `#matrix tr[data-row="${row}"] button[data-pair="${col}"]`,
-    filter(value: string) {
-      const input = $('#filter') as HTMLInputElement;
-      input.value = value;
-      input.dispatchEvent(new window.Event('input') as unknown as Event);
-    },
-    pointer(type: string, clientX: number) {
-      handle.dispatchEvent(new window.PointerEvent(type, { pointerId: 1, isPrimary: true, button: 0, clientX }) as unknown as Event);
-    },
-    key(key: string) {
-      const event = new window.KeyboardEvent('keydown', { key, cancelable: true });
-      handle.dispatchEvent(event as unknown as Event);
-      return event.defaultPrevented;
-    },
-    resizeViewport(width: number) {
-      viewport = width;
-      window.dispatchEvent(new window.Event('resize'));
-    },
-    send: (event: string, value: unknown) => streams.get(event)!({ data: JSON.stringify(value) }),
-    /** A message from the VS Code extension to its webview. */
-    post: (message: unknown) => window.dispatchEvent(new window.MessageEvent('message', { data: message })),
-  };
-}
+import { renderHtml } from '../src/index.js';
+import { dsm, pageFile, renderPage, scripts } from './page.js';
 
 describe('renderHtml', () => {
   it('writes one self-contained page: styles, data and the page script inlined', () => {
@@ -95,6 +11,7 @@ describe('renderHtml', () => {
     expect(html).toContain(`<style>\n${pageFile('styles.css')}`);
     expect(html).toContain('ui\\u003c/script>'); // data can't close the script element
     expect(scripts(html)).toContain(pageFile('cells.js'));
+    expect(scripts(html)).toContain(pageFile('details.js'));
     expect(scripts(html)).toContain(pageFile('client.js'));
     expect(scripts(html)).not.toContain(pageFile('live.js'));
     expect(html).not.toMatch(/<link|<script src/); // nothing to fetch
@@ -111,7 +28,7 @@ describe('renderHtml', () => {
     const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/)?.[1];
     expect(csp).toBe("default-src 'none'; script-src 'nonce-abc+/='; style-src 'nonce-abc+/='; style-src-attr 'unsafe-inline'");
     const tags = [...html.matchAll(/<(script|style)\b[^>]*>/g)].map((m) => m[0]);
-    expect(tags).toHaveLength(5); // styles, data, vscode.js, cells.js, client.js
+    expect(tags).toHaveLength(6); // styles, data, vscode.js, cells.js, details.js, client.js
     expect(tags.every((tag) => tag.includes(' nonce="abc+/="'))).toBe(true);
     expect(html).toContain(pageFile('vscode.css'));
     expect(scripts(html)).toContain(pageFile('vscode.js'));
@@ -187,80 +104,6 @@ describe('renderHtml', () => {
     expect(detail.innerHTML).toContain('<b>src/deep/a.ts</b>');
   });
 
-  describe('weighing cells by uses', () => {
-    const tree: Dsm = {
-      ...dsm,
-      nodes: ['a', 'b', 'c'].map((n) => ({ path: `${n}.ts`, kind: 'file' as const, children: [], files: 1 })),
-      cells: [
-        { from: 'a.ts', to: 'b.ts', weight: 1, edges: [{ from: 'a.ts', to: 'b.ts', line: 1 }] },
-        { from: 'c.ts', to: 'b.ts', weight: 2, edges: [{ from: 'c.ts', to: 'b.ts', line: 1 }, { from: 'c.ts', to: 'b.ts', line: 2 }] },
-      ],
-    };
-    const pick = (page: ReturnType<typeof renderPage>, value: string) => {
-      const select = page.$('#weightKind') as HTMLSelectElement;
-      select.value = value;
-      select.dispatchEvent(new page.window.Event('change') as unknown as Event);
-    };
-    const posted = (page: ReturnType<typeof renderPage>) =>
-      page.vscode.posted.filter((m) => (m as { type: string }).type === 'uses') as { cells: unknown; fresh: boolean }[];
-    const requests = (page: ReturnType<typeof renderPage>) => posted(page).map((m) => m.cells);
-    // Row 1 is b.ts: the cells a.ts → b.ts (column 0) and c.ts → b.ts (column 2).
-    const label = (page: ReturnType<typeof renderPage>, col: number) => page.$(page.cell(col, 1)).textContent;
-
-    it('is offered only where the host can count uses', () => {
-      expect((renderPage(tree).$('#weightKind') as HTMLSelectElement).hidden).toBe(true);
-      expect((renderPage(tree, true).$('#weightKind') as HTMLSelectElement).hidden).toBe(true);
-      expect((renderPage(tree, false, { host: 'vscode' }).$('#weightKind') as HTMLSelectElement).hidden).toBe(false);
-    });
-
-    it('asks for the cells in view, shows them as counting, then shows their uses', () => {
-      const page = renderPage(tree, false, { host: 'vscode' });
-      expect(requests(page)).toEqual([]);
-      pick(page, 'uses');
-      expect(requests(page)).toEqual([[['a.ts', 'b.ts'], ['c.ts', 'b.ts']]]);
-      expect(label(page, 0)).toBe('…');
-      expect(page.has('tr[data-row="1"] td[data-col="0"]', 'pending')).toBe(true);
-      expect(page.$('#legend-nolsp').hidden).toBe(false);
-
-      page.post({ event: 'uses', data: [['a.ts', 'b.ts', 7]] });
-      expect(label(page, 0)).toBe('7');
-      expect(page.$(page.cell(0, 1)).getAttribute('title')).toBe('a.ts → b.ts: 1 imports, 7 uses');
-      expect(requests(page)).toHaveLength(1); // an answer is no reason to ask again
-      page.post({ event: 'uses', data: [['c.ts', 'b.ts', null]] });
-      expect(label(page, 2)).toBe('');
-      expect(page.has('tr[data-row="1"] td[data-col="2"]', 'nolsp')).toBe(true);
-
-      pick(page, 'imports');
-      expect([label(page, 0), label(page, 2)]).toEqual(['1', '2']);
-      expect(page.$('#legend-nolsp').hidden).toBe(true);
-
-      pick(page, 'uses'); // picked again: counted again, not taken from before
-      expect(label(page, 0)).toBe('…');
-      expect(posted(page).map((m) => m.fresh)).toEqual([true, true]);
-    });
-
-    it('asks for the selected cell first, and starts over after an update', () => {
-      const page = renderPage(tree, false, { host: 'vscode' });
-      pick(page, 'uses');
-      page.click(page.cell(2, 1));
-      expect(requests(page)[1]).toEqual([['c.ts', 'b.ts'], ['a.ts', 'b.ts']]);
-      expect(page.detail.textContent).toContain('2 imports, counting uses');
-      page.post({ event: 'uses', data: [['c.ts', 'b.ts', 4], ['a.ts', 'b.ts', 1]] });
-      expect(page.detail.textContent).toContain('2 imports, 4 uses');
-
-      page.post({ event: 'dsm', data: tree });
-      expect(label(page, 0)).toBe('…');
-      expect(posted(page).map((m) => m.fresh)).toEqual([true, false, false]); // the extension forgets its counts on an update
-    });
-
-    it('remembers the choice in the webview state', () => {
-      const first = renderPage(tree, false, { host: 'vscode' });
-      pick(first, 'uses');
-      const restored = renderPage(tree, false, { host: 'vscode', vscodeState: first.vscode.state });
-      expect((restored.$('#weightKind') as HTMLSelectElement).value).toBe('uses');
-      expect(requests(restored)).toHaveLength(1);
-    });
-  });
 
   it('carries the data to the page unchanged', () => {
     const { window } = renderPage(dsm);
@@ -391,93 +234,6 @@ describe('renderHtml', () => {
     expect(detail.querySelector('.responsibility')).toBeNull();
   });
 
-  describe('the layer diagram', () => {
-    const v = (kind: 'layer' | 'rule' | 'cycle', severity: 'error' | 'warn', from: string, extra: object = {}) =>
-      ({ kind, severity, from, to: 'x', message: `${kind} ${from}`, fix: '', avoid: [], edges: [], ...extra });
-    const layered: Dsm = {
-      ...dsm,
-      nodes: [
-        { path: 'ui', kind: 'folder', files: 1, layer: 1, children: [{ path: 'ui/App.tsx', kind: 'file', children: [], files: 1, layer: 1 }] },
-        { path: 'features', kind: 'folder', files: 2, layer: 2, children: [
-          { path: 'features/cart', kind: 'folder', files: 1, layer: 2, children: [{ path: 'features/cart/a.ts', kind: 'file', children: [], files: 1, layer: 2 }] },
-          { path: 'features/shop', kind: 'folder', files: 1, layer: 2, children: [{ path: 'features/shop/b.ts', kind: 'file', children: [], files: 1, layer: 2 }] },
-        ] },
-        { path: 'domain.ts', kind: 'file', children: [], files: 1, layer: 3 },
-      ],
-      layers: [
-        { layer: 1, paths: [{ path: 'ui', responsibility: 'Screens <and> input.' }] },
-        { layer: 2, paths: [{ path: 'features/*', responsibility: 'One feature each.' }, { path: 'jobs' }] },
-        { layer: 3, paths: [{ path: 'domain.ts' }] },
-      ],
-      violations: [
-        v('rule', 'error', 'ui'), v('layer', 'warn', 'features/cart'), v('cycle', 'warn', 'domain.ts', { cycle: ['domain.ts', 'features/shop'] }),
-        v('layer', 'error', 'domain.ts'),
-      ],
-    };
-    const boxes = (row: Element) => [...row.querySelectorAll('.layer-box')].map((b) => b.querySelector('b')!.textContent);
-
-    it('draws a row of boxes per layer, top to bottom, with each responsibility', () => {
-      const { $ } = renderPage(layered);
-      const rows = [...$('#layers').querySelectorAll('.layer-row')];
-      expect($('#layers').querySelector('.layer-no')).toBeNull();
-      expect(rows.map(boxes)).toEqual([['ui'], ['features/*', 'jobs'], ['domain.ts']]);
-      expect(rows[0]!.querySelector('.responsibility')!.textContent).toBe('Screens <and> input.');
-      expect(rows[1]!.classList.contains('siblings')).toBe(true);
-      expect(rows[1]!.textContent).toContain('Independent of each other');
-      expect(rows[0]!.classList.contains('siblings')).toBe(false);
-    });
-
-    it('marks each box with the violations of the paths it covers, globs included', () => {
-      const { $ } = renderPage(layered);
-      const box = (path: string) => $(`#layers .layer-box[data-layer-path="${encodeURIComponent(path)}"]`);
-      const marks = (path: string) => ['err', 'warn', 'cyc'].filter((c) => box(path).classList.contains(c));
-      const tags = (path: string) => [...box(path).querySelectorAll('.tag')].map((t) => `${t.classList[1]} ${t.textContent}`);
-      expect(marks('ui')).toEqual(['err']);
-      expect(tags('ui')).toEqual(['error 1']);
-      expect(marks('features/*')).toEqual(['warn', 'cyc']); // a layer warning, and a cycle through features/shop
-      expect(tags('features/*')).toEqual(['warn 2']);
-      expect(marks('domain.ts')).toEqual(['err', 'cyc']); // an error and a cycle both show
-      expect(tags('domain.ts')).toEqual(['error 1', 'warn 1']);
-      expect(marks('jobs')).toEqual([]);
-      expect(tags('jobs')).toEqual([]);
-    });
-
-    it('shows a cycle in amber, hatch and badge, when it is an error too', () => {
-      const cycleError = v('cycle', 'error', 'domain.ts', { cycle: ['domain.ts', 'features/shop'] });
-      const { $ } = renderPage({ ...layered, violations: [v('layer', 'error', 'domain.ts'), cycleError] });
-      const box = $(`#layers .layer-box[data-layer-path="domain.ts"]`);
-      expect(['err', 'warn', 'cyc'].filter((c) => box.classList.contains(c))).toEqual(['err', 'cyc']);
-      expect([...box.querySelectorAll('.tag')].map((t) => `${t.classList[1]} ${t.textContent}`)).toEqual(['error 1', 'warn 1']);
-      expect(box.getAttribute('title')).toBe('domain.ts; 1 error, in a cycle');
-    });
-
-    it('shows the dependencies of a path from its box, and marks the paths of a glob', () => {
-      const { $, click, detail, matrix } = renderPage(layered);
-      click('#layers .layer-box[data-layer-path="ui"]');
-      expect(detail.textContent).toMatch(/^Dependencies\s*ui/);
-      expect(matrix.querySelector('tr.sel-row th')!.textContent).toContain('ui');
-      click('#layers .layer-box[data-layer-path="domain.ts"]'); // a file, like sibling adapters often are
-      expect(detail.textContent).toMatch(/^Dependencies\s*domain\.ts/);
-      expect(matrix.querySelector('tr.sel-row th')!.textContent).toContain('domain.ts');
-      click('#showWeights'); // any re-render, such as a live update, keeps it marked
-      expect(matrix.querySelector('tr.sel-row th')!.textContent).toContain('domain.ts');
-      click('#layers .layer-box[data-layer-path="features%2F*"]');
-      const marked = (cls: string, selector: string) => [...matrix.querySelectorAll(`${selector}.${cls}`)].length;
-      const rows = () => [...matrix.querySelectorAll('tr.sel-row th')].map((th) => th.textContent!.trim());
-      expect(($('#filter') as HTMLInputElement).value).toBe(''); // the search box is left alone
-      expect(matrix.textContent).toContain('domain.ts'); // nothing is filtered out
-      expect(rows()).toEqual(['cart', 'shop']); // the folder above is opened, and each match marked
-      expect(marked('sel-col', 'thead th')).toBe(2);
-      expect(detail.textContent).toMatch(/^Details\s*features\/\*\s*One feature each\.\s*Matches features\/cart, features\/shop$/);
-      click('#showWeights'); // a re-render keeps the glob marked
-      expect(rows()).toEqual(['cart', 'shop']);
-      expect(detail.textContent).toContain('Matches features/cart');
-      click('#detail button[data-file="features%2Fshop"]'); // each match opens its own dependencies
-      expect(detail.textContent).toMatch(/^Dependencies\s*features\/shop/);
-      expect(rows()).toEqual(['shop']);
-      expect(($('#layers .layer-box[data-layer-path="jobs"]') as HTMLButtonElement).disabled).toBe(true); // no files there
-    });
-  });
 
   describe('the sidebar tabs', () => {
     const withViolation: Dsm = {

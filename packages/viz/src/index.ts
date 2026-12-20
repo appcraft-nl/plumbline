@@ -66,6 +66,7 @@ export function renderHtml(dsm: Dsm, options: RenderOptions = {}): string {
     ['<!-- data -->', `<script${attrs}>${data}</script>`],
     ['<!-- host -->', host.script ? script(page(host.script)) : ''],
     ['<script src="cells.js"></script>', script(page('cells.js'))],
+    ['<script src="details.js"></script>', script(page('details.js'))],
     ['<script src="client.js"></script>', script(page('client.js'))],
   ];
   return parts.reduce((out, [marker, text]) => fill(out, marker, text), page('index.html'));
