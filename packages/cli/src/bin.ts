@@ -213,9 +213,11 @@ async function main(argv: string[]): Promise<number> {
       // stdout belongs to the MCP protocol: log to stderr only.
       const { serveStdio } = await import('@plumbline/mcp');
       const watcher = watchProject(project, { onUpdate() {}, onError: (e) => console.error(e) });
-      await serveStdio(project, { refresh: () => watcher.flush(), changes: () => gitChanges(root), version: packageVersion() });
+      const { closed } = await serveStdio(project, { refresh: () => watcher.flush(), changes: () => gitChanges(root), version: packageVersion() });
       console.error(`plumbline MCP server ready for ${root} (${project.files.size} files)`);
-      return new Promise<number>(() => {});
+      await closed;
+      watcher.close();
+      return 0;
     }
     default:
       console.error(`Unknown command "${command}".\n`);

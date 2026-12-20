@@ -197,8 +197,13 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
   return server;
 }
 
-/** Serves the project over stdio until the client disconnects. */
-export async function serveStdio(project: Project, options: ServerOptions = {}): Promise<void> {
+/**
+ * Serves the project over stdio. Resolves once connected; `closed` settles when the client disconnects, which on
+ * stdio is stdin ending. The SDK's transport doesn't watch for that, and a file watcher would keep the process alive.
+ */
+export async function serveStdio(project: Project, options: ServerOptions = {}): Promise<{ closed: Promise<void> }> {
   const server = createServer(project, options);
+  const ended = new Promise<void>((resolve) => process.stdin.once('end', resolve).once('close', resolve));
   await server.connect(new StdioServerTransport());
+  return { closed: ended.then(() => server.close()) };
 }

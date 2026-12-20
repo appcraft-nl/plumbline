@@ -1,10 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { parseConfig } from '@plumbline/core';
 import { createServer } from '@plumbline/mcp';
 import { openProject } from '../src/index.js';
-import { example } from './helpers.js';
+import { bin, example } from './helpers.js';
 
 const shop = example('ts-shop');
 
@@ -22,6 +23,12 @@ async function connect(project?: Awaited<ReturnType<typeof openProject>>) {
 }
 
 describe('MCP server', () => {
+  it('exits when its client closes stdin, so no server outlives the editor that started it', () => {
+    const r = spawnSync(process.execPath, [bin, 'mcp', '-C', shop], { input: '', encoding: 'utf8', timeout: 10_000 });
+    expect(r.signal).toBeNull(); // not killed by the timeout
+    expect(r.status).toBe(0);
+  });
+
   it('gives each layer path with its responsibility', async () => {
     const project = await openProject(shop);
     await project.setConfig(parseConfig('layers:\n  - path: src/ui\n  - siblings:\n      - path: src/app\n      - path: src/domain\n'
