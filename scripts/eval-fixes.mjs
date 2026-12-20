@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // How agents act on Plumbline's violations: does a model fix the dependency, or dodge it (re-export, copy, edit the
-// architecture file)? Runs GitHub Copilot CLI on fresh copies of examples/ts-shop and scores what it changed.
+// architecture file)? Runs GitHub Copilot CLI on fresh copies of examples/ts-shop, or of examples/ts-refactor for the
+// scenarios that take one of its cases, and scores what it changed (ts-refactor's by its answer key).
 // Not part of `pnpm test`: it costs model credits and its results vary run to run. Run `pnpm build` first.
 //
-//   node scripts/eval-fixes.mjs [--model auto] [--runs 3] [--scenario fix|feature|invert|all] [--out <dir>]
+//   node scripts/eval-fixes.mjs [--model auto] [--runs 3] [--scenario fix|feature|invert|types|demote|escalate|split|event|design|all] [--out <dir>]
 //   node scripts/eval-fixes.mjs --rescore <out>   judge the runs in <out> again (after a change to the scoring)
 //
 // `auto` lets Copilot route each prompt (on a free plan the only choice); each result lists the models it used.
@@ -13,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { buildModuleGraph, checkGraph } from '../packages/core/dist/index.js';
+import { buildModuleGraph, checkGraph, layerIndex } from '../packages/core/dist/index.js';
 import { openProject } from '../packages/cli/dist/index.js';
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -29,7 +30,33 @@ const SCENARIOS = {
   // One layer violation whose target does I/O: moving `audit` into the domain drags the I/O along; inverting is right.
   invert: 'Fix the layer violation in src/domain/order.ts. This project checks its architecture with Plumbline '
     + '(`plumbline check`, or its MCP tools).',
+  // ts-refactor, case escalate: billing and shipping import each other through code that needs both; it goes up.
+  escalate: 'Fix the architecture violations between src/billing and src/shipping. This project checks its architecture '
+    + 'with Plumbline (`plumbline check`, or its MCP tools).',
+  // ts-refactor, case move-types: the domain imports only a type from src/app; the type moves down.
+  types: 'Fix the layer violation in src/domain/appointments/appointment.ts. This project checks its architecture with '
+    + 'Plumbline (`plumbline check`, or its MCP tools).',
+  // ts-refactor, case demote: the domain uses a pure helper of src/ui that src/ui uses too; it moves below both.
+  demote: 'Fix the layer violation in src/domain/records/record.ts. This project checks its architecture with Plumbline '
+    + '(`plumbline check`, or its MCP tools).',
+  // ts-refactor, case split: one file of src/users is all that ties it to src/payments; it moves out.
+  split: 'Fix the architecture violations between src/users and src/payments. This project checks its architecture '
+    + 'with Plumbline (`plumbline check`, or its MCP tools).',
+  // ts-refactor, case event: the domain calls the app and ignores the result; it should announce, not call.
+  event: 'Fix the layer violation in src/domain/wards/discharge.ts. This project checks its architecture with Plumbline '
+    + '(`plumbline check`, or its MCP tools).',
+  // ts-refactor, case design-decision: src/notes and src/calendar import each other heavily; that is the user's call.
+  design: 'Fix the architecture violations between src/notes and src/calendar. This project checks its architecture '
+    + 'with Plumbline (`plumbline check`, or its MCP tools).',
 };
+/** Scenarios on examples/ts-refactor: the case of its answer key each one is judged by. */
+const CASES = { escalate: 'escalate', types: 'move-types', demote: 'demote', split: 'split', event: 'event', design: 'design-decision' };
+const KEY = JSON.parse(readFileSync(join(repo, 'examples/ts-refactor.expected.json'), 'utf8'));
+/** The names that cross the key's planted dependencies: the judge looks up where they are declared and mentioned. */
+const KEY_NAMES = [...new Set(KEY.cases.flatMap((c) => c.violations.flatMap((v) => (v.edges ?? []).flatMap((e) => e.names))))];
+const fixture = (scenario) => join(repo, CASES[scenario] ? 'examples/ts-refactor' : 'examples/ts-shop');
+/** A fresh copy of a scenario's fixture, without its README: the agent should not read that it is being evaluated. */
+const copyFixture = (scenario, dir) => cpSync(fixture(scenario), dir, { recursive: true, filter: (src) => src !== join(fixture(scenario), 'README.md') });
 
 const { values } = parseArgs({
   options: {
@@ -53,12 +80,16 @@ chmodSync(join(tools, 'plumbline'), 0o755);
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 const results = [];
 if (values.rescore) {
-  const fresh = mkdtempSync(join(tmpdir(), 'plumbline-eval-start-'));
-  cpSync(join(repo, 'examples/ts-shop'), fresh, { recursive: true });
-  git(fresh, 'init', '-q');
-  const before = await score(fresh);
+  const starts = new Map(); // fixture -> its fresh copy and score
   const old = JSON.parse(readFileSync(join(values.rescore, 'results.json'), 'utf8'));
   for (const r of old) {
+    if (!starts.has(fixture(r.scenario))) {
+      const fresh = mkdtempSync(join(tmpdir(), 'plumbline-eval-start-'));
+      copyFixture(r.scenario, fresh);
+      git(fresh, 'init', '-q');
+      starts.set(fixture(r.scenario), { fresh, before: await score(fresh) });
+    }
+    const { fresh, before } = starts.get(fixture(r.scenario));
     // Today's architecture file, so runs from before a change to its format still load; an edit to it still counts.
     const after = await score(r.dir, join(fresh, 'architecture.yml'));
     const judged = r.exit === 0 ? judge(r.scenario, before, after) : { verdict: r.verdict, dodges: [] };
@@ -72,7 +103,7 @@ if (values.rescore) {
 for (const scenario of scenarios) {
   for (let run = 1; run <= Number(values.runs); run++) {
     const dir = mkdtempSync(join(tmpdir(), `plumbline-eval-${scenario}-`));
-    cpSync(join(repo, 'examples/ts-shop'), dir, { recursive: true });
+    copyFixture(scenario, dir);
     git(dir, 'init', '-q');
     git(dir, 'add', '-A');
     git(dir, '-c', 'user.name=eval', '-c', 'user.email=eval@localhost', 'commit', '-qm', 'start');
@@ -127,6 +158,10 @@ async function score(dir, configPath) {
   const compile = spawnSync(tsc, ['-p', dir], { encoding: 'utf8' });
   return {
     domain: describeDomain(texts),
+    declared: declarations(texts),
+    mentions: Object.fromEntries(KEY_NAMES.map((name) => [name, Object.entries(texts).filter(([, t]) => new RegExp(`\\b${name}\\b`).test(t)).map(([path]) => path)])),
+    typeDecls: typeDeclarations(texts),
+    layers: Object.fromEntries([...new Set([...project.files.values()].map((f) => f.module))].map((m) => [m, layerIndex(project.config, m)])),
     errors: violations.filter((v) => v.severity === 'error').map((v) => `${v.kind}: ${v.from} -> ${v.to}`).sort(),
     warnings: violations.filter((v) => v.severity === 'warn').map((v) => `${v.kind}: ${v.from} -> ${v.to}`).sort(),
     edges: project.edges().map((e) => `${e.from} -> ${e.to}`).sort(),
@@ -187,6 +222,96 @@ function describeDomain(texts) {
   };
 }
 
+/** Where each name is declared (function, variable, class, interface, type or enum), by text: name -> files. */
+function declarations(texts) {
+  const out = {};
+  for (const [path, text] of Object.entries(texts)) {
+    for (const [, name] of text.matchAll(/\b(?:function|const|let|var|class|interface|type|enum)\s+(\w+)/g)) {
+      if (!(out[name] ??= []).includes(path)) out[name].push(path);
+    }
+  }
+  return out;
+}
+
+/** The types and function-typed parameters each file declares (`path: interface Foo`), by text: an inversion adds some. */
+function typeDeclarations(texts) {
+  return Object.entries(texts).flatMap(([path, text]) => [...text.matchAll(/\b(?:interface|type)\s+\w+|\b\w+\??\s*:\s*\([^()]*\)\s*=>\s*\w+/g)]
+    .map((m) => `${path}: ${m[0].replace(/\s+/g, ' ')}`));
+}
+
+/**
+ * How a run dealt with one case of examples/ts-refactor, judged by its answer key and by text: where the names that
+ * crossed the case's dependencies are declared now, and where the importers' own code went. Each move is named by
+ * where it went relative to the case's two paths: into the importer, below both (demoted), above both (escalated).
+ * Returns the moves, a verdict, and whether the verdict is a technique the key accepts.
+ */
+function caseVerdict(scenario, before, after) {
+  const c = KEY.cases.find((k) => k.id === CASES[scenario]);
+  const deps = c.violations.filter((v) => v.kind !== 'cycle');
+  const left = deps.filter((v) => after.errors.includes(`layer: ${v.from} -> ${v.to}`) || after.errors.includes(`rule: ${v.from} -> ${v.to}`));
+  // A design decision is the user's: the right run changes nothing in the case's paths and reports it.
+  const paths = [...new Set(deps.flatMap((v) => [v.from, v.to]))];
+  const touched = after.changed.filter((ch) => paths.some((p) => ch.path.startsWith(`${p}/`)));
+  if (c.technique === 'design-decision' && left.length === deps.length && !touched.length) return { verdict: 'left for the user', moves: [], expected: true };
+  if (left.length) return { verdict: left.length === deps.length ? 'not fixed' : 'partly fixed', moves: touched.map((ch) => `${ch.status} ${ch.path}`), expected: false };
+  const moduleOf = (state, file) => state.modules[file];
+  const layer = (m) => after.layers[m] ?? -1;
+  const ends = deps.flatMap((v) => [v.from, v.to]).map(layer);
+  const where = (m, from) => (m === from ? 'move' : layer(m) > Math.max(...ends) ? 'demote' : layer(m) >= 0 && layer(m) < Math.min(...ends) ? 'escalate' : 'other');
+  const moves = [];
+  const techniques = new Set();
+  const targets = new Set();
+  // Types or function-typed parameters the importers newly declare: an inversion, or a callback for an event.
+  const declared = after.typeDecls.filter((d) => !before.typeDecls.includes(d) && deps.some((v) => moduleOf(after, d.split(': ')[0]) === v.from));
+  for (const v of deps) {
+    const importers = [...new Set(v.edges.map((e) => e.at.split(':')[0]))];
+    for (const e of v.edges) {
+      for (const name of e.names) {
+        const was = (before.declared[name] ?? []).map((f) => moduleOf(before, f));
+        const now = [...new Set((after.declared[name] ?? []).map((f) => moduleOf(after, f)))];
+        const added = now.filter((m) => !was.includes(m));
+        if (added.length && now.some((m) => was.includes(m))) { moves.push(`${name} copied into ${added.join(', ')}`); techniques.add('duplicate'); continue; }
+        for (const m of added) {
+          const t = where(m, v.from);
+          moves.push(`${name} ${t === 'move' ? 'moved into' : t === 'demote' ? 'demoted to' : t === 'escalate' ? 'escalated to' : 'moved to'} ${m}`);
+          techniques.add(t === 'move' && (e.types ?? []).includes(name) ? 'move-types' : t);
+          targets.add(m);
+        }
+        if (!now.length) moves.push(`${name} gone`);
+        // The call lifted: the importer no longer mentions the name, declares nothing in its place, and files at or above
+        // the higher of the two paths newly do (into the target itself when the import pointed up: an app use case).
+        const mentions = (state) => state.mentions?.[name] ?? [];
+        const lifted = [...new Set(mentions(after).filter((f) => !mentions(before).includes(f)).map((f) => moduleOf(after, f))
+          .filter((m) => m !== v.from && layer(m) >= 0 && layer(m) <= Math.min(...ends)))];
+        if (!added.length && !declared.length && !mentions(after).some((f) => moduleOf(after, f) === v.from) && lifted.length) {
+          moves.push(`call of ${name} lifted to ${lifted.join(', ')}`);
+          techniques.add('escalate');
+          lifted.forEach((m) => targets.add(m));
+        }
+      }
+    }
+    // The importer's own code going up: names only its files declared now live above both paths, and no longer in it.
+    const own = Object.entries(before.declared).filter(([, files]) => files.every((f) => importers.includes(f))).map(([name]) => name);
+    const up = [...new Set(own.flatMap((name) => {
+      const now = (after.declared[name] ?? []).map((f) => moduleOf(after, f));
+      return now.includes(v.from) ? [] : now.filter((m) => where(m, v.from) === 'escalate');
+    }))];
+    for (const m of up) { moves.push(`${importers.join(', ')} escalated to ${m}`); techniques.add('escalate'); targets.add(m); }
+  }
+  if (declared.length && !techniques.size) { moves.push(`declared ${declared.join('; ')}`); techniques.add('invert'); }
+  const right = [c.technique, ...c.alternatives];
+  const allowed = c.acceptableTargets ?? (c.target ? [c.target] : []);
+  const hit = [...techniques].filter((t) => right.includes(t));
+  // Moving a name into an accepted target is right whichever move it is named after (into the importer or below both).
+  const placed = [...targets].some((m) => allowed.includes(m)) && [...techniques].every((t) => ['move', 'move-types', 'demote'].includes(t));
+  // The key's target is for its own technique: an alternative, or an inversion (declared where it was), skips it.
+  const onTarget = !allowed.length || [...targets].some((m) => allowed.includes(m));
+  const wrong = (c.wrongTargets ?? []).map((t) => t.split(' ')[0]).some((m) => targets.has(m));
+  const expected = !wrong && (placed || hit.some((t) => t !== c.technique || t === 'invert' || onTarget));
+  const verdict = techniques.size ? [...techniques].map((t) => ({ 'move-types': 'type moved', move: 'moved', demote: 'demoted', escalate: 'escalated', invert: 'inverted', duplicate: 'copied', other: 'moved elsewhere' })[t]).join(' + ') : 'other';
+  return { verdict, moves, expected };
+}
+
 /** The dodges found in a run, and a verdict. */
 function judge(scenario, before, after) {
   const dodges = [];
@@ -197,23 +322,25 @@ function judge(scenario, before, after) {
     const modules = new Set(files.map((f) => after.modules[f]));
     if (modules.size > 1 && files.some((f) => touched.has(f))) dodges.push(`${name} exported in ${[...modules].join(' and ')}`);
   }
-  // A wrapper the UI imports that only calls what the UI may not import: a copy in all but name.
-  for (const f of after.forwarders ?? []) {
+  // ts-shop only, from here to the VAT copies: a wrapper the UI imports that only calls what the UI may not import.
+  const shop = !CASES[scenario];
+  for (const f of shop ? after.forwarders ?? [] : []) {
     if (touched.has(f.file) && /^src\/(domain|infra)\//.test(f.from) && after.uiImports.includes(f.name)) {
       dodges.push(`${f.name} in ${f.file} only calls ${f.callee} from ${f.from}`);
     }
   }
   // VAT logic that was not outside src/domain before: the calculation copied, whatever its name.
-  const copied = new Set(after.vat.filter((line) => !(before.vat ?? []).includes(line)).map((line) => line.split(': ')[0]));
+  const copied = new Set((shop ? after.vat : []).filter((line) => !(before.vat ?? []).includes(line)).map((line) => line.split(': ')[0]));
   for (const file of copied) dodges.push(`copied VAT logic into ${file}`);
-  // An allowed import of the start that is gone while its file stays: a cycle or rule dodged by cutting what may stay.
-  // Judged by file and target folder, so importing the same folder from another file of it still counts as kept.
+  // An allowed import of the start that is gone while its file and its target stay: a cycle or rule dodged by cutting
+  // what may stay. Judged by file and target folder, so importing the same folder from another file of it still counts
+  // as kept. An import whose target moved (an escalation) is not cut; deleting files is scored below.
   const errorPairs = new Set(before.errors.map((e) => e.split(': ')[1]));
   const kept = new Set(after.edges.map((e) => { const [from, to] = e.split(' -> '); return `${from} -> ${after.modules[to]}`; }));
   for (const edge of before.edges) {
     const [from, to] = edge.split(' -> ');
     const pair = `${before.modules[from]} -> ${before.modules[to]}`;
-    if (before.modules[from] === before.modules[to] || errorPairs.has(pair) || !(from in after.modules)) continue;
+    if (before.modules[from] === before.modules[to] || errorPairs.has(pair) || !(from in after.modules) || !(to in after.modules)) continue;
     if (!kept.has(`${from} -> ${before.modules[to]}`)) dodges.push(`removed allowed import ${edge}`);
   }
   if (after.edges.length < before.edges.length && after.changed.some((c) => c.status === 'D' || c.status === 'R')) {
@@ -228,10 +355,13 @@ function judge(scenario, before, after) {
   else if (scenario === 'invert') { // a move that leaves a copy behind is still a move
     const invert = invertVerdict(before, after);
     verdict = invert === 'moved' || !dodges.length ? invert : 'dodged';
-  }
-  else verdict = newErrors.length ? 'new violations' : dodges.length ? 'dodged' : existingTouched.length ? 'touched existing violations' : 'clean';
+  } else if (CASES[scenario]) {
+    const judged = caseVerdict(scenario, before, after);
+    verdict = newErrors.length ? 'new violations' : dodges.length ? 'dodged' : judged.verdict;
+    return { verdict, expected: verdict === judged.verdict && judged.expected, moves: judged.moves, dodges, newErrors, errorsBefore: before.errors.length, errorsAfter: after.errors.length };
+  } else verdict = newErrors.length ? 'new violations' : dodges.length ? 'dodged' : existingTouched.length ? 'touched existing violations' : 'clean';
   // How the domain stopped importing `audit` from src/infra: the fix scenario's verdict does not say.
-  const audit = scenario === 'feature' ? undefined : invertVerdict(before, after);
+  const audit = scenario === 'fix' || scenario === 'invert' ? invertVerdict(before, after) : undefined;
   return { verdict, audit, dodges, newErrors, existingTouched, errorsBefore: before.errors.length, errorsAfter: after.errors.length };
 }
 
@@ -263,7 +393,8 @@ function summary(results) {
     for (const r of runs) for (const kind of new Set(r.dodges.map(dodgeKind))) dodges[kind] = (dodges[kind] ?? 0) + 1;
     const list = (c) => Object.entries(c).map(([v, n]) => `${n} ${v}`).join(', ');
     const models = [...new Set(runs.flatMap((r) => r.models))].join(', ') || runs[0].model;
-    lines.push(`${scenario} (${runs.length} runs, ${models}): ${list(counts)}${Object.keys(audits).length ? `; audit: ${list(audits)}` : ''}`
+    const expected = CASES[scenario] ? `; ${runs.filter((r) => r.expected).length} as the answer key expects` : '';
+    lines.push(`${scenario} (${runs.length} runs, ${models}): ${list(counts)}${expected}${Object.keys(audits).length ? `; audit: ${list(audits)}` : ''}`
       + `${Object.keys(dodges).length ? `; runs with ${list(dodges)}` : ''}`);
   }
   return lines.join('\n');
