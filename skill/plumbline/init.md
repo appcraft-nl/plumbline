@@ -12,7 +12,8 @@ When the user invokes the skill with `init`, use architectural judgment to draft
    directions of the project's actual modules.
 3. Draft layers using the existing folder paths or globs. For a new project, use the user's requirements and planned
    paths, which can be declared before the folders or files exist. Order layers from consumers to their dependencies and group
-   genuinely independent modules as siblings. Add targeted `allow` or `deny` rules where layers alone cannot express
+   genuinely independent modules as `siblings`. Each layer is a mapping: `- path: src/domain`, with a short `description`
+   of what belongs there when the code or the user makes it clear (`Pure business rules, no I/O.`). Add targeted `allow` or `deny` rules where layers alone cannot express
    an intended boundary, with a reason for each rule. Ask the user about significant architectural choices that the
    code and documentation leave ambiguous. Use the existing dependency graph as evidence and account for undesirable
    dependencies and cycles in the proposed design.

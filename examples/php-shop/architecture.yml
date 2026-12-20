@@ -1,8 +1,8 @@
 # Example: a PHP application with Composer PSR-4 autoloading.
 layers:
-  - src/Http
-  - src/Services
-  - src/Persistence
-  - src/Domain
-  - src/Support
+  - path: src/Http
+  - path: src/Services
+  - path: src/Persistence
+  - path: src/Domain
+  - path: src/Support
 cycles: warn

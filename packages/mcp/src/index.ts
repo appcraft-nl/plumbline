@@ -57,7 +57,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
     'get_architecture',
     {
       title: 'Get architecture rules',
-      description: 'The intended architecture: layers in order and dependency rules with their reasons. Read this before structural changes.',
+      description: 'The intended architecture: layers in order with what belongs in their paths, and dependency rules with their reasons. Read this before structural changes.',
       inputSchema: {},
     },
     async () => {
@@ -66,7 +66,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       const graph = buildModuleGraph(project);
       return text({
         configFile: c.path ?? null,
-        layers: c.layers.map((paths, i) => ({ layer: i + 1, paths })),
+        layers: c.layers.map((paths, i) => ({ layer: i + 1, paths: paths.map((path) => ({ path, ...c.pathInfo[path] })) })),
         layerRule: c.layers.length ? 'A path covers everything below it. Dependencies between layered paths must point to a lower layer.' : undefined,
         rules: c.rules,
         cycles: c.cycles,

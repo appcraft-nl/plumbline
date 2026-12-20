@@ -14,9 +14,9 @@ import { bin, tempDir } from './helpers.js';
 
 const ARCHITECTURE = `
 layers:
-  - src/ui
-  - src/app
-  - src/domain
+  - path: src/ui
+  - path: src/app
+  - path: src/domain
 rules:
   - name: UI goes through the application layer
     from: src/ui

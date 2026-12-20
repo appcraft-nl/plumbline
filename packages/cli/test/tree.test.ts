@@ -42,7 +42,7 @@ describe('scan defaults', () => {
 
   it('hints at redundant rules even without an offending import', async () => {
     const project = await fixture({
-      'architecture.yml': 'layers: [ui, domain]\nrules:\n  - name: domain is independent\n    from: domain\n    deny: ui\n  - from: ui\n    deny: domain\n',
+      'architecture.yml': 'layers: [{path: ui}, {path: domain}]\nrules:\n  - name: domain is independent\n    from: domain\n    deny: ui\n  - from: ui\n    deny: domain\n',
       'ui/index.ts': '', 'domain/index.ts': '',
     });
     const dsm = buildDsm(project);
@@ -56,26 +56,27 @@ describe('scan defaults', () => {
 
   it('prints how to fix each violation in every check format', async () => {
     const project = await fixture({
-      'architecture.yml': 'layers: [ui, domain]\n',
+      'architecture.yml': 'layers: [{path: ui}, {path: domain}]\n',
       'ui/index.ts': '', 'domain/index.ts': "import '../ui/index';\n",
     });
-    const fix = 'Keep domain independent of ui: move ui/index.ts into domain, or invert the dependency';
+    const fix = 'Keep domain independent of ui. If ui/index.ts is pure (no I/O, and no imports of its own from ui or from '
+      + 'packages), move it into domain. Otherwise invert the dependency';
     const text = cli(project.root, 'check');
     expect(text.status).toBe(1);
     expect(text.stdout).toContain(`fix: ${fix}`);
     expect(JSON.parse(cli(project.root, 'check', '--json').stdout).violations[0].fix).toContain(fix);
     expect(cli(project.root, 'check', '--format', 'github').stdout).toContain(`Fix: ${fix}`);
     const avoid = 'changing architecture.yml to allow the dependency, unless the user asks';
-    expect(text.stdout).toMatch(new RegExp(`not a fix: re-exporting it from another path: .*; ${avoid};`));
+    expect(text.stdout).toMatch(new RegExp(`not a fix: moving code that does I/O .*; re-exporting it from another path: .*; ${avoid};`));
     expect(JSON.parse(cli(project.root, 'check', '--json').stdout).violations[0].avoid).toContain(avoid);
-    expect(cli(project.root, 'check', '--format', 'github').stdout).toContain(`Not a fix: re-exporting it from another path: Plumbline follows re-exports; copying it`);
+    expect(cli(project.root, 'check', '--format', 'github').stdout).toContain(`re-exporting it from another path: Plumbline follows re-exports; copying it`);
   });
 });
 
 describe('folder tree', () => {
   it('aggregates dependencies at their shared parent and marks sibling cycles', async () => {
     const project = await fixture({
-      'architecture.yml': 'layers: [src/ui, src/domain]\n',
+      'architecture.yml': 'layers: [{path: src/ui}, {path: src/domain}]\n',
       'src/domain/a.ts': "import './b';\nimport '../ui/screen';\n",
       'src/domain/b.ts': "import './a';\nimport '../ui/screen';\n",
       'src/ui/screen.ts': "import '../domain/b';\n",
@@ -139,6 +140,7 @@ describe('folder tree', () => {
     expect(text).toContain(`\nversion: ${FORMAT_VERSION}\n`);
     const architecture = parseConfig(text);
     expect(architecture.layers.flat()).toEqual(['src/c', 'src/z', 'src/a']);
+    expect(text).toContain('\nlayers:\n  - path: "src/c"\n');
     expect(architecture.exclude).toEqual([]);
     expect(architecture.cycles).toBe('warn');
   });

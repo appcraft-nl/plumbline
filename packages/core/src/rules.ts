@@ -117,13 +117,31 @@ function avoidDodges(config: PlumblineConfig, edges: Edge[], where = 'another pa
   ];
 }
 
-function avoidCycleDodges(config: PlumblineConfig): string[] {
+/** Moving code down to make an import local is only a fix for pure code; code that does I/O stays above. */
+const avoidMovingIo = (into: string) => `moving code that does I/O (logging, persistence, network) into ${into} to make the import local`;
+
+function avoidCycleDodges(config: PlumblineConfig, into: string): string[] {
   return [
+    avoidMovingIo(into),
     'moving the import into a function or a dynamic import(): it is still a dependency',
     'importing it through a re-export in another path',
     `changing ${configName(config)} to silence cycles, unless the user asks`,
     ANOTHER_SPECIFIER,
   ];
+}
+
+/**
+ * When moving what `from` uses from `to` into `from` fixes the dependency (it is pure), and the inversion otherwise:
+ * `from` declares what it needs, `to` implements it, and the layer above both passes the implementation in.
+ */
+function moveOrInvert(config: PlumblineConfig, from: string, to: string, edges: Edge[], into: string, invert: string): string {
+  const use = describeUse(edges);
+  const [it, its, is] = use?.plural ? ['them', 'their', 'are'] : ['it', 'its', 'is'];
+  const top = Math.min(layerIndex(config, from), layerIndex(config, to));
+  const above = top > 0 ? `a layer above both (${config.layers[top - 1]!.join(' or ')})` : 'code that uses both';
+  return `If ${use?.text ?? `what ${from} uses from ${to}`} ${is} pure (no I/O, and no imports of ${its} own from ${to} or from packages), `
+    + `move ${it} into ${into}. Otherwise ${invert}: declare what ${from} needs in ${from} (an interface or a function type), `
+    + `implement it in ${to}, and pass the implementation in from ${above}.`;
 }
 
 function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, edges: Edge[]): Violation[] {
@@ -138,9 +156,9 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
       out.push({
         kind: 'layer', severity: 'error', from, to, edges,
         message: `${from} (layer ${lf + 1}) depends on ${to} (layer ${lt + 1}), but layers may only depend on layers below them`,
-        fix: `Keep ${from} independent of ${to}: move ${use?.text ?? `what it uses from ${to}`} into ${from}${lower ? ' or a lower layer' : ''}, `
-          + `or invert the dependency (declare an interface in ${from} and implement it in ${to}).`,
-        avoid: avoidDodges(config, edges),
+        fix: `Keep ${from} independent of ${to}. `
+          + moveOrInvert(config, from, to, edges, `${from}${lower ? ' or a lower layer' : ''}`, 'invert the dependency'),
+        avoid: [avoidMovingIo(from), ...avoidDodges(config, edges)],
       });
     } else if (lt === lf) {
       out.push({
@@ -148,7 +166,7 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
         message: `${from} and ${to} are siblings in layer ${lf + 1} and must not depend on each other`,
         fix: `Keep ${from} and ${to} independent: move ${use?.text ?? `what ${from} uses from ${to}`} into ${lower ? 'a lower layer' : 'a new layer below them'}, `
           + 'or let a higher layer combine the two.',
-        avoid: avoidDodges(config, edges),
+        avoid: [avoidMovingIo(lower ? 'a lower layer' : 'a new layer below them'), ...avoidDodges(config, edges)],
       });
     }
   }
@@ -205,9 +223,9 @@ export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violati
       out.push({
         kind: 'cycle', severity: config.cycles, from: cycle[0]!, to: cycle[0]!, cycle, loop, breakAt, edges,
         message: `dependency cycle between ${cycle.join(', ')}; remove ${remove} to break it`,
-        fix: breakAt.map((b) => `Remove ${b.from} → ${b.to}: move ${describeUse(b.edges)?.text ?? `what ${b.from} uses from ${b.to}`} `
-          + `into ${b.from} or a path both may depend on, or invert it (an interface in ${b.from}, implemented in ${b.to}).`).join(' '),
-        avoid: avoidCycleDodges(config),
+        fix: breakAt.map((b) => `Remove ${b.from} → ${b.to}. `
+          + moveOrInvert(config, b.from, b.to, b.edges, `${b.from} or a path both may depend on`, 'invert it')).join(' '),
+        avoid: avoidCycleDodges(config, breakAt[0]!.from),
       });
     }
   }

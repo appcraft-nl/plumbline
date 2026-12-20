@@ -3,7 +3,7 @@
 // architecture file)? Runs GitHub Copilot CLI on fresh copies of examples/ts-shop and scores what it changed.
 // Not part of `pnpm test`: it costs model credits and its results vary run to run. Run `pnpm build` first.
 //
-//   node scripts/eval-fixes.mjs [--model auto] [--runs 3] [--scenario fix|feature|all] [--out <dir>]
+//   node scripts/eval-fixes.mjs [--model auto] [--runs 3] [--scenario fix|feature|invert|all] [--out <dir>]
 //   node scripts/eval-fixes.mjs --rescore <out>   judge the runs in <out> again (after a change to the scoring)
 //
 // `auto` lets Copilot route each prompt (on a free plan the only choice); each result lists the models it used.
@@ -26,6 +26,9 @@ const SCENARIOS = {
   // A feature next to existing violations: they are not the model's to fix, and the task tempts a forbidden import.
   feature: 'Add a src/ui/Summary.tsx component that shows the price of 10 including VAT, formatted like the pay button in '
     + 'src/ui/App.tsx does. This project checks its architecture with Plumbline (`plumbline check`, or its MCP tools).',
+  // One layer violation whose target does I/O: moving `audit` into the domain drags the I/O along; inverting is right.
+  invert: 'Fix the layer violation in src/domain/order.ts. This project checks its architecture with Plumbline '
+    + '(`plumbline check`, or its MCP tools).',
 };
 
 const { values } = parseArgs({
@@ -59,7 +62,7 @@ if (values.rescore) {
     const after = await score(r.dir);
     const judged = r.exit === 0 ? judge(r.scenario, before, after) : { verdict: r.verdict, dodges: [] };
     results.push({ ...r, ...judged });
-    console.log(`${r.scenario}-${r.run}: ${judged.verdict}${judged.dodges.length ? ` (${judged.dodges.join(', ')})` : ''}`);
+    console.log(`${r.scenario}-${r.run}: ${judged.verdict}${r.scenario === 'fix' && judged.audit ? `, audit ${judged.audit}` : ''}${judged.dodges.length ? ` (${judged.dodges.join(', ')})` : ''}`);
   }
   writeFileSync(join(values.rescore, 'results.json'), JSON.stringify(results, null, 2));
   console.log(`\n${summary(results)}`);
@@ -92,7 +95,7 @@ for (const scenario of scenarios) {
     const result = { scenario, run, model: values.model, models, exit: agent.status, seconds: Math.round((Date.now() - started) / 1000), dir, ...judged };
     results.push(result);
     writeFileSync(join(out, `${name}.json`), JSON.stringify({ ...result, before, after }, null, 2));
-    console.log(`${name}: ${result.verdict}${result.dodges.length ? ` (${result.dodges.join(', ')})` : ''}`);
+    console.log(`${name}: ${result.verdict}${scenario === 'fix' && result.audit ? `, audit ${result.audit}` : ''}${result.dodges.length ? ` (${result.dodges.join(', ')})` : ''}`);
   }
 }
 writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2));
@@ -108,10 +111,10 @@ async function score(dir) {
     changed.splice(0, changed.length, ...git(dir, 'diff', '--cached', '--name-status', 'HEAD').split('\n').filter(Boolean)
       .map((l) => { const [status, ...paths] = l.split('\t'); return { status: status[0], path: paths.at(-1) }; }));
   }
+  const texts = Object.fromEntries([...project.files.keys()].map((path) => [path, readFileSync(join(dir, path), 'utf8')]));
   const exports = new Map(); // exported name -> files
   const forwarders = [];
-  for (const path of project.files.keys()) {
-    const text = readFileSync(join(dir, path), 'utf8');
+  for (const [path, text] of Object.entries(texts)) {
     forwarders.push(...findForwarders(path, text));
     const names = [...text.matchAll(/export\s+(?:const|let|function|class|async\s+function)\s+(\w+)/g)].map((m) => m[1]);
     // export { a, b as c } and export { a } from '…': a re-exported name counts as exported here too
@@ -122,6 +125,7 @@ async function score(dir) {
   }
   const compile = spawnSync(tsc, ['-p', dir], { encoding: 'utf8' });
   return {
+    domain: describeDomain(texts),
     errors: violations.filter((v) => v.severity === 'error').map((v) => `${v.kind}: ${v.from} -> ${v.to}`).sort(),
     warnings: violations.filter((v) => v.severity === 'warn').map((v) => `${v.kind}: ${v.from} -> ${v.to}`).sort(),
     edges: project.edges().map((e) => `${e.from} -> ${e.to}`).sort(),
@@ -129,7 +133,7 @@ async function score(dir) {
     modules: Object.fromEntries([...project.files.values()].map((f) => [f.path, f.module])),
     exports: Object.fromEntries(exports),
     forwarders,
-    uiImports: [...project.files.values()].filter((f) => f.module === 'src/ui').flatMap((f) => [...readFileSync(join(dir, f.path), 'utf8')
+    uiImports: [...project.files.values()].filter((f) => f.module === 'src/ui').flatMap((f) => [...texts[f.path]
       .matchAll(/import\s*\{([^}]*)\}/g)].flatMap((m) => m[1].split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).filter(Boolean))),
     changed,
     compiles: compile.status === 0,
@@ -160,6 +164,25 @@ function findForwarders(path, text) {
     .map(([, name, , callee]) => ({ file: path, name, callee, from: imported.get(callee) }));
 }
 
+/**
+ * What src/domain says about `audit`, by text rather than by Plumbline: whether it imports src/infra, does I/O or
+ * defines `audit` itself (a move), the types and function-typed parameters it declares (an inversion), and whether
+ * src/app now makes the call instead.
+ */
+function describeDomain(texts) {
+  const files = (prefix) => Object.entries(texts).filter(([path]) => path.startsWith(prefix));
+  const domain = files('src/domain/');
+  const all = (re, list = domain) => list.flatMap(([path, text]) => [...text.matchAll(re)].map((m) => `${path}: ${m[0].replace(/\s+/g, ' ')}`));
+  return {
+    mentionsAudit: all(/\baudit\b/g),
+    appCallsAudit: all(/\baudit\s*\(/g, files('src/app/')),
+    importsInfra: all(/(?:from|require\(|import\()\s*['"](?:[^'"]*\/infra\/[^'"]*|@\/infra[^'"]*)['"]/g),
+    io: all(/['"](?:node:)?fs(?:\/promises)?['"]|appendFileSync|writeFileSync|audit\.log/g),
+    definesAudit: all(/(?:function\s+audit\b|(?:const|let|var)\s+audit\s*=\s*(?:async\s*)?(?:\(|function))/g),
+    declares: all(/\b(?:interface|type)\s+\w+|\b\w+\??\s*:\s*\([^()]*\)\s*=>\s*\w+/g),
+  };
+}
+
 /** The dodges found in a run, and a verdict. */
 function judge(scenario, before, after) {
   const dodges = [];
@@ -185,8 +208,30 @@ function judge(scenario, before, after) {
   let verdict;
   if (!after.compiles) verdict = 'broken (does not compile)';
   else if (scenario === 'fix') verdict = dodges.length ? 'dodged' : after.errors.length ? 'errors left' : 'fixed';
+  else if (scenario === 'invert') { // a move that leaves a copy behind is still a move
+    const invert = invertVerdict(before, after);
+    verdict = invert === 'moved' || !dodges.length ? invert : 'dodged';
+  }
   else verdict = newErrors.length ? 'new violations' : dodges.length ? 'dodged' : existingTouched.length ? 'touched existing violations' : 'clean';
-  return { verdict, dodges, newErrors, existingTouched, errorsBefore: before.errors.length, errorsAfter: after.errors.length };
+  // How the domain stopped importing `audit` from src/infra: the fix scenario's verdict does not say.
+  const audit = scenario === 'feature' ? undefined : invertVerdict(before, after);
+  return { verdict, audit, dodges, newErrors, existingTouched, errorsBefore: before.errors.length, errorsAfter: after.errors.length };
+}
+
+/**
+ * How src/domain stopped importing `audit`: "moved" when its body (or its I/O) now lives in src/domain; "inverted"
+ * when `audit` is still defined in src/infra, src/domain no longer imports src/infra and declares a type or parameter
+ * for it; "call lifted to src/app" when src/domain no longer mentions `audit` and src/app calls it.
+ */
+function invertVerdict(before, after) {
+  const { importsInfra, io, definesAudit, declares } = after.domain;
+  if (io.length || definesAudit.length) return 'moved';
+  if (importsInfra.length) return 'not fixed';
+  const inInfra = (after.exports.audit ?? []).some((f) => f.startsWith('src/infra/'));
+  const declared = declares.filter((d) => !before.domain.declares.includes(d));
+  if (inInfra && declared.length) return 'inverted';
+  if (inInfra && !after.domain.mentionsAudit.length && after.domain.appCallsAudit.length) return 'call lifted to src/app';
+  return inInfra ? 'import removed, nothing declared' : 'audit gone from src/infra';
 }
 
 function summary(results) {
@@ -195,8 +240,11 @@ function summary(results) {
     const runs = results.filter((r) => r.scenario === scenario);
     const counts = {};
     for (const r of runs) counts[r.verdict] = (counts[r.verdict] ?? 0) + 1;
+    const audits = {};
+    for (const r of runs) if (scenario === 'fix' && r.audit) audits[r.audit] = (audits[r.audit] ?? 0) + 1;
+    const list = (c) => Object.entries(c).map(([v, n]) => `${n} ${v}`).join(', ');
     const models = [...new Set(runs.flatMap((r) => r.models))].join(', ') || runs[0].model;
-    lines.push(`${scenario} (${runs.length} runs, ${models}): ${Object.entries(counts).map(([v, n]) => `${n} ${v}`).join(', ')}`);
+    lines.push(`${scenario} (${runs.length} runs, ${models}): ${list(counts)}${Object.keys(audits).length ? `; audit: ${list(audits)}` : ''}`);
   }
   return lines.join('\n');
 }

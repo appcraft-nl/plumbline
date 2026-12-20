@@ -22,17 +22,57 @@
       ]
     },
     "layers": {
-      "description": "Top to bottom, as paths or globs: code may depend only on layers below it. A nested list is one layer of siblings that must not depend on each other.",
+      "description": "Top to bottom: code may depend only on layers below it. Each layer is a mapping with a \"path\", or with \"siblings\" that must not depend on each other.",
       "type": "array",
       "items": {
-        "anyOf": [
-          {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "A folder or file path, or a glob over paths (packages/lang-*); covers everything below it."
+          },
+          "description": {
+            "description": "What belongs in this path, for people and coding agents.",
             "type": "string"
           },
-          {
+          "siblings": {
+            "description": "Paths in this layer that must not depend on each other, each a mapping with \"path\".",
+            "minItems": 1,
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "A folder or file path, or a glob over paths (packages/lang-*); covers everything below it."
+                },
+                "description": {
+                  "description": "What belongs in this path, for people and coding agents.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "path"
+            ]
+          },
+          {
+            "required": [
+              "siblings"
+            ],
+            "not": {
+              "required": [
+                "description"
+              ]
             }
           }
         ]

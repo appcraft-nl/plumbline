@@ -11,8 +11,12 @@ describe('config', () => {
     const c = parseConfig(`
 exclude: [examples/, "**/*.test.ts"]
 layers:
-  - ./src/ui
-  - [src/a, src/b]
+  - path: ./src/ui
+    description: Screens, nothing else.
+  - siblings:
+      - path: src/a/
+      - path: src/b
+        description: The b feature.
 rules:
   - from: src/ui
     deny: src/infra
@@ -21,12 +25,27 @@ cycles: error
 `);
     expect(c.exclude).toEqual(['examples', '**/*.test.ts']);
     expect(c.layers).toEqual([['src/ui'], ['src/a', 'src/b']]);
+    expect(c.pathInfo).toEqual({ 'src/ui': { description: 'Screens, nothing else.' }, 'src/b': { description: 'The b feature.' } });
     expect(c.rules[0]).toMatchObject({ from: 'src/ui', deny: ['src/infra'], severity: 'error', reason: 'no' });
     expect(c.cycles).toBe('error');
   });
 
   it('rejects rules without deny or allow', () => {
     expect(() => parseConfig('rules:\n  - from: x\n')).toThrow(ConfigError);
+  });
+
+  it('takes a layer as a path or as siblings, not both or neither', () => {
+    expect(() => parseConfig('layers:\n  - description: x\n')).toThrow('"layers[0]" needs "path" or "siblings"');
+    expect(() => parseConfig('layers:\n  - path: a\n    siblings: [{path: b}]\n')).toThrow('"layers[0]" needs "path" or "siblings", not both');
+    expect(() => parseConfig('layers:\n  - siblings: []\n')).toThrow('"layers[0].siblings" must list at least one path');
+    expect(() => parseConfig('layers:\n  - siblings: [{path: a}]\n    description: x\n'))
+      .toThrow('"layers[0].description" belongs with a path: give each of the siblings its own');
+  });
+
+  it('says how to write a layer given as a bare path or a nested list', () => {
+    expect(() => parseConfig('layers:\n  - src/ui\n')).toThrow('"layers[0]" must be a mapping: write "- path: src/ui" instead of "- src/ui"');
+    expect(() => parseConfig('layers:\n  - path: x\n  - [a, b]\n'))
+      .toThrow('"layers[1]" must be a mapping: write siblings as "- siblings:" with a "- path:" for each');
   });
 
   it('names what replaces the keys it no longer reads', () => {
@@ -39,13 +58,23 @@ cycles: error
     expect(() => parseConfig('rule: []\n')).toThrow('unknown key "rule"; did you mean "rules"?');
     expect(() => parseConfig('rules:\n  - from: x\n    deny: y\n    severty: warn\n'))
       .toThrow('unknown key "severty" in rules[0]; did you mean "severity"?');
-    expect(() => parseConfig('owners: [x]\n')).toThrow(/^unknown key "owners"$/);
+    expect(() => parseConfig('layers:\n  - path: x\n    descripton: y\n'))
+      .toThrow('unknown key "descripton" in layers[0]; did you mean "description"?');
+    expect(() => parseConfig('layers:\n  - siblings:\n      - path: x\n        pth: y\n'))
+      .toThrow('unknown key "pth" in layers[0].siblings[0]; did you mean "path"?');
+  });
+
+  it('says an unknown key may come from a newer Plumbline when it is not a typo', () => {
+    expect(() => parseConfig('owners: [x]\n')).toThrow('unknown key "owners"; if a newer Plumbline added it, upgrade Plumbline');
+    expect(() => parseConfig('layers:\n  - path: x\n    owner: y\n'))
+      .toThrow('unknown key "owner" in layers[0]; if a newer Plumbline added it, upgrade Plumbline');
   });
 
   it('names the field and what it accepts when a value has the wrong form', () => {
     expect(() => parseConfig('cycles: sometimes\n')).toThrow('"cycles" must be error, warn or off');
     expect(() => parseConfig('rules:\n  - from: x\n    deny: y\n    severity: high\n')).toThrow('"rules[0].severity" must be error or warn');
-    expect(() => parseConfig('layers:\n  - {path: src}\n')).toThrow('"layers[0]" must be a path or a list of paths');
+    expect(() => parseConfig('layers:\n  - 3\n')).toThrow('"layers[0]" must be a mapping with "path" or "siblings"');
+    expect(() => parseConfig('layers:\n  - path: [a, b]\n')).toThrow('"layers[0].path" must be a path or glob');
     expect(() => parseConfig('- src\n')).toThrow('the architecture file must be a mapping');
   });
 
@@ -60,16 +89,19 @@ cycles: error
     expect(shipped, 'run `pnpm schema` to regenerate').toEqual(architectureJsonSchema());
     expect(shipped.additionalProperties).toBe(false);
     expect(shipped.properties.rules.items.anyOf).toEqual([{ required: ['deny'] }, { required: ['allow'] }]);
+    expect(shipped.properties.layers.items.oneOf).toEqual([
+      { required: ['path'] }, { required: ['siblings'], not: { required: ['description'] } },
+    ]);
   });
 });
 
 describe('modules', () => {
   const c = parseConfig(`
 layers:
-  - packages/cli
-  - packages/lang-*
-  - packages/core
-  - packages/core/src/parser.ts
+  - path: packages/cli
+  - path: packages/lang-*
+  - path: packages/core
+  - path: packages/core/src/parser.ts
 rules:
   - from: "**/*.gen.ts"
     deny: [packages/cli]
@@ -85,7 +117,7 @@ rules:
     expect(moduleOf('packages/lang-go/src/index.ts', c)).toBe('packages/lang-go');
     expect(moduleOf('packages/lang-python/src/index.ts', c)).toBe('packages/lang-python');
     expect(moduleOf('packages/core/x.gen.ts', c)).toBe('packages/core/x.gen.ts');
-    const folders = parseConfig('layers: ["**/feature", packages/core, packages/core/special]\n');
+    const folders = parseConfig('layers: [{path: "**/feature"}, {path: packages/core}, {path: packages/core/special}]\n');
     expect(moduleOf('packages/core/feature/sub/a.ts', folders)).toBe('packages/core/feature');
     expect(layerIndex(folders, 'packages/core/special')).toBe(2);
   });

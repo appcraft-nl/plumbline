@@ -1,9 +1,11 @@
 # Example: a small layered TypeScript app with three deliberate problems.
 layers:
-  - src/ui
-  - src/app
-  - src/infra
-  - src/domain
+  - path: src/ui
+  - path: src/app
+  - siblings: # adapters, independent of each other
+      - path: src/infra/db.ts
+      - path: src/infra/mailer.js
+  - path: src/domain
 rules:
   - name: UI goes through the application layer
     from: src/ui

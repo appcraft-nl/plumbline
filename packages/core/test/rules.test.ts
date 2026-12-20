@@ -3,9 +3,11 @@ import { checkPair, parseConfig, type Violation } from '../src/index.js';
 
 const config = parseConfig(`
 layers:
-  - src/ui
-  - [src/app, src/jobs]
-  - src/domain
+  - path: src/ui
+  - siblings:
+      - path: src/app
+      - path: src/jobs
+  - path: src/domain
 rules:
   - from: src/ui
     deny: src/app/internal
@@ -16,15 +18,21 @@ rules:
 const fixes = (from: string, to: string) => checkPair(config, from, to).map((v) => v.fix);
 
 describe('violation fixes', () => {
-  it('moves code down or inverts the dependency for a layer violation', () => {
+  it('moves pure code down, and otherwise inverts the dependency, for a layer violation', () => {
     expect(fixes('src/app', 'src/ui')).toEqual([
-      'Keep src/app independent of src/ui: move what it uses from src/ui into src/app or a lower layer, '
-      + 'or invert the dependency (declare an interface in src/app and implement it in src/ui).',
+      'Keep src/app independent of src/ui. If what src/app uses from src/ui is pure (no I/O, and no imports of its own '
+      + 'from src/ui or from packages), move it into src/app or a lower layer. Otherwise invert the dependency: declare '
+      + 'what src/app needs in src/app (an interface or a function type), implement it in src/ui, and pass the '
+      + 'implementation in from code that uses both.',
     ]);
   });
 
   it('does not offer a lower layer below the lowest one', () => {
-    expect(fixes('src/domain', 'src/app')[0]).toContain('into src/domain, or invert');
+    expect(fixes('src/domain', 'src/app')[0]).toContain('move it into src/domain. Otherwise invert');
+  });
+
+  it('passes the implementation in from the layer above both', () => {
+    expect(fixes('src/domain', 'src/app')[0]).toMatch(/and pass the implementation in from a layer above both \(src\/ui\)\.$/);
   });
 
   it('moves shared code of siblings below them', () => {
@@ -48,6 +56,14 @@ describe('violation fixes', () => {
   });
 });
 
+describe('what not to do about a sibling dependency', () => {
+  it('rules out moving I/O into the layer below', () => {
+    expect(checkPair(config, 'src/app', 'src/jobs')[0]!.avoid[0]).toBe(
+      'moving code that does I/O (logging, persistence, network) into a lower layer to make the import local',
+    );
+  });
+});
+
 const rule = (vs: Violation[]) => vs.find((v) => v.kind === 'rule');
 const edge = (from: string, to: string, names?: string[], line = 1) => ({ from, to, line, specifier: `./${to}`, ...(names ? { names } : {}) });
 
@@ -63,8 +79,8 @@ describe('violation fixes with the imports behind them', () => {
       edge('src/app/a.ts', 'src/ui/format.ts', ['formatPrice']), edge('src/app/b.ts', 'src/ui/format.ts', ['formatPrice', '*']),
       edge('src/app/c.ts', 'src/ui/theme.ts'),
     ]);
-    expect(v!.fix).toBe('Keep src/app independent of src/ui: move `formatPrice` from src/ui/format.ts and src/ui/theme.ts into src/app '
-      + 'or a lower layer, or invert the dependency (declare an interface in src/app and implement it in src/ui).');
+    expect(v!.fix).toMatch(/^Keep src\/app independent of src\/ui\. If `formatPrice` from src\/ui\/format\.ts and src\/ui\/theme\.ts are pure /);
+    expect(v!.fix).toContain('no imports of their own from src/ui or from packages), move them into src/app or a lower layer.');
   });
 
   it('say that importing through a re-export counts', () => {
@@ -86,8 +102,9 @@ describe('what not to do about a violation', () => {
     ]);
   });
 
-  it('rules out the same for a layer violation, without allowed paths to name', () => {
+  it('rules out the same for a layer violation, without allowed paths to name, and moving I/O down', () => {
     expect(checkPair(config, 'src/app', 'src/ui')[0]!.avoid).toEqual([
+      'moving code that does I/O (logging, persistence, network) into src/app to make the import local',
       're-exporting it from another path: Plumbline follows re-exports',
       'copying it into another path, or wrapping it there without code of its own',
       'changing architecture.yml to allow the dependency, unless the user asks',

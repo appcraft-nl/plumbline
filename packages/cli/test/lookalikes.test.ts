@@ -13,9 +13,9 @@ import { bin, tempDir } from './helpers.js';
 
 const ARCHITECTURE = `
 layers:
-  - src/ui
-  - src/app
-  - src/domain
+  - path: src/ui
+  - path: src/app
+  - path: src/domain
 rules:
   - name: UI goes through the application layer
     from: src/ui
@@ -120,7 +120,7 @@ describe('look-alikes', () => {
   it('skip files in the importer’s own path, and say to share the code when the copy may not import the original', async () => {
     const p = await project(
       { ...UI, 'src/app/pricing.ts': 'export const formatPrice = (n: number) => `€${n}`;\n', 'src/ui/format.ts': 'export const formatPrice = (n: number) => `${n}`;\n' },
-      'layers: [src/ui, src/app]\nrules:\n  - from: src/ui\n    deny: [src/ui]\n',
+      'layers: [{path: src/ui}, {path: src/app}]\nrules:\n  - from: src/ui\n    deny: [src/ui]\n',
     );
     expect(findLookalikes(p)).toEqual([]);
     const q = await project(

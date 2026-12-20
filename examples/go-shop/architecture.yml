@@ -1,7 +1,7 @@
 # Example: a Go service.
 layers:
-  - cmd/server
-  - internal/handlers
-  - internal/store
-  - internal/model
+  - path: cmd/server
+  - path: internal/handlers
+  - path: internal/store
+  - path: internal/model
 cycles: error

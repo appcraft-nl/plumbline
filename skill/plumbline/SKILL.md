@@ -31,9 +31,11 @@ or coupling.
 ## Workflow
 
 1. **Before structural work**, read the layers and rules once (`get_architecture`, or `architecture.yml` itself).
+   A path's `description` says what belongs there: put new code where it fits.
 2. **Before an import into another folder**, ask `can_import` with file or folder paths (the importing file may not exist yet).
    - If the tool blocks the import, follow each violation's `fix`. Put the code at a path that may depend on the target,
-     move the shared piece down a layer, or invert the dependency (interface below, implementation above).
+     move the shared piece down a layer if it is pure (no I/O, no imports that would have to move with it), or invert
+     the dependency: declare what the lower path needs there, implement it above, and pass it in from a layer above both.
      Never do what its `avoid` list names: re-exporting the target from an allowed path or copying it there only hides
      the dependency, and Plumbline follows re-exports and reports copies as `lookalikes`.
      If none fits, ask the user. Never edit `architecture.yml` to make a change pass unless the user asks.

@@ -219,10 +219,14 @@ All commands take `-C <root>` and `-c <architecture file>`.
 version: 1                           # optional, defaults to 1
 exclude: [examples]                   # additional paths or globs to skip
 layers:                              # top to bottom, by path: depend only on layers below
-  - src/ui
-  - src/app
-  - [src/billing, src/shipping]      # siblings: must not depend on each other
-  - src/domain
+  - path: src/ui
+  - path: src/app
+    description: Use cases; wires infrastructure to the domain.   # optional: what belongs in the path
+  - siblings:                        # one layer of paths that must not depend on each other
+      - path: src/billing
+      - path: src/shipping
+  - path: src/domain
+    description: Pure business rules, no I/O.
 rules:
   - name: UI goes through the application layer
     from: src/ui                     # path or glob (packages/lang-*)
@@ -239,6 +243,7 @@ each plugin separately. Other files are grouped by their first two folders. Root
 Build output, dot folders and common test files are skipped by default. Each language supplies its own patterns,
 such as `*.test.ts`, `*_test.go`, `test_*.py`, `*Test.java`, `*_spec.rb`, and files under `test/`, `tests/` and
 `spec/`. Cycles between architecture paths warn by default. `check` and MCP `get_architecture` point out rules already covered by layers for the scanned paths.
+MCP `get_architecture` gives each path with its `description`, so agents know what belongs where before they write code.
 
 A file that only re-exports (TypeScript and JavaScript files with nothing but `export … from` statements) is not a
 boundary. Importing it counts as importing what it re-exports, so `src/ui` can't get past the rule above with an
@@ -252,14 +257,20 @@ switch to turn it off.
 
 Each violation's fix names what is used and from where (`` `formatPrice` from src/domain/pricing.ts ``), and its
 `avoid` list says what is not a fix: re-exporting or copying it into an allowed path, editing `architecture.yml`, or
-importing the same file under another specifier. A copy is caught as a *look-alike*, a warning: a path imports a name
+importing the same file under another specifier. For a dependency on a higher layer or a cycle, the fix moves the code
+down only if it is pure (no I/O, and no imports that would have to move with it); otherwise it inverts the dependency:
+the lower path declares what it needs, the higher one implements it, and a layer above both passes it in. Moving code
+that does I/O down is on the `avoid` list. A copy is caught as a *look-alike*, a warning: a path imports a name
 from a file it may use, and a file in a path it may not use exports the same name. A function under any name that only
 passes its call on to such a file (`(n) => formatPrice(n)`) counts as a copy too. In a Git work tree, `check --json`,
 MCP `check_rules` and the hook mark each violation `introduced` (uncommitted changes added one of its imports, listed
 in `introducedEdges`) or `existing`, so an agent fixes the first and only reports the second.
 
-Unknown keys are errors (with the closest known key suggested), so a typo can't silently switch a check off. A file
-with a higher `version` than this Plumbline reads is refused rather than half-applied. The first line points editors
+Unknown keys are errors (with the closest known key suggested), so a typo can't silently switch a check off. A key
+added by a later Plumbline is refused the same way, with a hint to upgrade, so an older Plumbline never checks a file
+it only half understands; such additions keep `version: 1`. A file with a higher `version`, raised only when an
+existing key changes meaning, is refused rather than misread. Layers, their paths and rules are mappings so that they
+can take new keys. The first line points editors
 with YAML language support (VS Code's YAML extension, JetBrains IDEs, Zed, Neovim) at the JSON Schema in
 [`packages/core/architecture.schema.json`](packages/core/architecture.schema.json), for completion, hover docs and inline
 errors; `plumbline init` writes it. The schema is generated from the parser's own definition (`pnpm schema`).

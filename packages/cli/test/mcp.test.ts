@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { parseConfig } from '@plumbline/core';
 import { createServer } from '@plumbline/mcp';
 import { openProject } from '../src/index.js';
 import { example } from './helpers.js';
@@ -21,6 +22,17 @@ async function connect(project?: Awaited<ReturnType<typeof openProject>>) {
 }
 
 describe('MCP server', () => {
+  it('gives each layer path with its description', async () => {
+    const project = await openProject(shop);
+    await project.setConfig(parseConfig('layers:\n  - path: src/ui\n  - siblings:\n      - path: src/app\n      - path: src/domain\n'
+      + '        description: Pure business rules, no I/O.\n'));
+    const { call } = await connect(project);
+    expect((await call('get_architecture')).layers).toEqual([
+      { layer: 1, paths: [{ path: 'src/ui' }] },
+      { layer: 2, paths: [{ path: 'src/app' }, { path: 'src/domain', description: 'Pure business rules, no I/O.' }] },
+    ]);
+  });
+
   it('lists the agent tools', async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
@@ -42,19 +54,19 @@ describe('MCP server', () => {
     expect(dsm.nodes[0].children[0].path).toBe('src/ui');
     expect(dsm.cells).toContainEqual({ from: 'src/ui', to: 'src/app', weight: 1 });
     expect(dsm.cells).toContainEqual({ from: 'src/ui', to: 'src/domain', weight: 1, violation: 'error' });
-    expect((await call('get_architecture')).layers[0]).toEqual({ layer: 1, paths: ['src/ui'] });
+    expect((await call('get_architecture')).layers[0]).toEqual({ layer: 1, paths: [{ path: 'src/ui' }] });
     expect((await call('check_rules', { onlyPath: 'src/ui/App.tsx' })).violations).toHaveLength(1);
     expect((await call('dependencies_of', { target: 'src/ui' })).paths).toEqual(expect.arrayContaining([
       expect.objectContaining({ path: 'src/domain/pricing.ts' }),
     ]));
     expect((await call('find_cycles'))[0]).toMatchObject({
-      paths: ['src/domain', 'src/infra'],
-      loop: ['src/domain', 'src/infra', 'src/domain'],
+      paths: ['src/domain', 'src/infra/db.ts'],
+      loop: ['src/domain', 'src/infra/db.ts', 'src/domain'],
       breakAt: ['src/domain/order.ts:3 -> src/infra/db.ts'],
     });
     expect((await call('check_rules')).violations).toContainEqual(expect.objectContaining({
-      kind: 'cycle', loop: ['src/domain', 'src/infra', 'src/domain'], breakAt: ['src/domain/order.ts:3 -> src/infra/db.ts'],
-      fix: expect.stringContaining('Remove src/domain → src/infra'),
+      kind: 'cycle', loop: ['src/domain', 'src/infra/db.ts', 'src/domain'], breakAt: ['src/domain/order.ts:3 -> src/infra/db.ts'],
+      fix: expect.stringContaining('Remove src/domain → src/infra/db.ts'),
       avoid: expect.arrayContaining(['moving the import into a function or a dynamic import(): it is still a dependency']),
     }));
   });

@@ -15,6 +15,8 @@ describe('TypeScript example', () => {
     expect(edges).toContain('src/app/checkout.ts -> src/infra/mailer.js'); // dynamic import()
     expect(edges).toContain('src/infra/mailer.js -> src/domain/pricing.ts'); // require()
     expect(edges).toContain('src/infra/db.ts -> src/domain/order.ts'); // import type
+    expect(p.files.get('src/infra/db.ts')?.external.map((r) => r.specifier)).toEqual(['node:fs']); // audit writes to a file
+    expect(buildDsm(p).stats.externalImports).toBe(1);
   });
 
   it('reports the layer violation, the rule violation and the cycle', async () => {
@@ -22,8 +24,8 @@ describe('TypeScript example', () => {
     const dsm = buildDsm(p);
     expect(dsm.nodes[0]?.children.map((m) => m.path)).toEqual(['src/ui', 'src/app', 'src/infra', 'src/domain']);
     expect(messages(dsm.violations)).toEqual([
-      'dependency cycle between src/domain, src/infra; remove src/domain → src/infra to break it',
-      'src/domain (layer 4) depends on src/infra (layer 3), but layers may only depend on layers below them',
+      'dependency cycle between src/domain, src/infra/db.ts; remove src/domain → src/infra/db.ts to break it',
+      'src/domain (layer 4) depends on src/infra/db.ts (layer 3), but layers may only depend on layers below them',
       'src/ui depends on src/domain, which breaks the rule "UI goes through the application layer"',
     ]);
   });
@@ -32,9 +34,12 @@ describe('TypeScript example', () => {
     const p = await openProject(example('ts-shop'));
     const cycle = checkGraph(buildModuleGraph(p), p.config).find((v) => v.kind === 'cycle')!;
     expect(cycle.fix).toBe(
-      'Remove src/domain → src/infra: move `audit` from src/infra/db.ts into src/domain or a path both may depend on, '
-      + 'or invert it (an interface in src/domain, implemented in src/infra).',
+      'Remove src/domain → src/infra/db.ts. If `audit` from src/infra/db.ts is pure (no I/O, and no imports of its own from '
+      + 'src/infra/db.ts or from packages), move it into src/domain or a path both may depend on. Otherwise invert it: declare '
+      + 'what src/domain needs in src/domain (an interface or a function type), implement it in src/infra/db.ts, and pass the '
+      + 'implementation in from a layer above both (src/app).',
     );
+    expect(cycle.avoid[0]).toBe('moving code that does I/O (logging, persistence, network) into src/domain to make the import local');
   });
 
   it('answers can-import before code is written', async () => {
@@ -44,7 +49,10 @@ describe('TypeScript example', () => {
     expect(bad.allowed).toBe(false);
     expect(bad.fromPaths).toEqual(['src/ui']);
     expect(bad.violations[0]?.reason).toMatch(/Screens/);
-    expect(checkImport(p, 'src/infra', 'src/app').wouldCreateCycle).toEqual(['src/infra', 'src/app', 'src/infra']);
+    expect(checkImport(p, 'src/infra/db.ts', 'src/app').wouldCreateCycle).toEqual(['src/infra/db.ts', 'src/app', 'src/infra/db.ts']);
+    const siblings = checkImport(p, 'src/infra/mailer.js', 'src/infra/db.ts');
+    expect(siblings.allowed).toBe(false);
+    expect(siblings.violations[0]?.message).toBe('src/infra/mailer.js and src/infra/db.ts are siblings in layer 3 and must not depend on each other');
   });
 
   it('lists dependents', async () => {

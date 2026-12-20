@@ -2,7 +2,11 @@
 // for completion and inline errors (architecture.schema.json, `pnpm schema`) is generated from it.
 import { z } from 'zod';
 
-/** The format version this Plumbline reads. Raise it only for a change older versions would misread. */
+/**
+ * The format version this Plumbline reads. New optional keys keep the version: older Plumblines refuse a key they don't
+ * know (see `describeIssue`), so they can't misread the file. Raise it only when an existing key changes meaning.
+ * Every layer, path and rule is a mapping so that it can take new keys.
+ */
 export const FORMAT_VERSION = 1;
 
 /** Where editors find the schema (`# yaml-language-server: $schema=...` at the top of the file). */
@@ -11,6 +15,21 @@ export const SCHEMA_URL = 'https://raw.githubusercontent.com/appcraft-nl/plumbli
 const path = z.string({ error: 'must be a path or glob' });
 const paths = z.union([path, z.array(path)], { error: 'must be a path or a list of paths' });
 const severity = z.enum(['error', 'warn'], { error: 'must be error or warn' });
+
+const description = z.string({ error: 'must be text' }).optional().describe('What belongs in this path, for people and coding agents.');
+const layerPath = z.strictObject({
+  path: path.describe('A folder or file path, or a glob over paths (packages/lang-*); covers everything below it.'),
+  description,
+}, { error: 'must be a mapping with "path"' });
+// A layer is one path, or siblings: paths in the same layer that must not depend on each other. `path` and `siblings`
+// exclude each other, checked in code and stated in the JSON Schema.
+const layer = z.strictObject({
+  path: layerPath.shape.path.optional(),
+  description,
+  siblings: z.array(layerPath, { error: 'must be a list of mappings with "path"' })
+    .min(1, { error: 'must list at least one path' }).optional()
+    .describe('Paths in this layer that must not depend on each other, each a mapping with "path".'),
+}, { error: 'must be a mapping with "path" or "siblings"' });
 
 const rule = z.strictObject({
   name: z.string({ error: 'must be text' }).optional().describe('Shown in reports; defaults to a description of the rule.'),
@@ -25,8 +44,8 @@ export const architectureSchema = z.strictObject({
   version: z.literal(FORMAT_VERSION, { error: `must be ${FORMAT_VERSION}` }).optional()
     .describe('The format version; omitted means 1.'),
   exclude: paths.optional().describe('Additional paths or globs to skip. Build output, dot folders and common test files are skipped by default.'),
-  layers: z.array(paths, { error: 'must be a list' }).optional()
-    .describe('Top to bottom, as paths or globs: code may depend only on layers below it. A nested list is one layer of siblings that must not depend on each other.'),
+  layers: z.array(layer, { error: 'must be a list' }).optional()
+    .describe('Top to bottom: code may depend only on layers below it. Each layer is a mapping with a "path", or with "siblings" that must not depend on each other.'),
   rules: z.array(rule, { error: 'must be a list' }).optional().describe('Dependencies to deny or allow between paths.'),
   cycles: z.enum(['error', 'warn', 'off'], { error: 'must be error, warn or off' }).optional()
     .describe('How dependency cycles between paths are reported; defaults to warn.'),
@@ -40,6 +59,8 @@ export function architectureJsonSchema(): Record<string, unknown> {
     override: ({ zodSchema, jsonSchema }) => {
       // A rule needs deny or allow: checked in code, stated here so editors flag it too.
       if (zodSchema === rule) jsonSchema.anyOf = [{ required: ['deny'] }, { required: ['allow'] }];
+      // A layer has a path or siblings; a description belongs with a path, so siblings each have their own.
+      if (zodSchema === layer) jsonSchema.oneOf = [{ required: ['path'] }, { required: ['siblings'], not: { required: ['description'] } }];
     },
   });
   return { ...schema, title: 'Plumbline architecture file', $id: SCHEMA_URL };
@@ -51,11 +72,18 @@ export function describeIssue(error: z.ZodError): string {
   const where = issue.path.map((p) => (typeof p === 'number' ? `[${p}]` : `.${String(p)}`)).join('').replace(/^\./, '');
   if (issue.code === 'unrecognized_keys') {
     const key = issue.keys[0]!;
-    const known = Object.keys((where ? rule : architectureSchema).shape);
-    const guess = closest(key, known);
-    return `unknown key "${key}"${where ? ` in ${where}` : ''}${guess ? `; did you mean "${guess}"?` : ''}`;
+    const guess = closest(key, Object.keys(schemaAt(issue.path).shape));
+    return `unknown key "${key}"${where ? ` in ${where}` : ''}; `
+      + (guess ? `did you mean "${guess}"?` : 'if a newer Plumbline added it, upgrade Plumbline');
   }
   return where ? `"${where}" ${issue.message}` : issue.message;
+}
+
+/** The mapping that a path in the file (`["layers", 0, "siblings", 1]`) points into, for its known keys. */
+function schemaAt(at: PropertyKey[]): { shape: object } {
+  if (at[0] === 'rules') return rule;
+  if (at[0] === 'layers') return at.includes('siblings') ? layerPath : layer;
+  return architectureSchema;
 }
 
 /** The known key within two edits of `key`, if any. */

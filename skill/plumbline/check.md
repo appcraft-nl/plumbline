@@ -11,7 +11,9 @@ A path after `check` limits the report to violations involving that file or fold
    - **Problem**: which rule or layer order it breaks, and the rule's `reason` when it has one.
    - **Evidence**: the offending imports as `file:line`. For a cycle, give its `loop` and only the `breakAt` imports.
    - **Fix**: start from the violation's `fix`. Make it concrete by reading the importing and imported code: name the
-     function, type or constant to move and its destination, or the interface to declare and who implements it.
+     function, type or constant to move and its destination, or the interface to declare, who implements it and who
+     passes it in. Propose moving code down only when it is pure: code that does I/O (logging, persistence, network)
+     is inverted, not moved.
      When the fix is unclear or a deliberate design choice, say so rather than guessing. Never propose what its
      `avoid` list names (a re-export or copy in an allowed path, an edit of `architecture.yml`).
    - **Origin**, when marked: `introduced` (uncommitted changes added it, with the imports in `introducedImports`)

@@ -1,7 +1,7 @@
 # Example: a C# service, one project per layer.
 layers:
-  - src/Shop.Web
-  - src/Shop.Services
-  - src/Shop.Data
-  - src/Shop.Domain
+  - path: src/Shop.Web
+  - path: src/Shop.Services
+  - path: src/Shop.Data
+  - path: src/Shop.Domain
 cycles: warn

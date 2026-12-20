@@ -1,7 +1,7 @@
 # Example: a Python service in a src/ layout.
 layers:
-  - src/shop/api
-  - src/shop/services
-  - src/shop/db
-  - src/shop/models
+  - path: src/shop/api
+  - path: src/shop/services
+  - path: src/shop/db
+  - path: src/shop/models
 cycles: warn
