@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Dsm } from '@plumbline/core';
+import type { Dsm, DsmNode } from '@plumbline/core';
 import { renderHtml, type PageHost } from '../src/index.js';
 const dsm: Dsm = {
   root: '/example', generatedAt: 't', stats: { files: 1, folders: 0, dependencies: 0, externalImports: 0, errors: 0, warnings: 0 },
@@ -94,6 +94,7 @@ describe('renderHtml', () => {
     expect(html).toContain('<title>A &#38; $&#38; B</title>'); // escaped, and `$&` is not a replacement pattern
     expect(html).toContain(`<style>\n${pageFile('styles.css')}`);
     expect(html).toContain('ui\\u003c/script>'); // data can't close the script element
+    expect(scripts(html)).toContain(pageFile('cells.js'));
     expect(scripts(html)).toContain(pageFile('client.js'));
     expect(scripts(html)).not.toContain(pageFile('live.js'));
     expect(html).not.toMatch(/<link|<script src/); // nothing to fetch
@@ -110,7 +111,7 @@ describe('renderHtml', () => {
     const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/)?.[1];
     expect(csp).toBe("default-src 'none'; script-src 'nonce-abc+/='; style-src 'nonce-abc+/='; style-src-attr 'unsafe-inline'");
     const tags = [...html.matchAll(/<(script|style)\b[^>]*>/g)].map((m) => m[0]);
-    expect(tags).toHaveLength(4); // styles, data, vscode.js, client.js
+    expect(tags).toHaveLength(5); // styles, data, vscode.js, cells.js, client.js
     expect(tags.every((tag) => tag.includes(' nonce="abc+/="'))).toBe(true);
     expect(html).toContain(pageFile('vscode.css'));
     expect(scripts(html)).toContain(pageFile('vscode.js'));
@@ -441,7 +442,16 @@ describe('renderHtml', () => {
       expect(tags('jobs')).toEqual([]);
     });
 
-    it('shows the dependencies of a path from its box, and filters the matrix for a glob', () => {
+    it('shows a cycle in amber, hatch and badge, when it is an error too', () => {
+      const cycleError = v('cycle', 'error', 'domain.ts', { cycle: ['domain.ts', 'features/shop'] });
+      const { $ } = renderPage({ ...layered, violations: [v('layer', 'error', 'domain.ts'), cycleError] });
+      const box = $(`#layers .layer-box[data-layer-path="domain.ts"]`);
+      expect(['err', 'warn', 'cyc'].filter((c) => box.classList.contains(c))).toEqual(['err', 'cyc']);
+      expect([...box.querySelectorAll('.tag')].map((t) => `${t.classList[1]} ${t.textContent}`)).toEqual(['error 1', 'warn 1']);
+      expect(box.getAttribute('title')).toBe('domain.ts; 1 error, in a cycle');
+    });
+
+    it('shows the dependencies of a path from its box, and marks the paths of a glob', () => {
       const { $, click, detail, matrix } = renderPage(layered);
       click('#layers .layer-box[data-layer-path="ui"]');
       expect(detail.textContent).toMatch(/^Dependencies\s*ui/);
@@ -452,10 +462,19 @@ describe('renderHtml', () => {
       click('#showWeights'); // any re-render, such as a live update, keeps it marked
       expect(matrix.querySelector('tr.sel-row th')!.textContent).toContain('domain.ts');
       click('#layers .layer-box[data-layer-path="features%2F*"]');
-      expect(($('#filter') as HTMLInputElement).value).toBe('features/');
-      expect(matrix.textContent).not.toContain('domain.ts');
-      expect(matrix.querySelector('tr.sel-row')).toBeNull();
+      const marked = (cls: string, selector: string) => [...matrix.querySelectorAll(`${selector}.${cls}`)].length;
+      const rows = () => [...matrix.querySelectorAll('tr.sel-row th')].map((th) => th.textContent!.trim());
+      expect(($('#filter') as HTMLInputElement).value).toBe(''); // the search box is left alone
+      expect(matrix.textContent).toContain('domain.ts'); // nothing is filtered out
+      expect(rows()).toEqual(['cart', 'shop']); // the folder above is opened, and each match marked
+      expect(marked('sel-col', 'thead th')).toBe(2);
       expect(detail.textContent).toMatch(/^Details\s*features\/\*\s*One feature each\.\s*Matches features\/cart, features\/shop$/);
+      click('#showWeights'); // a re-render keeps the glob marked
+      expect(rows()).toEqual(['cart', 'shop']);
+      expect(detail.textContent).toContain('Matches features/cart');
+      click('#detail button[data-file="features%2Fshop"]'); // each match opens its own dependencies
+      expect(detail.textContent).toMatch(/^Dependencies\s*features\/shop/);
+      expect(rows()).toEqual(['shop']);
       expect(($('#layers .layer-box[data-layer-path="jobs"]') as HTMLButtonElement).disabled).toBe(true); // no files there
     });
   });
@@ -505,6 +524,34 @@ describe('renderHtml', () => {
       expect(open(page)).toEqual(['overview']);
       expect(detail.textContent).toContain('b.ts breaks a rule');
       expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
+    });
+
+    it('lists errors above warnings, each opening its own details', () => {
+      const warning = { ...withViolation.violations[0]!, severity: 'warn' as const, message: 'a warning first' };
+      const page = renderPage({ ...withViolation, violations: [warning, ...withViolation.violations] });
+      const { $, click, detail } = page;
+      const items = [...$('#violations').querySelectorAll('button')];
+      expect(items.map((b) => b.textContent)).toEqual(['errorb.ts breaks a rule', 'warna warning first']);
+      click('#tab-violations');
+      items[1]!.click();
+      expect(detail.textContent).toContain('a warning first');
+      click(page.cell(1, 0));
+      const text = detail.textContent ?? '';
+      expect(text.indexOf('b.ts breaks a rule')).toBeGreaterThan(-1);
+      expect(text.indexOf('b.ts breaks a rule')).toBeLessThan(text.indexOf('a warning first'));
+    });
+
+    it('lists cycles below the other errors, in the list and in the details', () => {
+      const cycle = { ...withViolation.violations[0]!, kind: 'cycle' as const, message: 'a cycle first', cycle: ['a.ts', 'b.ts'] };
+      const cells = [{ ...withViolation.cells[0]!, from: 'b.ts', to: 'a.ts', cyclic: true, loop: ['b.ts', 'a.ts', 'b.ts'] }];
+      const page = renderPage({ ...withViolation, cells, violations: [cycle, ...withViolation.violations] });
+      const { $, click, detail } = page;
+      expect([...$('#violations').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['errorb.ts breaks a rule', 'errora cycle first']);
+      click(page.cell(1, 0));
+      const text = detail.textContent ?? '';
+      const at = (part: string) => { expect(text).toContain(part); return text.indexOf(part); };
+      expect(at('b.ts breaks a rule')).toBeLessThan(at('a cycle first'));
+      expect(at('b.ts breaks a rule')).toBeLessThan(at('is in the loop'));
     });
 
     it('opens the details for what the matrix shows, but not for a live update', () => {
@@ -695,6 +742,74 @@ describe('renderHtml', () => {
     click('#matrix tbody button[data-folder="0"]');
     expect(has('tr[data-row="0"] td[data-col="0"]', 'sel')).toBe(true);
     expect(detail.innerHTML).toContain('<b>app</b> → <b>app</b>');
+  });
+
+  describe('cells between paths that are not siblings', () => {
+    // src/jobs imports src/domain/rota (an error, and in a cycle with domain → jobs); wards imports rota inside domain.
+    const toRota = { from: 'src/jobs/plan.ts', to: 'src/domain/rota/shift.ts', line: 1, specifier: '../domain/rota/shift' };
+    const back = { from: 'src/domain/wards/ward.ts', to: 'src/jobs/plan.ts', line: 3, specifier: '../../jobs/plan' };
+    const inside = { from: 'src/domain/wards/ward.ts', to: 'src/domain/rota/shift.ts', line: 2, specifier: '../rota/shift' };
+    const file = (path: string) => ({ path, kind: 'file' as const, children: [], files: 1 });
+    const folder = (path: string, children: DsmNode[]) => ({ path, kind: 'folder' as const, files: children.length, children });
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [folder('src', [
+        folder('src/jobs', [file('src/jobs/plan.ts')]),
+        folder('src/domain', [folder('src/domain/rota', [file('src/domain/rota/shift.ts')]), folder('src/domain/wards', [file('src/domain/wards/ward.ts')])]),
+      ])],
+      cells: [
+        { from: 'src/jobs', to: 'src/domain', weight: 1, violation: 'error', cyclic: true, edges: [toRota] },
+        { from: 'src/domain', to: 'src/jobs', weight: 1, cyclic: true, edges: [back] },
+        { from: 'src/domain/wards', to: 'src/domain/rota', weight: 1, edges: [inside] },
+      ],
+      violations: [{ kind: 'layer', severity: 'error', from: 'src/jobs', to: 'src/domain', message: 'jobs may not use the domain', fix: 'Fix it.',
+        avoid: [], edges: [toRota] }],
+    };
+    // Rows and columns once src/domain is open: src, jobs, domain, rota, wards.
+    const open = () => {
+      const page = renderPage(tree);
+      page.click('#matrix tbody button[data-folder="2"]');
+      return page;
+    };
+    const td = (page: ReturnType<typeof renderPage>, col: number, row: number) => page.$(`#matrix tr[data-row="${row}"] td[data-col="${col}"]`);
+    const marks = (page: ReturnType<typeof renderPage>, col: number, row: number) =>
+      ['dep', 'err', 'warn', 'cyc'].filter((c) => td(page, col, row).classList.contains(c));
+
+    it('counts the imports between any two paths in view, with their errors and cycles', () => {
+      const page = open();
+      expect(page.$(page.cell(1, 3)).textContent).toBe('1'); // jobs → rota
+      expect(marks(page, 1, 3)).toEqual(['dep', 'err', 'cyc']);
+      expect(page.$(page.cell(1, 4)).textContent).toBe(''); // jobs → wards: none
+      expect(marks(page, 1, 4)).toEqual([]);
+      expect(page.$(page.cell(4, 1)).textContent).toBe('1'); // wards → jobs, in the cycle but no error
+      expect(marks(page, 4, 1)).toEqual(['dep', 'cyc']);
+      expect(marks(page, 4, 3)).toEqual(['dep']); // wards → rota: a sibling cell, as the core gives it
+      expect(page.$(page.cell(1, 2)).textContent).toBe('1'); // the open folder keeps its totals
+      expect(page.$(page.cell(2, 3)).textContent).toBe(''); // domain contains rota: no cell
+      expect(page.$(page.cell(1, 3)).getAttribute('title')).toBe('src/jobs → src/domain/rota: 1 imports, in a dependency cycle');
+    });
+
+    it('shows the imports, violations and cycle of such a cell in the details', () => {
+      const page = open();
+      page.click(page.cell(1, 3));
+      const text = page.detail.textContent ?? '';
+      expect(text).toContain('1 import');
+      expect(text).toContain('jobs may not use the domain');
+      expect(text).toContain('Some of these imports are in a dependency cycle');
+      expect(text).toContain('src/jobs/plan.ts:1');
+    });
+
+    it('asks the host for the uses of such cells too', () => {
+      const page = renderPage(tree, false, { host: 'vscode' });
+      page.click('#matrix tbody button[data-folder="2"]');
+      const select = page.$('#weightKind') as HTMLSelectElement;
+      select.value = 'uses';
+      select.dispatchEvent(new page.window.Event('change') as unknown as Event);
+      const asked = (page.vscode.posted.filter((m) => (m as { type: string }).type === 'uses') as { cells: [string, string][] }[]).at(-1)!.cells;
+      expect(asked).toContainEqual(['src/jobs', 'src/domain/rota']);
+      page.post({ event: 'uses', data: [['src/jobs', 'src/domain/rota', 5]] });
+      expect(page.$(page.cell(1, 3)).textContent).toBe('5');
+    });
   });
 
   it('highlights the cell behind a violation picked in the sidebar, at the visible folder level', () => {

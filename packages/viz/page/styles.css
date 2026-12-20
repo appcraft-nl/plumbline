@@ -100,6 +100,14 @@ caption{text-align:left;color:var(--muted);padding:12px 0}
 .vlist button{text-align:left;padding:1px 2px}
 /* Layers: a row of boxes per layer, top to bottom, with a block arrow down to the next ("may depend on") */
 .layers{list-style:none;margin:0;padding:8px 8px 0 0;max-height:50vh;overflow:auto}
+/* Beside the matrix the overview fills the viewport as the matrix does: details keep their height, layers take the rest
+   (no more than they need, and no less than 220px or their full height while details are tall) */
+@media (min-width:1001px){
+  #panel-overview:not([hidden]){display:flex;flex-direction:column;block-size:max(360px,calc(100vh - 172px))}
+  #layers-panel:not([hidden]){display:flex;flex-direction:column;flex:1 1 auto;block-size:220px;max-block-size:max-content}
+  #layers-panel .layers{flex:1 1 auto;min-block-size:0;max-block-size:none}
+  #detail{flex:none}
+}
 .layer-row{display:flex;gap:10px;align-items:stretch}
 .layer-row+.layer-row{margin-top:26px;position:relative}
 .layer-row+.layer-row::before{content:"";position:absolute;top:-23px;left:calc(50% - 10px);inline-size:20px;block-size:20px;
@@ -114,9 +122,8 @@ caption{text-align:left;color:var(--muted);padding:12px 0}
 .layer-box:disabled{opacity:.6;cursor:default}
 .layer-box b{font-weight:600}.layer-box .responsibility{font-size:12px}
 .layer-box.err{border:2px solid var(--err)}.layer-box.warn{border:2px solid var(--warn)}
-.layer-box.cyc{--hatch:var(--warn);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--hatch) 32%,transparent) 0 4px,transparent 4px 10px),
+.layer-box.cyc{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--warn) 32%,transparent) 0 4px,transparent 4px 10px),
   color-mix(in srgb,var(--dep) var(--tint,10%),var(--panel))}
-.layer-box.cyc-err{--hatch:var(--err)}
 .layer-box.cyc b,.layer-box.cyc .responsibility{padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--panel) 80%,transparent)}
 .layer-box .tags{position:absolute;top:-8px;right:-6px;display:flex;gap:3px}.layer-box .tag{margin:0}
 .responsibility{color:var(--muted)}

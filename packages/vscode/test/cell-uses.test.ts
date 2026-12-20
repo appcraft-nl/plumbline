@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellUses, type UsesOf } from '../src/cell-uses.js';
+import { cellUses, edgesBetween, type UsesOf } from '../src/cell-uses.js';
 
 const data: Record<string, UsesOf | undefined> = {
   'lib/a.ts': new Map([['app/x.ts', 3], ['app/y.ts', 1]]),
@@ -24,5 +24,23 @@ describe('cellUses', () => {
   it('has no weight when no target has data', async () => {
     expect(await cellUses(usesOf, [{ from: 'app/x.ts', to: 'lib/c.rb' }])).toBeUndefined();
     expect(await cellUses(usesOf, [])).toBeUndefined();
+  });
+});
+
+describe('edgesBetween', () => {
+  const cells = [
+    { from: 'app', to: 'lib', edges: [{ from: 'app/x.ts', to: 'lib/a.ts' }, { from: 'app/sub/y.ts', to: 'lib/b.ts' }] },
+    { from: 'lib/a.ts', to: 'lib/b.ts', edges: [{ from: 'lib/a.ts', to: 'lib/b.ts' }] },
+  ];
+
+  it("gives a sibling cell's own imports", () => {
+    expect(edgesBetween(cells, 'app', 'lib')).toEqual(cells[0]!.edges);
+  });
+
+  it('gathers the imports between paths that are not siblings, from every cell', () => {
+    expect(edgesBetween(cells, 'app/sub', 'lib')).toEqual([{ from: 'app/sub/y.ts', to: 'lib/b.ts' }]);
+    expect(edgesBetween(cells, 'lib/a.ts', 'lib/b.ts')).toEqual([{ from: 'lib/a.ts', to: 'lib/b.ts' }]);
+    expect(edgesBetween(cells, 'app', 'lib/a.ts')).toEqual([{ from: 'app/x.ts', to: 'lib/a.ts' }]);
+    expect(edgesBetween(cells, 'lib', 'app')).toEqual([]);
   });
 });

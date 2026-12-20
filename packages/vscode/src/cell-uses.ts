@@ -26,3 +26,18 @@ export async function cellUses(
   }
   return total;
 }
+
+/**
+ * The imports behind the matrix cell from `from` to `to`: a sibling cell's own, or for any other two paths in view (the
+ * page builds those cells itself), the imports of every cell from a file in `from` to a file in `to`.
+ */
+export function edgesBetween<E extends { from: string; to: string }>(
+  cells: readonly { from: string; to: string; edges: readonly E[] }[],
+  from: string,
+  to: string,
+): E[] {
+  const own = cells.find((c) => c.from === from && c.to === to);
+  if (own) return [...own.edges];
+  const inside = (path: string, file: string) => file === path || file.startsWith(`${path}/`);
+  return cells.flatMap((c) => c.edges.filter((e) => inside(from, e.from) && inside(to, e.to)));
+}

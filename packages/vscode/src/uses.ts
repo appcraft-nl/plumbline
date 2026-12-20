@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import { join } from 'node:path';
 import { relativeInside, type Project } from '@plumbline/core';
-import { cellUses, type UsesOf } from './cell-uses.js';
+import { cellUses, edgesBetween, type UsesOf } from './cell-uses.js';
 import type { LiveProject } from './live-project.js';
 
 // Containers whose members are used by name (a call to a method does not name its class): their children are queried
@@ -136,13 +136,13 @@ export class UsesFeed {
 
   async request(cells: readonly [string, string][]): Promise<void> {
     const generation = ++this.generation;
-    const byKey = new Map(this.project.dsm.cells.map((c) => [`${c.from}\0${c.to}`, c]));
+    const { cells: dsmCells } = this.project.dsm;
     let batch: CellUses[] = [];
     let sent = Date.now();
     for (const [from, to] of cells) {
-      const cell = byKey.get(`${from}\0${to}`);
-      if (!cell) continue;
-      const uses = await cellUses((target) => this.counter.usesOf(target), cell.edges);
+      const edges = edgesBetween(dsmCells, from, to);
+      if (!edges.length) continue;
+      const uses = await cellUses((target) => this.counter.usesOf(target), edges);
       if (generation !== this.generation) return;
       batch.push([from, to, uses ?? null]);
       if (Date.now() - sent >= 100) {
