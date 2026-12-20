@@ -36,8 +36,17 @@
   <div id="sidebar-resize" role="separator" aria-controls="sidebar" aria-orientation="vertical"
     aria-label="Details and violations" tabindex="0"></div>
   <aside id="sidebar">
-    <section id="detail" class="panel" aria-live="polite"><h2>Details</h2><p class="muted">Select a file, cell or violation.</p></section>
-    <section class="panel"><h2>Violations</h2><ul id="violations" class="vlist"></ul></section>
+    <div class="tabs" role="tablist" aria-label="Sidebar">
+      <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true">Layers &amp; details</button>
+      <button type="button" role="tab" id="tab-violations" aria-controls="panel-violations" aria-selected="false" tabindex="-1">Violations <span id="violation-count" class="count"></span></button>
+    </div>
+    <div id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
+      <section id="layers-panel" class="panel" hidden><h2>Layers</h2><ol id="layers" class="layers"></ol></section>
+      <section id="detail" class="panel" aria-live="polite"><h2>Details</h2><p class="muted">Select a file, cell or violation.</p></section>
+    </div>
+    <div id="panel-violations" role="tabpanel" aria-labelledby="tab-violations" hidden>
+      <section class="panel"><ul id="violations" class="vlist"></ul></section>
+    </div>
   </aside>
 </main>
 <!-- data -->

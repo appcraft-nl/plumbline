@@ -14,7 +14,8 @@
   /** @param {unknown} s */
   const esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   /** A violation is kept by its message, which survives live updates that renumber the list. */
-  /** @type {{ from: string, to: string } | { path: string } | { violation: string } | null} */
+  /** A selected path keeps its row and column marked when it is a folder, or a file picked from the layers (`mark`).
+   * @type {{ from: string, to: string } | { path: string, mark?: boolean } | { violation: string } | null} */
   let selected = null;
   /** @type {'live' | 'reconnecting' | null} */
   let liveStatus = null;
@@ -164,12 +165,19 @@
 
   /** Opens the folders around a file, shows its dependencies and scrolls its row into view. @param {string} path */
   function reveal(path) {
-    if (nodes.get(path)?.kind !== 'file') return;
+    if (nodes.get(path)?.kind === 'file') selectPath(path);
+  }
+
+  /**
+   * Opens the folders around a file or folder, shows its dependencies and scrolls its row into view.
+   * @param {string} path @param {boolean} [mark] keep its row and column marked, even for a file
+   */
+  function selectPath(path, mark) {
     filterInput.value = '';
     for (let i = path.indexOf('/'); i !== -1; i = path.indexOf('/', i + 1)) expanded.set(path.slice(0, i), true);
     saveExpansion();
     render();
-    showPath(path);
+    showPath(path, mark);
     matrix.querySelector('tbody tr[data-row="' + visibleIndex(path) + '"] th')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
@@ -192,13 +200,15 @@
       const control = node.kind === 'folder'
         ? '<button type="button" class="folder vname" data-folder="' + j + '" aria-expanded="' + entry.open + '">' + esc(label(node)) + '</button>'
         : fileLabel(node.path, label(node), 'vname');
-      h += '<th scope="col" class="col' + (entry.open ? ' open-band' : '') + '" title="' + esc(node.path) +
+      h += '<th scope="col" class="col' + (entry.open ? ' open-band' : '') + '" title="' +
+        esc(node.path + (node.responsibility ? ': ' + node.responsibility : '')) +
         '" data-col="' + j + '" style="--depth:' + entry.depth + '">' + control + '</th>';
     });
     h += '</tr></thead><tbody>';
     visible.forEach(function (entry, i) {
       const node = entry.node;
-      const title = node.path + (node.kind === 'folder' ? ' (' + node.files + ' files)' : '') + (node.layer ? ', layer ' + node.layer : '');
+      const title = node.path + (node.kind === 'folder' ? ' (' + node.files + ' files)' : '') + (node.layer ? ', layer ' + node.layer : '') +
+        (node.responsibility ? ': ' + node.responsibility : '');
       const name = esc(label(node));
       const control = node.kind === 'folder'
         ? '<button type="button" class="folder" data-folder="' + i + '" aria-expanded="' + entry.open + '">' + name + '</button>'
@@ -242,11 +252,14 @@
       vl += '<li><button type="button" data-violation="' + k + '">' + violationLabel(v) + '</button></li>';
     });
     $('violations').innerHTML = vl || '<li class="muted">No violations.</li>';
+    $('violation-count').textContent = dsm.violations.length ? String(dsm.violations.length) : '';
+    $('violation-count').className = 'count' + (s.errors ? ' err' : s.warnings ? ' warn' : '');
+    renderLayers();
     weightKindInput.value = weightKind;
     if (selected) {
       const message = 'violation' in selected ? selected.violation : null;
       const violation = dsm.violations.findIndex(function (v) { return v.message === message; });
-      if ('path' in selected && nodes.has(selected.path)) showPath(visibleAncestor(selected.path));
+      if ('path' in selected && nodes.has(selected.path)) showPath(visibleAncestor(selected.path), selected.mark);
       else if ('from' in selected && nodes.has(selected.from) && nodes.has(selected.to)) showPair(visibleAncestor(selected.from), visibleAncestor(selected.to));
       else if (violation >= 0) showViolation(violation);
       else {
@@ -297,6 +310,96 @@
     if (!want.length) return;
     window.livePage.requestUses(want, usesFresh);
     usesFresh = false;
+  }
+
+  /**
+   * The architecture's layers as a diagram, top to bottom: a row of boxes per layer, siblings side by side, each box
+   * with its path's responsibility and the violations in the paths it covers. A box's border shows its worst layer or
+   * rule violation and hatching shows a cycle, so a box with both shows both; badges count errors and warnings.
+   * No panel without layers.
+   */
+  function renderLayers() {
+    $('layers-panel').hidden = !dsm.layers.length;
+    const last = Math.max(1, dsm.layers.length - 1);
+    $('layers').innerHTML = dsm.layers.map(function (l, i) {
+      const boxes = l.paths.map(function (p) {
+        const found = dsm.violations.filter(function (v) {
+          return (v.cycle ?? [v.from]).some(function (path) { return covers(p.path, path); });
+        });
+        /** @param {(v: Violation) => boolean} test */
+        const count = function (test) { return found.filter(test).length; };
+        const errors = count(function (v) { return v.severity === 'error'; });
+        const warnings = found.length - errors;
+        const direct = found.filter(function (v) { return v.kind !== 'cycle'; });
+        const cycles = found.filter(function (v) { return v.kind === 'cycle'; });
+        const border = direct.some(function (v) { return v.severity === 'error'; }) ? ' err' : direct.length ? ' warn' : '';
+        const hatch = cycles.length ? ' cyc' + (cycles.some(function (v) { return v.severity === 'error'; }) ? ' cyc-err' : '') : '';
+        const files = isGlob(p.path) || nodes.has(p.path);
+        const summary = [errors ? errors + (errors === 1 ? ' error' : ' errors') : '', warnings ? warnings + (warnings === 1 ? ' warning' : ' warnings') : '',
+          cycles.length ? 'in ' + (cycles.length === 1 ? 'a cycle' : cycles.length + ' cycles') : ''].filter(Boolean).join(', ');
+        return '<button type="button" class="layer-box' + border + hatch + '"' +
+          ' data-layer-path="' + esc(encodeURIComponent(p.path)) + '"' + (files ? '' : ' disabled') +
+          ' title="' + esc(p.path + (p.responsibility ? ': ' + p.responsibility : '') + (files ? (summary ? '; ' + summary : '') : '; no files yet')) + '">' +
+          '<b>' + esc(p.path).replace(/\//g, '/<wbr>') + '</b>' + (p.responsibility ? '<span class="responsibility">' + esc(p.responsibility) + '</span>' : '') +
+          (found.length ? '<span class="tags">' + (errors ? '<span class="tag error">' + errors + '</span>' : '') +
+            (warnings ? '<span class="tag warn">' + warnings + '</span>' : '') + '</span>' : '') + '</button>';
+      }).join('');
+      const siblings = l.paths.length > 1;
+      return '<li class="layer-row' + (siblings ? ' siblings' : '') + '" title="Layer ' + l.layer + '" style="--tint:' + Math.round(6 + 22 * i / last) + '%">' +
+        '<div class="layer-boxes">' + boxes + (siblings ? '<span class="sibling-note">Independent of each other</span>' : '') + '</div></li>';
+    }).join('');
+  }
+
+  /** @param {string} pattern */
+  function isGlob(pattern) { return /[*?[{]/.test(pattern); }
+
+  /**
+   * Whether a declared path, or glob, covers a path: the same path, one below it, or a match of the glob. Globs here
+   * use `*` within a folder and `**` across folders, as in architecture files.
+   * @param {string} pattern @param {string} path
+   */
+  function covers(pattern, path) {
+    return isGlob(pattern) ? new RegExp('^' + globSource(pattern) + '(/.*)?$').test(path) : containsPath(pattern, path);
+  }
+
+  /** The paths in the matrix a glob matches itself, not those below them. @param {string} pattern */
+  function globMatches(pattern) {
+    const exact = new RegExp('^' + globSource(pattern) + '$');
+    return Array.from(nodes.keys()).filter(function (path) { return exact.test(path); });
+  }
+
+  /** @param {string} pattern */
+  function globSource(pattern) {
+    return pattern.split('**').map(function (part) {
+      return part.split('*').map(function (s) { return s.replace(/[.+?^${}()|[\]\\]/g, '\\$&'); }).join('[^/]*');
+    }).join('.*');
+  }
+
+  /**
+   * Narrows the matrix to what a glob from the layers matches, and says in Details what that is.
+   * @param {{ path: string, responsibility?: string }} declared
+   */
+  function showGlob(declared) {
+    selected = null;
+    filterInput.value = declared.path.slice(0, declared.path.search(/[*?[{]/));
+    render();
+    clearSelectionHighlight();
+    const matches = globMatches(declared.path);
+    detail.innerHTML = '<h2>Details</h2><p><b>' + esc(declared.path) + '</b></p>' +
+      (declared.responsibility ? '<p class="responsibility">' + esc(declared.responsibility) + '</p>' : '') +
+      '<p>' + (matches.length ? 'Matches ' + matches.map(esc).join(', ') : 'Matches no paths yet.') + '</p>';
+  }
+
+  /**
+   * What the declared path a file or folder sits in is responsible for, or nothing when no enclosing path has one.
+   * @param {string} path
+   */
+  function responsibilityLine(path) {
+    for (let owner = path; owner; owner = owner.slice(0, Math.max(0, owner.lastIndexOf('/')))) {
+      const responsibility = nodes.get(owner)?.responsibility;
+      if (responsibility) return '<p class="responsibility">' + (owner === path ? '' : 'In ' + esc(owner) + ': ') + esc(responsibility) + '</p>';
+    }
+    return '';
   }
 
   /** @param {number} value @param {string} label @param {string} [cls] */
@@ -366,11 +469,11 @@
     return file === path || file.startsWith(path + '/');
   }
 
-  /** @param {string} path */
-  function showPath(path) {
-    selected = { path: path };
+  /** @param {string} path @param {boolean} [mark] keep a file's row and column marked, as a folder's are */
+  function showPath(path, mark) {
+    selected = mark ? { path: path, mark: true } : { path: path };
     const isFolder = nodes.get(path)?.kind === 'folder';
-    if (isFolder) highlightSelection(path, path);
+    if (isFolder || mark) highlightSelection(path, path);
     else clearSelectionHighlight();
     /** @type {DsmCell['edges']} */
     const outgoing = [];
@@ -384,7 +487,7 @@
         if (targetInside && !sourceInside) incoming.push(edge);
       }
     }
-    detail.innerHTML = '<h2 tabindex="-1">Dependencies</h2><p><b>' + esc(path) + '</b></p>' +
+    detail.innerHTML = '<h2 tabindex="-1">Dependencies</h2><p><b>' + esc(path) + '</b></p>' + responsibilityLine(path) +
       '<h3>Imports</h3>' + (outgoing.length ? edgeList(outgoing) : '<p class="muted">No imports.</p>') +
       '<h3>Imported by</h3>' + (incoming.length ? edgeList(incoming) : '<p class="muted">No files import this ' + (isFolder ? 'folder' : 'file') + '.</p>');
   }
@@ -536,6 +639,7 @@
     if (!button) return;
     if (button.dataset.folder !== undefined) toggle(Number(button.dataset.folder), button.closest('thead') !== null);
     if (button.dataset.file !== undefined) showPath(decodeURIComponent(button.dataset.file));
+    if (button.dataset.file !== undefined || button.dataset.pair !== undefined) openTab('overview');
     if (button.dataset.pair !== undefined) {
       const row = closest(e, 'tr');
       showPair(visible[Number(button.dataset.pair)].node.path, visible[Number(row?.dataset.row)].node.path);
@@ -553,11 +657,48 @@
     showPath(decodeURIComponent(path));
     detail.querySelector('h2')?.focus();
   });
+  $('layers').addEventListener('click', function (e) {
+    const box = closest(e, 'button[data-layer-path]');
+    if (!box) return;
+    const path = decodeURIComponent(box.dataset.layerPath || '');
+    if (!isGlob(path)) return selectPath(path, true);
+    const declared = dsm.layers.flatMap(function (l) { return l.paths; }).find(function (p) { return p.path === path; });
+    if (declared) showGlob(declared);
+  });
   $('violations').addEventListener('click', function (e) {
     const button = closest(e, 'button[data-violation]');
     if (!button) return;
     showViolation(Number(button.dataset.violation));
     matrix.querySelector('td.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    openTab('overview');
+    detail.scrollIntoView({ block: 'nearest' });
+  });
+  const tabs = /** @type {HTMLButtonElement[]} */ (Array.from(document.querySelectorAll('#sidebar [role="tab"]')));
+  /**
+   * Shows one sidebar tab: the layers and details (`overview`), or the violations. Only what the user does opens a
+   * tab; live updates leave the open one as it is.
+   * @param {string} name @param {boolean} [focus]
+   */
+  function openTab(name, focus) {
+    tabs.forEach(function (tab) {
+      const open = tab.id === 'tab-' + name;
+      tab.setAttribute('aria-selected', String(open));
+      tab.tabIndex = open ? 0 : -1;
+      $(/** @type {string} */ (tab.getAttribute('aria-controls'))).hidden = !open;
+      if (open && focus) tab.focus();
+    });
+  }
+  $('sidebar').querySelector('[role="tablist"]')?.addEventListener('click', function (e) {
+    const tab = closest(e, '[role="tab"]');
+    if (tab) openTab(tab.id.slice('tab-'.length));
+  });
+  $('sidebar').querySelector('[role="tablist"]')?.addEventListener('keydown', function (e) {
+    const key = /** @type {KeyboardEvent} */ (e).key;
+    const at = tabs.findIndex(function (tab) { return tab.getAttribute('aria-selected') === 'true'; });
+    const next = key === 'ArrowRight' ? at + 1 : key === 'ArrowLeft' ? at - 1 : key === 'Home' ? 0 : key === 'End' ? tabs.length - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    openTab(tabs[(next + tabs.length) % tabs.length].id.slice('tab-'.length), true);
   });
   filterInput.addEventListener('input', render);
   weightsInput.addEventListener('change', render);
@@ -581,6 +722,6 @@
       results.forEach(function (r) { uses.set(cellKey(r[0], r[1]), r[2]); });
       render();
     });
-    window.livePage.on('select', reveal);
+    window.livePage.on('select', function (/** @type {string} */ path) { reveal(path); openTab('overview'); });
   }
 })();

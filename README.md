@@ -245,6 +245,8 @@ Build output, dot folders and common test files are skipped by default. Each lan
 such as `*.test.ts`, `*_test.go`, `test_*.py`, `*Test.java`, `*_spec.rb`, and files under `test/`, `tests/` and
 `spec/`. Cycles between architecture paths warn by default. `check` and MCP `get_architecture` point out rules already covered by layers for the scanned paths.
 MCP `get_architecture` gives each path with its `responsibility`, so agents know what belongs where before they write code.
+The dependency matrix (`report`, `watch` and the VS Code extension) draws the layers as boxes with their responsibilities and violations, and shows a
+path's responsibility in its tooltip and in the details of the files it covers.
 
 A file that only re-exports (TypeScript and JavaScript files with nothing but `export … from` statements) is not a
 boundary. Importing it counts as importing what it re-exports, so `src/ui` can't get past the rule above with an

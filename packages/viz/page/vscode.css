@@ -9,6 +9,7 @@ body{
 --live:var(--vscode-testing-iconPassed,var(--vscode-charts-green));--hl:var(--vscode-list-hoverBackground);
 --diag:var(--vscode-editorWidget-background,var(--vscode-editor-background));
 padding:0;color:var(--ink);background:var(--bg);font-family:var(--vscode-font-family);font-size:var(--vscode-font-size)}
+:root{background:var(--vscode-editor-background)} /* below a short page too, where body ends */
 header{padding-block:12px}
 .toolbar input[type=search]{background:var(--vscode-input-background);color:var(--vscode-input-foreground);border-color:var(--vscode-input-border,var(--line))}
 .toolbar select{background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border-color:var(--vscode-dropdown-border,var(--line))}

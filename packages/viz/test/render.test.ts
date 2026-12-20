@@ -366,6 +366,164 @@ describe('renderHtml', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('shows what each declared path is responsible for: in the layers panel, the tooltips and the details', () => {
+    const tree: Dsm = {
+      ...dsm,
+      nodes: [
+        { path: 'ui', kind: 'folder', files: 1, layer: 1, responsibility: 'Screens <and> input.', children: [
+          { path: 'ui/App.tsx', kind: 'file', children: [], files: 1, layer: 1 },
+        ] },
+        { path: 'domain.ts', kind: 'file', children: [], files: 1, layer: 2 },
+      ],
+      layers: [
+        { layer: 1, paths: [{ path: 'ui', responsibility: 'Screens <and> input.' }] },
+        { layer: 2, paths: [{ path: 'domain.ts' }, { path: 'rules' }] },
+      ],
+    };
+    const { $, matrix, click, detail } = renderPage(tree);
+    expect($('#layers').innerHTML).toContain('Screens &lt;and&gt; input.');
+    expect(matrix.querySelector('tbody th[title^="ui "]')!.getAttribute('title')).toBe('ui (1 files), layer 1: Screens <and> input.');
+    expect(matrix.querySelector('thead th[title^="ui"]')!.getAttribute('title')).toBe('ui: Screens <and> input.');
+    click('#matrix tbody button[data-file="ui%2FApp.tsx"]');
+    expect(detail.querySelector('.responsibility')!.textContent).toBe('In ui: Screens <and> input.');
+    click('#matrix tbody button[data-file="domain.ts"]');
+    expect(detail.querySelector('.responsibility')).toBeNull();
+  });
+
+  describe('the layer diagram', () => {
+    const v = (kind: 'layer' | 'rule' | 'cycle', severity: 'error' | 'warn', from: string, extra: object = {}) =>
+      ({ kind, severity, from, to: 'x', message: `${kind} ${from}`, fix: '', avoid: [], edges: [], ...extra });
+    const layered: Dsm = {
+      ...dsm,
+      nodes: [
+        { path: 'ui', kind: 'folder', files: 1, layer: 1, children: [{ path: 'ui/App.tsx', kind: 'file', children: [], files: 1, layer: 1 }] },
+        { path: 'features', kind: 'folder', files: 2, layer: 2, children: [
+          { path: 'features/cart', kind: 'folder', files: 1, layer: 2, children: [{ path: 'features/cart/a.ts', kind: 'file', children: [], files: 1, layer: 2 }] },
+          { path: 'features/shop', kind: 'folder', files: 1, layer: 2, children: [{ path: 'features/shop/b.ts', kind: 'file', children: [], files: 1, layer: 2 }] },
+        ] },
+        { path: 'domain.ts', kind: 'file', children: [], files: 1, layer: 3 },
+      ],
+      layers: [
+        { layer: 1, paths: [{ path: 'ui', responsibility: 'Screens <and> input.' }] },
+        { layer: 2, paths: [{ path: 'features/*', responsibility: 'One feature each.' }, { path: 'jobs' }] },
+        { layer: 3, paths: [{ path: 'domain.ts' }] },
+      ],
+      violations: [
+        v('rule', 'error', 'ui'), v('layer', 'warn', 'features/cart'), v('cycle', 'warn', 'domain.ts', { cycle: ['domain.ts', 'features/shop'] }),
+        v('layer', 'error', 'domain.ts'),
+      ],
+    };
+    const boxes = (row: Element) => [...row.querySelectorAll('.layer-box')].map((b) => b.querySelector('b')!.textContent);
+
+    it('draws a row of boxes per layer, top to bottom, with each responsibility', () => {
+      const { $ } = renderPage(layered);
+      const rows = [...$('#layers').querySelectorAll('.layer-row')];
+      expect($('#layers').querySelector('.layer-no')).toBeNull();
+      expect(rows.map(boxes)).toEqual([['ui'], ['features/*', 'jobs'], ['domain.ts']]);
+      expect(rows[0]!.querySelector('.responsibility')!.textContent).toBe('Screens <and> input.');
+      expect(rows[1]!.classList.contains('siblings')).toBe(true);
+      expect(rows[1]!.textContent).toContain('Independent of each other');
+      expect(rows[0]!.classList.contains('siblings')).toBe(false);
+    });
+
+    it('marks each box with the violations of the paths it covers, globs included', () => {
+      const { $ } = renderPage(layered);
+      const box = (path: string) => $(`#layers .layer-box[data-layer-path="${encodeURIComponent(path)}"]`);
+      const marks = (path: string) => ['err', 'warn', 'cyc'].filter((c) => box(path).classList.contains(c));
+      const tags = (path: string) => [...box(path).querySelectorAll('.tag')].map((t) => `${t.classList[1]} ${t.textContent}`);
+      expect(marks('ui')).toEqual(['err']);
+      expect(tags('ui')).toEqual(['error 1']);
+      expect(marks('features/*')).toEqual(['warn', 'cyc']); // a layer warning, and a cycle through features/shop
+      expect(tags('features/*')).toEqual(['warn 2']);
+      expect(marks('domain.ts')).toEqual(['err', 'cyc']); // an error and a cycle both show
+      expect(tags('domain.ts')).toEqual(['error 1', 'warn 1']);
+      expect(marks('jobs')).toEqual([]);
+      expect(tags('jobs')).toEqual([]);
+    });
+
+    it('shows the dependencies of a path from its box, and filters the matrix for a glob', () => {
+      const { $, click, detail, matrix } = renderPage(layered);
+      click('#layers .layer-box[data-layer-path="ui"]');
+      expect(detail.textContent).toMatch(/^Dependencies\s*ui/);
+      expect(matrix.querySelector('tr.sel-row th')!.textContent).toContain('ui');
+      click('#layers .layer-box[data-layer-path="domain.ts"]'); // a file, like sibling adapters often are
+      expect(detail.textContent).toMatch(/^Dependencies\s*domain\.ts/);
+      expect(matrix.querySelector('tr.sel-row th')!.textContent).toContain('domain.ts');
+      click('#showWeights'); // any re-render, such as a live update, keeps it marked
+      expect(matrix.querySelector('tr.sel-row th')!.textContent).toContain('domain.ts');
+      click('#layers .layer-box[data-layer-path="features%2F*"]');
+      expect(($('#filter') as HTMLInputElement).value).toBe('features/');
+      expect(matrix.textContent).not.toContain('domain.ts');
+      expect(matrix.querySelector('tr.sel-row')).toBeNull();
+      expect(detail.textContent).toMatch(/^Details\s*features\/\*\s*One feature each\.\s*Matches features\/cart, features\/shop$/);
+      expect(($('#layers .layer-box[data-layer-path="jobs"]') as HTMLButtonElement).disabled).toBe(true); // no files there
+    });
+  });
+
+  describe('the sidebar tabs', () => {
+    const withViolation: Dsm = {
+      ...dsm,
+      nodes: [{ path: 'a.ts', kind: 'file', children: [], files: 1 }, { path: 'b.ts', kind: 'file', children: [], files: 1 }],
+      cells: [{ from: 'a.ts', to: 'b.ts', weight: 1, violation: 'error', edges: [{ from: 'b.ts', to: 'a.ts', line: 2 }] }],
+      violations: [{ kind: 'rule', severity: 'error', from: 'b.ts', to: 'a.ts', message: 'b.ts breaks a rule', fix: 'Fix it.', avoid: [],
+        edges: [{ from: 'b.ts', to: 'a.ts', line: 2, specifier: './a' }] }],
+      stats: { ...dsm.stats, errors: 1 },
+      layers: [{ layer: 1, paths: [{ path: 'a.ts' }] }],
+    };
+    const tab = (page: ReturnType<typeof renderPage>, id: string) => page.$(`#tab-${id}`);
+    const open = (page: ReturnType<typeof renderPage>) => ['overview', 'violations'].filter((id) => tab(page, id).getAttribute('aria-selected') === 'true');
+
+    it('puts the layers above the details in the first tab, and the violations with their count in the second', () => {
+      const page = renderPage(withViolation);
+      const { $ } = page;
+      expect(open(page)).toEqual(['overview']);
+      expect([...$('#panel-overview').children].map((c) => c.id)).toEqual(['layers-panel', 'detail']);
+      expect($('#panel-violations').contains($('#violations'))).toBe(true);
+      expect($('#panel-violations').hidden).toBe(true);
+      expect(tab(page, 'violations').textContent).toMatch(/Violations\s*1/);
+    });
+
+    it('switches tabs by click and by arrow keys', () => {
+      const page = renderPage(withViolation);
+      const { $, click, window } = page;
+      click('#tab-violations');
+      expect(open(page)).toEqual(['violations']);
+      expect($('#panel-violations').hidden).toBe(false);
+      expect($('#panel-overview').hidden).toBe(true);
+      tab(page, 'violations').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }) as unknown as Event);
+      expect(open(page)).toEqual(['overview']);
+      expect(page.document.activeElement).toBe(tab(page, 'overview'));
+    });
+
+    it('opens the details for a violation, and scrolls them into view', () => {
+      const page = renderPage(withViolation);
+      const { click, detail } = page;
+      const scrolled = vi.fn();
+      detail.scrollIntoView = scrolled;
+      click('#tab-violations');
+      click('#violations button[data-violation="0"]');
+      expect(open(page)).toEqual(['overview']);
+      expect(detail.textContent).toContain('b.ts breaks a rule');
+      expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
+    });
+
+    it('opens the details for what the matrix shows, but not for a live update', () => {
+      const page = renderPage(withViolation, true);
+      const { click, detail, send } = page;
+      click('#tab-violations');
+      click(page.cell(0, 1));
+      expect(open(page)).toEqual(['overview']);
+      expect(detail.textContent).toContain('a.ts');
+      click('#tab-violations');
+      send('dsm', withViolation);
+      expect(open(page)).toEqual(['violations']);
+    });
+  });
+
+  it('leaves out the layers panel when the architecture declares none', () => {
+    expect(renderPage(dsm).$('#layers-panel').hidden).toBe(true);
+  });
+
   it('opens the editor only from the pencil button in the live matrix', () => {
     const { matrix, detail, click, fetch } = renderPage(dsm, true);
     const path = encodeURIComponent(dsm.nodes[0].path);

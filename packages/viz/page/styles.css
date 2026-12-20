@@ -26,6 +26,13 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 16px var(--sidebar-width,3
 }
 .matrix-wrap,.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px}
 .matrix-wrap{padding:12px 16px;min-width:0}.panel{padding:12px 16px;margin-bottom:16px}
+.tabs{display:flex;gap:4px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.tabs [role="tab"]{padding:8px 12px;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--muted);font-weight:600}
+.tabs [role="tab"][aria-selected="true"]{color:var(--ink);border-bottom-color:var(--dep)}
+.tabs [role="tab"]:focus-visible{outline:2px solid var(--dep);outline-offset:-2px;border-radius:4px}
+.tabs .count:not(:empty){display:inline-block;min-inline-size:1.6em;padding:0 5px;margin-left:4px;border-radius:9px;font-size:11px;line-height:1.6;text-align:center;
+  background:var(--line);color:var(--ink)}
+.tabs .count.err{background:var(--err);color:#fff}.tabs .count.warn{background:var(--warn);color:#fff}
 .panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 8px}
 .panel h3{font-size:13px;margin:12px 0 4px}
 .toolbar{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
@@ -88,9 +95,31 @@ td.sel-col::after{border-inline:1px solid var(--dep)}
 td.sel{outline:2px solid var(--ink)!important;outline-offset:-2px}
 caption{text-align:left;color:var(--muted);padding:12px 0}
 .muted{color:var(--muted)}
-.vlist{list-style:none;margin:0;padding:0;max-height:50vh;overflow:auto}
+.vlist{list-style:none;margin:0;padding:0;max-height:max(220px,calc(100vh - 210px));overflow:auto}
 .vlist li{padding:8px 0;border-top:1px solid var(--line)}.vlist li:first-child{border-top:0}
 .vlist button{text-align:left;padding:1px 2px}
+/* Layers: a row of boxes per layer, top to bottom, with a block arrow down to the next ("may depend on") */
+.layers{list-style:none;margin:0;padding:8px 8px 0 0;max-height:50vh;overflow:auto}
+.layer-row{display:flex;gap:10px;align-items:stretch}
+.layer-row+.layer-row{margin-top:26px;position:relative}
+.layer-row+.layer-row::before{content:"";position:absolute;top:-23px;left:calc(50% - 10px);inline-size:20px;block-size:20px;
+  background:color-mix(in srgb,var(--dep) 45%,var(--panel));clip-path:polygon(30% 0,70% 0,70% 50%,100% 50%,50% 100%,0 50%,30% 50%)}
+.layer-boxes{flex:1;min-inline-size:0;display:flex;flex-wrap:wrap;gap:8px}
+.siblings .layer-boxes{padding:6px;border:1px dashed var(--line);border-radius:10px}
+.sibling-note{flex-basis:100%;font-size:11px;color:var(--muted);text-align:center}
+.layer-box{flex:1 1 120px;min-inline-size:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  padding:10px 12px;border:1px solid color-mix(in srgb,var(--dep) 35%,var(--line));border-radius:10px;text-align:center;
+  background:color-mix(in srgb,var(--dep) var(--tint,10%),var(--panel));color:var(--ink);overflow-wrap:break-word;position:relative}
+.layer-box:not(:disabled):hover{border-color:var(--dep)}
+.layer-box:disabled{opacity:.6;cursor:default}
+.layer-box b{font-weight:600}.layer-box .responsibility{font-size:12px}
+.layer-box.err{border:2px solid var(--err)}.layer-box.warn{border:2px solid var(--warn)}
+.layer-box.cyc{--hatch:var(--warn);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--hatch) 32%,transparent) 0 4px,transparent 4px 10px),
+  color-mix(in srgb,var(--dep) var(--tint,10%),var(--panel))}
+.layer-box.cyc-err{--hatch:var(--err)}
+.layer-box.cyc b,.layer-box.cyc .responsibility{padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--panel) 80%,transparent)}
+.layer-box .tags{position:absolute;top:-8px;right:-6px;display:flex;gap:3px}.layer-box .tag{margin:0}
+.responsibility{color:var(--muted)}
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;color:#fff;margin-right:6px;text-transform:uppercase}
 .tag.error{background:var(--err)}.tag.warn{background:var(--warn)}
 .edges{list-style:none;padding:0;margin:8px 0 0;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:60vh;overflow:auto}
