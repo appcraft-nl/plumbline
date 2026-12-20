@@ -19,11 +19,11 @@ describe('config', () => {
 exclude: [examples/, "**/*.test.ts"]
 layers:
   - path: ./src/ui
-    description: Screens, nothing else.
+    responsibility: Screens, nothing else.
   - siblings:
       - path: src/a/
       - path: src/b
-        description: The b feature.
+        responsibility: The b feature.
 rules:
   - from: src/ui
     deny: src/infra
@@ -32,7 +32,7 @@ cycles: error
 `);
     expect(c.exclude).toEqual(['examples', '**/*.test.ts']);
     expect(c.layers).toEqual([['src/ui'], ['src/a', 'src/b']]);
-    expect(c.pathInfo).toEqual({ 'src/ui': { description: 'Screens, nothing else.' }, 'src/b': { description: 'The b feature.' } });
+    expect(c.pathInfo).toEqual({ 'src/ui': { responsibility: 'Screens, nothing else.' }, 'src/b': { responsibility: 'The b feature.' } });
     expect(c.rules[0]).toMatchObject({ from: 'src/ui', deny: ['src/infra'], severity: 'error', reason: 'no' });
     expect(c.cycles).toBe('error');
   });
@@ -42,11 +42,11 @@ cycles: error
   });
 
   it('takes a layer as a path or as siblings, not both or neither', () => {
-    expect(() => parseConfig('layers:\n  - description: x\n')).toThrow('"layers[0]" needs "path" or "siblings"');
+    expect(() => parseConfig('layers:\n  - responsibility: x\n')).toThrow('"layers[0]" needs "path" or "siblings"');
     expect(() => parseConfig('layers:\n  - path: a\n    siblings: [{path: b}]\n')).toThrow('"layers[0]" needs "path" or "siblings", not both');
     expect(() => parseConfig('layers:\n  - siblings: []\n')).toThrow('"layers[0].siblings" must list at least one path');
-    expect(() => parseConfig('layers:\n  - siblings: [{path: a}]\n    description: x\n'))
-      .toThrow('"layers[0].description" belongs with a path: give each of the siblings its own');
+    expect(() => parseConfig('layers:\n  - siblings: [{path: a}]\n    responsibility: x\n'))
+      .toThrow('"layers[0].responsibility" belongs with a path: give each of the siblings its own');
   });
 
   it('says how to write a layer given as a bare path or a nested list', () => {
@@ -65,8 +65,10 @@ cycles: error
     expect(() => parseConfig('rule: []\n')).toThrow('unknown key "rule"; did you mean "rules"?');
     expect(() => parseConfig('rules:\n  - from: x\n    deny: y\n    severty: warn\n'))
       .toThrow('unknown key "severty" in rules[0]; did you mean "severity"?');
-    expect(() => parseConfig('layers:\n  - path: x\n    descripton: y\n'))
-      .toThrow('unknown key "descripton" in layers[0]; did you mean "description"?');
+    expect(() => parseConfig('layers:\n  - path: x\n    responsibilty: y\n'))
+      .toThrow('unknown key "responsibilty" in layers[0]; did you mean "responsibility"?');
+    expect(() => parseConfig('layers:\n  - path: x\n    description: y\n'))
+      .toThrow('unknown key "description" in layers[0]; it is now called "responsibility"');
     expect(() => parseConfig('layers:\n  - siblings:\n      - path: x\n        pth: y\n'))
       .toThrow('unknown key "pth" in layers[0].siblings[0]; did you mean "path"?');
   });
@@ -97,7 +99,7 @@ cycles: error
     expect(shipped.additionalProperties).toBe(false);
     expect(shipped.properties.rules.items.anyOf).toEqual([{ required: ['deny'] }, { required: ['allow'] }]);
     expect(shipped.properties.layers.items.oneOf).toEqual([
-      { required: ['path'] }, { required: ['siblings'], not: { required: ['description'] } },
+      { required: ['path'] }, { required: ['siblings'], not: { required: ['responsibility'] } },
     ]);
   });
 });

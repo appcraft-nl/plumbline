@@ -16,16 +16,16 @@ const path = z.string({ error: 'must be a path or glob' });
 const paths = z.union([path, z.array(path)], { error: 'must be a path or a list of paths' });
 const severity = z.enum(['error', 'warn'], { error: 'must be error or warn' });
 
-const description = z.string({ error: 'must be text' }).optional().describe('What belongs in this path, for people and coding agents.');
+const responsibility = z.string({ error: 'must be text' }).optional().describe('What the path is responsible for: what belongs in it, for people and coding agents.');
 const layerPath = z.strictObject({
   path: path.describe('A folder or file path, or a glob over paths (packages/lang-*); covers everything below it.'),
-  description,
+  responsibility,
 }, { error: 'must be a mapping with "path"' });
 // A layer is one path, or siblings: paths in the same layer that must not depend on each other. `path` and `siblings`
 // exclude each other, checked in code and stated in the JSON Schema.
 const layer = z.strictObject({
   path: layerPath.shape.path.optional(),
-  description,
+  responsibility,
   siblings: z.array(layerPath, { error: 'must be a list of mappings with "path"' })
     .min(1, { error: 'must list at least one path' }).optional()
     .describe('Paths in this layer that must not depend on each other, each a mapping with "path".'),
@@ -62,12 +62,15 @@ export function architectureJsonSchema(): Record<string, unknown> {
     override: ({ zodSchema, jsonSchema }) => {
       // A rule needs deny or allow: checked in code, stated here so editors flag it too.
       if (zodSchema === rule) jsonSchema.anyOf = [{ required: ['deny'] }, { required: ['allow'] }];
-      // A layer has a path or siblings; a description belongs with a path, so siblings each have their own.
-      if (zodSchema === layer) jsonSchema.oneOf = [{ required: ['path'] }, { required: ['siblings'], not: { required: ['description'] } }];
+      // A layer has a path or siblings; a responsibility belongs with a path, so siblings each have their own.
+      if (zodSchema === layer) jsonSchema.oneOf = [{ required: ['path'] }, { required: ['siblings'], not: { required: ['responsibility'] } }];
     },
   });
   return { ...schema, title: 'Plumbline architecture file', $id: SCHEMA_URL };
 }
+
+// Keys of earlier versions that kept their meaning under a new name.
+const RENAMED: Record<string, string> = { description: 'responsibility' };
 
 /** The first problem in `error`, as one sentence naming the field ("rules[0].severity" must be error or warn). */
 export function describeIssue(error: z.ZodError): string {
@@ -75,9 +78,11 @@ export function describeIssue(error: z.ZodError): string {
   const where = issue.path.map((p) => (typeof p === 'number' ? `[${p}]` : `.${String(p)}`)).join('').replace(/^\./, '');
   if (issue.code === 'unrecognized_keys') {
     const key = issue.keys[0]!;
-    const guess = closest(key, Object.keys(schemaAt(issue.path).shape));
+    const known = Object.keys(schemaAt(issue.path).shape);
+    const renamed = Object.hasOwn(RENAMED, key) && known.includes(RENAMED[key]!) ? RENAMED[key] : undefined;
+    const guess = closest(key, known);
     return `unknown key "${key}"${where ? ` in ${where}` : ''}; `
-      + (guess ? `did you mean "${guess}"?` : 'if a newer Plumbline added it, upgrade Plumbline');
+      + (renamed ? `it is now called "${renamed}"` : guess ? `did you mean "${guess}"?` : 'if a newer Plumbline added it, upgrade Plumbline');
   }
   return where ? `"${where}" ${issue.message}` : issue.message;
 }

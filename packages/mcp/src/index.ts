@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
-  buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, explainCycle, findCycles, findLookalikes, formatEdge, normalizeTarget,
+  architectureLayers, buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, explainCycle, findCycles, findLookalikes, formatEdge, normalizeTarget,
   describePassedOn, markOrigin, originAdvice, ruleHints, type Changes, type Project, type Violation,
 } from '@plumbline/core';
 import { z } from 'zod';
@@ -68,7 +68,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       const graph = buildModuleGraph(project);
       return text({
         configFile: c.path ?? null,
-        layers: c.layers.map((paths, i) => ({ layer: i + 1, paths: paths.map((path) => ({ path, ...c.pathInfo[path] })) })),
+        layers: architectureLayers(c),
         layerRule: c.layers.length ? 'A path covers everything below it. Dependencies between layered paths must point to a lower layer.' : undefined,
         rules: c.rules,
         cycles: c.cycles,

@@ -31,8 +31,8 @@
             "type": "string",
             "description": "A folder or file path, or a glob over paths (packages/lang-*); covers everything below it."
           },
-          "description": {
-            "description": "What belongs in this path, for people and coding agents.",
+          "responsibility": {
+            "description": "What the path is responsible for: what belongs in it, for people and coding agents.",
             "type": "string"
           },
           "siblings": {
@@ -46,8 +46,8 @@
                   "type": "string",
                   "description": "A folder or file path, or a glob over paths (packages/lang-*); covers everything below it."
                 },
-                "description": {
-                  "description": "What belongs in this path, for people and coding agents.",
+                "responsibility": {
+                  "description": "What the path is responsible for: what belongs in it, for people and coding agents.",
                   "type": "string"
                 }
               },
@@ -71,7 +71,7 @@
             ],
             "not": {
               "required": [
-                "description"
+                "responsibility"
               ]
             }
           }

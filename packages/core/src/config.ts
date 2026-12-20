@@ -23,8 +23,8 @@ export interface Rule {
 
 /** What the architecture file says about a path besides where it sits. */
 export interface PathInfo {
-  /** What belongs in the path, for people and coding agents. */
-  description?: string;
+  /** What the path is responsible for: what belongs in it, for people and coding agents. */
+  responsibility?: string;
 }
 
 export interface PlumblineConfig {
@@ -105,12 +105,12 @@ export function parseConfig(text: string, path?: string): PlumblineConfig {
   cfg.layers = (file.layers ?? []).map((layer, i) => {
     if (layer.path !== undefined && layer.siblings) throw new ConfigError(`"layers[${i}]" needs "path" or "siblings", not both`);
     if (layer.path === undefined && !layer.siblings) throw new ConfigError(`"layers[${i}]" needs "path" or "siblings"`);
-    if (layer.siblings && layer.description !== undefined) {
-      throw new ConfigError(`"layers[${i}].description" belongs with a path: give each of the siblings its own`);
+    if (layer.siblings && layer.responsibility !== undefined) {
+      throw new ConfigError(`"layers[${i}].responsibility" belongs with a path: give each of the siblings its own`);
     }
-    return (layer.siblings ?? [{ path: layer.path!, description: layer.description }]).map((entry) => {
+    return (layer.siblings ?? [{ path: layer.path!, responsibility: layer.responsibility }]).map((entry) => {
       const p = normalizeDir(entry.path);
-      if (entry.description !== undefined) cfg.pathInfo[p] = { description: entry.description };
+      if (entry.responsibility !== undefined) cfg.pathInfo[p] = { responsibility: entry.responsibility };
       return p;
     });
   });

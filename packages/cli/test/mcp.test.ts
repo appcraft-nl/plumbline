@@ -22,14 +22,14 @@ async function connect(project?: Awaited<ReturnType<typeof openProject>>) {
 }
 
 describe('MCP server', () => {
-  it('gives each layer path with its description', async () => {
+  it('gives each layer path with its responsibility', async () => {
     const project = await openProject(shop);
     await project.setConfig(parseConfig('layers:\n  - path: src/ui\n  - siblings:\n      - path: src/app\n      - path: src/domain\n'
-      + '        description: Pure business rules, no I/O.\n'));
+      + '        responsibility: Pure business rules, no I/O.\n'));
     const { call } = await connect(project);
     expect((await call('get_architecture')).layers).toEqual([
       { layer: 1, paths: [{ path: 'src/ui' }] },
-      { layer: 2, paths: [{ path: 'src/app' }, { path: 'src/domain', description: 'Pure business rules, no I/O.' }] },
+      { layer: 2, paths: [{ path: 'src/app' }, { path: 'src/domain', responsibility: 'Pure business rules, no I/O.' }] },
     ]);
   });
 
@@ -54,7 +54,7 @@ describe('MCP server', () => {
     expect(dsm.nodes[0].children[0].path).toBe('src/ui');
     expect(dsm.cells).toContainEqual({ from: 'src/ui', to: 'src/app', weight: 1 });
     expect(dsm.cells).toContainEqual({ from: 'src/ui', to: 'src/domain', weight: 1, violation: 'error' });
-    expect((await call('get_architecture')).layers[0]).toEqual({ layer: 1, paths: [{ path: 'src/ui' }] });
+    expect((await call('get_architecture')).layers[0]).toMatchObject({ layer: 1, paths: [{ path: 'src/ui' }] });
     expect((await call('check_rules', { onlyPath: 'src/ui/App.tsx' })).violations).toHaveLength(1);
     expect((await call('dependencies_of', { target: 'src/ui' })).paths).toEqual(expect.arrayContaining([
       expect.objectContaining({ path: 'src/domain/pricing.ts' }),

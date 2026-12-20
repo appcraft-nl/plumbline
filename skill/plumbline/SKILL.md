@@ -31,7 +31,7 @@ or coupling.
 ## Workflow
 
 1. **Before structural work**, read the layers and rules once (`get_architecture`, or `architecture.yml` itself).
-   A path's `description` says what belongs there: put new code where it fits.
+   A path's `responsibility` says what belongs there: put new code where it fits.
 2. **Before an import into another folder**, ask `can_import` with file or folder paths (the importing file may not exist yet).
    - If the tool blocks the import, follow each violation's `fix`. Put the code at a path that may depend on the target,
      move the shared piece down a layer if it is pure (no I/O, no imports that would have to move with it), or invert

@@ -30,7 +30,7 @@ export function starterConfig(project: Project): string {
     'exclude: []',
     '',
     '# Top to bottom: code may only depend on code in layers below it. Each layer has a path (a folder, a file or',
-    '# a glob, covering everything below it) and optionally a description of what belongs there. A layer of',
+    '# a glob, covering everything below it) and optionally its responsibility: what belongs there. A layer of',
     '# "siblings" lists such paths instead, which must not depend on each other.',
     '# This draft follows the current dependency order; edit it to what you intend.',
     paths.length ? 'layers:' : 'layers: []',

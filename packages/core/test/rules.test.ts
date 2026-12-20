@@ -51,7 +51,8 @@ describe('violation fixes', () => {
 
   it('names the allowed paths for an allow-list rule', () => {
     expect(fixes('src/jobs', 'src/app/internal')).toContain(
-      'Have code in src/domain or src/app/api do what src/jobs needs from src/app/internal, instead of importing src/app/internal from src/jobs directly.',
+      'Have code in src/domain or src/app/api do what src/jobs needs from src/app/internal, instead of importing src/app/internal from src/jobs directly. '
+      + 'Ensure a good layer-boundary fit by refactoring the logic that is now inside "src/jobs" towards "src/domain" or "src/app/api".',
     );
   });
 });
@@ -71,7 +72,12 @@ describe('violation fixes with the imports behind them', () => {
   it('name what is used and the file it comes from', () => {
     const v = rule(checkPair(config, 'src/jobs', 'src/app/internal', [edge('src/jobs/run.ts', 'src/app/internal/queue.ts', ['enqueue', 'drain'])]));
     expect(v!.fix).toBe('src/jobs uses `enqueue`, `drain` from src/app/internal/queue.ts: call them from code in src/domain or src/app/api '
-      + 'that does what src/jobs needs, or move them to src/jobs if only src/jobs needs them.');
+      + 'that does what src/jobs needs, or move them to src/jobs if only src/jobs needs them. Ensure a good layer-boundary fit by '
+      + 'refactoring the logic that is now inside "src/jobs" towards "src/domain" or "src/app/api".');
+  });
+
+  it('leave a deny rule without it: the rule names no path to move towards', () => {
+    expect(fixes('src/ui', 'src/app/internal').at(-1)).not.toContain('layer-boundary fit');
   });
 
   it('name each file, and files whose names are not known', () => {
@@ -147,5 +153,58 @@ describe('a cycle caused by errors', () => {
     expect(cycle.causedBy).toEqual([{ kind: 'layer', from: 'src/domain', to: 'src/app' }]);
     expect(cycle.fix).toBe('Fix the layer violation src/domain → src/app: that breaks the cycle.');
     expect(cycle.avoid[0]).toMatch(/^moving code that does I\/O/);
+  });
+
+  it('describes each path of the cycle once', () => {
+    const described = 'layers:\n  - path: src/app\n    responsibility: Use cases.\n  - path: src/domain\n    responsibility: Business rules.\ncycles: warn\n';
+    const cycle = cycleOf(described, ['src/app', 'src/domain', 2], ['src/domain', 'src/app']);
+    expect(cycle.message).toBe('dependency cycle between src/app (Use cases.), src/domain (Business rules.), '
+      + 'caused by the layer violation src/domain → src/app: fixing that breaks it');
+  });
+});
+
+describe('path responsibilities in messages', () => {
+  const described = parseConfig(`
+layers:
+  - path: src/ui
+    responsibility: Screens and user interaction.
+  - siblings:
+      - path: src/app
+        responsibility: Use cases.
+      - path: src/jobs
+  - path: src/domain
+    responsibility: Business rules.
+rules:
+  - name: UI goes through the application layer
+    from: src/ui
+    allow: [src/app]
+`);
+  const messages = (from: string, to: string) => checkPair(described, from, to).map((v) => v.message);
+
+  it('follows the layer number of each path in a layer violation', () => {
+    expect(messages('src/domain', 'src/app')).toEqual([
+      'src/domain (layer 3: Business rules.) depends on src/app (layer 2: Use cases.), but layers may only depend on layers below them',
+    ]);
+  });
+
+  it('follows each sibling that has one', () => {
+    expect(messages('src/app', 'src/jobs')).toEqual(['src/app (Use cases.) and src/jobs are siblings in layer 2 and must not depend on each other']);
+  });
+
+  it('names the responsibilities to move logic between, where the paths describe them', () => {
+    expect(checkPair(described, 'src/ui', 'src/domain')[0]!.fix).toContain('Ensure a good layer-boundary fit by refactoring the logic '
+      + 'that is now inside "Screens and user interaction" towards "Use cases".');
+  });
+
+  it('finds the responsibility of a path a glob declares', () => {
+    const globbed = parseConfig('layers:\n  - path: src/app\n  - path: src/features/*\n    responsibility: One feature each.\n');
+    expect(checkPair(globbed, 'src/features/cart', 'src/app')[0]!.message)
+      .toBe('src/features/cart (layer 2: One feature each.) depends on src/app (layer 1), but layers may only depend on layers below them');
+  });
+
+  it('follows each path in a rule violation', () => {
+    expect(messages('src/ui', 'src/domain')).toEqual([
+      'src/ui (Screens and user interaction.) depends on src/domain (Business rules.), which breaks the rule "UI goes through the application layer"',
+    ]);
   });
 });

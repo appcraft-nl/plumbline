@@ -1,6 +1,6 @@
 import type { Severity } from './config.js';
 import { buildModuleGraph, cycleBreaks, findCycles, orderPaths, weight, type ModuleGraph } from './graph.js';
-import { layerIndex } from './modules.js';
+import { architectureLayers, layerIndex, responsibilityOf, type ArchitectureLayer } from './modules.js';
 import type { Edge, Project } from './project.js';
 import { checkGraph, findPath, ruleHints, type Violation } from './rules.js';
 
@@ -10,6 +10,8 @@ export interface DsmNode {
   files: number;
   children: DsmNode[];
   layer?: number;
+  /** What the architecture file says this path is responsible for, when it declares the path with one. */
+  responsibility?: string;
   cyclic?: boolean;
 }
 
@@ -40,6 +42,8 @@ export interface Dsm {
   cycles: string[][];
   violations: Violation[];
   hints: string[];
+  /** The architecture's layers, top to bottom, with what each path is responsible for. */
+  layers: ArchitectureLayer[];
   stats: { files: number; folders: number; dependencies: number; externalImports: number; errors: number; warnings: number };
 }
 
@@ -62,6 +66,8 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
         const index = layerIndex(project.config, path);
         node = { path, kind: i === parts.length - 1 ? 'file' : 'folder', files: 0, children: [] };
         if (index >= 0) node.layer = index + 1;
+        const responsibility = responsibilityOf(project.config, path);
+        if (responsibility !== undefined) node.responsibility = responsibility;
         nodes.set(path, node);
         parent.children.push(node);
       }
@@ -148,6 +154,7 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
     cycles: findCycles(graph),
     violations,
     hints: ruleHints(graph, project.config),
+    layers: architectureLayers(project.config),
     stats: {
       files: project.files.size, folders: nodes.size - project.files.size - 1, dependencies, externalImports,
       errors: violations.filter((v) => v.severity === 'error').length,

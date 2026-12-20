@@ -5,17 +5,17 @@ exclude: [examples, scripts, vitest.config.ts]
 
 layers:
   - path: packages/vscode
-    description: The VS Code extension; hosts the CLI's project.
+    responsibility: The VS Code extension; hosts the CLI's project.
   - path: packages/cli
-    description: Wires everything together.
+    responsibility: Wires everything together.
   - siblings: # independent adapters and plugins: a new language must be addable without touching anything but its own plugin
       - path: packages/mcp
-        description: The MCP server for coding agents.
+        responsibility: The MCP server for coding agents.
       - path: packages/viz
-        description: The dependency matrix page.
+        responsibility: The dependency matrix page.
       - path: packages/lang-*
-        description: One language plugin each.
+        responsibility: One language plugin each.
   - path: packages/core
-    description: The language-independent engine.
+    responsibility: The language-independent engine.
 
 cycles: error

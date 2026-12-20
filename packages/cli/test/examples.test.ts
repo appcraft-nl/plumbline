@@ -24,10 +24,22 @@ describe('TypeScript example', () => {
     const dsm = buildDsm(p);
     expect(dsm.nodes[0]?.children.map((m) => m.path)).toEqual(['src/ui', 'src/app', 'src/infra', 'src/domain']);
     expect(messages(dsm.violations)).toEqual([
-      'dependency cycle between src/domain, src/infra/db.ts, caused by the layer violation src/domain → src/infra/db.ts: fixing that breaks it',
-      'src/domain (layer 4) depends on src/infra/db.ts (layer 3), but layers may only depend on layers below them',
-      'src/ui depends on src/domain, which breaks the rule "UI goes through the application layer"',
+      'dependency cycle between src/domain (Business rules.), src/infra/db.ts (Storage.), caused by the layer violation src/domain → src/infra/db.ts: fixing that breaks it',
+      'src/domain (layer 4: Business rules.) depends on src/infra/db.ts (layer 3: Storage.), but layers may only depend on layers below them',
+      'src/ui (Screens and user interaction.) depends on src/domain (Business rules.), which breaks the rule "UI goes through the application layer"',
     ]);
+  });
+
+  it('gives the matrix the responsibility of each declared path, and the layers in order', async () => {
+    const dsm = buildDsm(await openProject(example('ts-shop')));
+    const src = dsm.nodes[0]!;
+    const responsibilities = Object.fromEntries(src.children.map((n) => [n.path, n.responsibility]));
+    expect(responsibilities).toEqual({ 'src/ui': 'Screens and user interaction.', 'src/app': 'Use cases; coordinates the domain and the adapters.', 'src/infra': undefined, 'src/domain': 'Business rules.' });
+    expect(src.children.find((n) => n.path === 'src/infra')!.children.map((n) => [n.path, n.responsibility])).toEqual([
+      ['src/infra/db.ts', 'Storage.'], ['src/infra/mailer.js', 'Email.'],
+    ]);
+    expect(dsm.layers[2]).toEqual({ layer: 3, paths: [{ path: 'src/infra/db.ts', responsibility: 'Storage.' }, { path: 'src/infra/mailer.js', responsibility: 'Email.' }] });
+    expect(dsm.layers.map((l) => l.paths.map((p) => p.path))).toEqual([['src/ui'], ['src/app'], ['src/infra/db.ts', 'src/infra/mailer.js'], ['src/domain']]);
   });
 
   it('says a cycle is caused by the layer violation that closes it, and keeps its allowed imports', async () => {
@@ -59,7 +71,7 @@ describe('TypeScript example', () => {
     expect(checkImport(p, 'src/infra/db.ts', 'src/app').wouldCreateCycle).toEqual(['src/infra/db.ts', 'src/app', 'src/infra/db.ts']);
     const siblings = checkImport(p, 'src/infra/mailer.js', 'src/infra/db.ts');
     expect(siblings.allowed).toBe(false);
-    expect(siblings.violations[0]?.message).toBe('src/infra/mailer.js and src/infra/db.ts are siblings in layer 3 and must not depend on each other');
+    expect(siblings.violations[0]?.message).toBe('src/infra/mailer.js (Email.) and src/infra/db.ts (Storage.) are siblings in layer 3 and must not depend on each other');
   });
 
   it('lists dependents', async () => {

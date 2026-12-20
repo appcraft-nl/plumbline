@@ -1,11 +1,16 @@
 # Example: a small layered TypeScript app with three deliberate problems.
 layers:
   - path: src/ui
+    responsibility: Screens and user interaction.
   - path: src/app
+    responsibility: Use cases; coordinates the domain and the adapters.
   - siblings: # adapters, independent of each other
       - path: src/infra/db.ts
+        responsibility: Storage.
       - path: src/infra/mailer.js
+        responsibility: Email.
   - path: src/domain
+    responsibility: Business rules.
 rules:
   - name: UI goes through the application layer
     from: src/ui

@@ -58,7 +58,7 @@ describe('plumbline hook', () => {
 
   it('accepts a path relative to the Claude working folder', () => {
     const reason = claudeEdit('shop/src/infra/db.ts')?.reason;
-    expect(reason).toContain('dependency cycle between src/domain, src/infra/db.ts, caused by the layer violation src/domain → src/infra/db.ts');
+    expect(reason).toContain('dependency cycle between src/domain (Business rules.), src/infra/db.ts (Storage.), caused by the layer violation src/domain → src/infra/db.ts');
     expect(reason).toContain('Keep the cycle\'s other imports: src/infra/db.ts → src/domain (`Order` from src/domain/order.ts) is allowed.');
   });
 

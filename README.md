@@ -221,12 +221,12 @@ exclude: [examples]                   # additional paths or globs to skip
 layers:                              # top to bottom, by path: depend only on layers below
   - path: src/ui
   - path: src/app
-    description: Use cases; wires infrastructure to the domain.   # optional: what belongs in the path
+    responsibility: Use cases; wires infrastructure to the domain.   # optional: what belongs in the path
   - siblings:                        # one layer of paths that must not depend on each other
       - path: src/billing
       - path: src/shipping
   - path: src/domain
-    description: Pure business rules, no I/O.
+    responsibility: Pure business rules, no I/O.
 rules:
   - name: UI goes through the application layer
     from: src/ui                     # path or glob (packages/lang-*)
@@ -244,7 +244,7 @@ each plugin separately. Other files are grouped by their first two folders. Root
 Build output, dot folders and common test files are skipped by default. Each language supplies its own patterns,
 such as `*.test.ts`, `*_test.go`, `test_*.py`, `*Test.java`, `*_spec.rb`, and files under `test/`, `tests/` and
 `spec/`. Cycles between architecture paths warn by default. `check` and MCP `get_architecture` point out rules already covered by layers for the scanned paths.
-MCP `get_architecture` gives each path with its `description`, so agents know what belongs where before they write code.
+MCP `get_architecture` gives each path with its `responsibility`, so agents know what belongs where before they write code.
 
 A file that only re-exports (TypeScript and JavaScript files with nothing but `export … from` statements) is not a
 boundary. Importing it counts as importing what it re-exports, so `src/ui` can't get past the rule above with an

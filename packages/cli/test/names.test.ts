@@ -197,7 +197,7 @@ describe('asking whether an import is allowed', () => {
     expect(check.allowed).toBe(false);
     expect(check.violations).toEqual([expect.objectContaining({ kind: 'rule', from: 'src/ui', to: 'src/domain', edges: [] })]);
     expect(check.violations[0]!.fix).toBe('src/ui uses `formatPrice` from src/domain/pricing.ts: call it from code in src/app that does what '
-      + 'src/ui needs, or move it to src/ui if only src/ui needs it. src/app/checkout.ts only passes it on: importing it there counts as importing src/domain.');
+      + 'src/ui needs, or move it to src/ui if only src/ui needs it. Ensure a good layer-boundary fit by refactoring the logic that is now inside "src/ui" towards "src/app". src/app/checkout.ts only passes it on: importing it there counts as importing src/domain.');
     expect(checkImport(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts', undefined, ['checkout']).allowed).toBe(true);
   });
 

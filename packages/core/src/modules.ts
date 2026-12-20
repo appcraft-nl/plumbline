@@ -45,6 +45,24 @@ function unitFor(pattern: string, parts: string[]): [unit: string, depth: number
   return undefined;
 }
 
+/** What the architecture file says a path is responsible for: declared for the path itself, or for a glob it matches. */
+export function responsibilityOf(config: PlumblineConfig, path: string): string | undefined {
+  if (Object.hasOwn(config.pathInfo, path)) return config.pathInfo[path]!.responsibility;
+  for (const [pattern, info] of Object.entries(config.pathInfo)) if (hasGlob(pattern) && matchGlob(pattern, path)) return info.responsibility;
+  return undefined;
+}
+
+/** A layer as people and agents read it: its number from the top, and its paths with their responsibilities. */
+export interface ArchitectureLayer {
+  layer: number;
+  paths: { path: string; responsibility?: string }[];
+}
+
+/** The layers of the architecture file, top to bottom, as it declares them (globs stay globs). */
+export function architectureLayers(config: PlumblineConfig): ArchitectureLayer[] {
+  return config.layers.map((paths, i) => ({ layer: i + 1, paths: paths.map((path) => ({ path, ...config.pathInfo[path] })) }));
+}
+
 export function layerIndex(config: PlumblineConfig, path: string): number {
   const parts = path.split('/');
   let best = -1;

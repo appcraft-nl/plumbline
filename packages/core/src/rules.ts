@@ -1,7 +1,7 @@
 import type { PlumblineConfig, Rule, Severity } from './config.js';
 import { chooseFix, combine, layerAbove, TECHNIQUES, type Confidence, type FixChoice, type NameFix, type Technique } from './fix-choice.js';
 import { cycleBreaks, findCycles, type ModuleGraph } from './graph.js';
-import { containsPath, covers, layerIndex } from './modules.js';
+import { containsPath, covers, layerIndex, responsibilityOf } from './modules.js';
 import type { Origin } from './changes.js';
 import type { Edge } from './project.js';
 
@@ -255,6 +255,21 @@ function describeChoice(config: PlumblineConfig, from: string, to: string, choic
   return sentences.join(' ');
 }
 
+/**
+ * A path as a message first names it: followed by its layer number when given, and by its responsibility from the
+ * architecture file when it has one, so whoever reads the message knows what belongs there.
+ */
+function mention(config: PlumblineConfig, path: string, layer?: number): string {
+  const responsibility = responsibilityOf(config, path);
+  const notes = [layer === undefined ? undefined : `layer ${layer}`, responsibility].filter(Boolean).join(': ');
+  return notes ? `${path} (${notes})` : path;
+}
+
+/** What a path is responsible for, quoted: as the architecture file states it, without the closing period, or else the path itself. */
+function responsibility(config: PlumblineConfig, path: string): string {
+  return `"${responsibilityOf(config, path)?.replace(/\.$/, '') ?? path}"`;
+}
+
 function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, edges: Edge[], graph?: ModuleGraph): Violation[] {
   const out: Violation[] = [];
   const use = describeUse(edges);
@@ -268,7 +283,7 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
     if (lt < lf) {
       out.push({
         kind: 'layer', severity: 'error', from, to, edges,
-        message: `${from} (layer ${lf + 1}) depends on ${to} (layer ${lt + 1}), but layers may only depend on layers below them`,
+        message: `${mention(config, from, lf + 1)} depends on ${mention(config, to, lt + 1)}, but layers may only depend on layers below them`,
         fix: `Keep ${from} independent of ${to}. `
           + moveOrInvert(config, from, to, edges, `${from}${lower ? ' or a lower layer' : ''}`, 'invert the dependency', choice),
         ...chosen,
@@ -277,7 +292,7 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
     } else {
       out.push({
         kind: 'layer', severity: 'error', from, to, edges,
-        message: `${from} and ${to} are siblings in layer ${lf + 1} and must not depend on each other`,
+        message: `${mention(config, from)} and ${mention(config, to)} are siblings in layer ${lf + 1} and must not depend on each other`,
         fix: choice
           ? `Keep ${from} and ${to} independent. ${describeChoice(config, from, to, choice)}`
           : `Keep ${from} and ${to} independent: move ${use?.text ?? `what ${from} uses from ${to}`} into ${lower ? 'a lower layer' : 'a new layer below them'}, `
@@ -290,9 +305,14 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
   const denyFix = () => use
     ? `${from} uses ${use.text}: reach ${it} through a path the rule permits, or move ${it} out of ${to} to a path ${from} may use.`
     : `Reach what ${from} needs from ${to} through a path the rule permits, or move that code out of ${to} to a path ${from} may use.`;
-  const allowFix = (allowed: string) => use
-    ? `${from} uses ${use.text}: call ${it} from code in ${allowed} that does what ${from} needs, or move ${it} to ${from} if only ${from} needs ${it}.`
-    : `Have code in ${allowed} do what ${from} needs from ${to}, instead of importing ${to} from ${from} directly.`;
+  const allowFix = (allow: string[]) => {
+    const allowed = allow.join(' or ');
+    const fit = `Ensure a good layer-boundary fit by refactoring the logic that is now inside ${responsibility(config, from)} `
+      + `towards ${allow.map((p) => responsibility(config, p)).join(' or ')}.`;
+    return use
+      ? `${from} uses ${use.text}: call ${it} from code in ${allowed} that does what ${from} needs, or move ${it} to ${from} if only ${from} needs ${it}. ${fit}`
+      : `Have code in ${allowed} do what ${from} needs from ${to}, instead of importing ${to} from ${from} directly. ${fit}`;
+  };
   for (const rule of config.rules) {
     if (!covers(rule.from, from)) continue;
     if (forbids(rule, to)) {
@@ -300,8 +320,8 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
       const label = rule.name ?? (denied ? `${rule.from} must not depend on ${rule.deny!.join(', ')}` : `${rule.from} may only depend on ${rule.allow!.join(', ')}`);
       out.push({
         kind: 'rule', severity: rule.severity ?? 'error', from, to, edges, reason: rule.reason,
-        message: `${from} depends on ${to}, which breaks the rule "${label}"`,
-        fix: denied ? denyFix() : allowFix(rule.allow!.join(' or ')),
+        message: `${mention(config, from)} depends on ${mention(config, to)}, which breaks the rule "${label}"`,
+        fix: denied ? denyFix() : allowFix(rule.allow!),
         avoid: avoidDodges(config, edges, denied ? undefined : rule.allow!.join(' or ')),
       });
     }
@@ -353,7 +373,7 @@ export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violati
       const chosen = choices.every((c) => c !== undefined) ? combine(choices) : {};
       out.push({
         ...base,
-        message: `dependency cycle between ${cycle.join(', ')}; remove ${remove} to break it`,
+        message: `dependency cycle between ${cycle.map((p) => mention(config, p)).join(', ')}; remove ${remove} to break it`,
         fix: breakAt.map((b, i) => `Remove ${b.from} → ${b.to}. `
           + moveOrInvert(config, b.from, b.to, b.edges, `${b.from} or a path both may depend on`, 'invert it', choices[i])).join(' '),
         ...chosen,
@@ -399,7 +419,7 @@ function causedCycle(config: PlumblineConfig, cycle: string[], breakAt: CycleBre
   const those = allowed.length === 1 ? 'that import is' : 'those imports are';
   const froms = joinAnd([...new Set(allowed.map((d) => d.from))]);
   return {
-    message: `dependency cycle between ${cycle.join(', ')}, caused by ${named}: fixing ${causes.length === 1 ? 'that' : 'them'} breaks it`,
+    message: `dependency cycle between ${cycle.map((p) => mention(config, p)).join(', ')}, caused by ${named}: fixing ${causes.length === 1 ? 'that' : 'them'} breaks it`,
     causedBy: refs,
     fix: `Fix ${named}: that breaks the cycle.${keep}`,
     avoid: [

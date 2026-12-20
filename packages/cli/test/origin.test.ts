@@ -49,7 +49,7 @@ describe('introduced and existing violations', () => {
       ['layer', 'existing', undefined], ['rule', 'introduced', ['src/ui/Summary.tsx:1']], ['cycle', 'existing', undefined],
     ]);
     const text = spawnSync(process.execPath, [bin, 'check'], { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }).stdout;
-    expect(text).toContain('error src/ui depends on src/domain, which breaks the rule "UI goes through the application layer" (introduced)');
+    expect(text).toContain('error src/ui (Screens and user interaction.) depends on src/domain (Business rules.), which breaks the rule "UI goes through the application layer" (introduced)');
     expect(text).toContain('Fix the violations marked introduced, and in them only the imports the change added.');
     expect(json.advice).toMatch(/^Fix the violations marked introduced, and in them only the imports in introducedImports\./);
   });
@@ -82,7 +82,7 @@ describe('introduced and existing violations', () => {
     const event = { cwd: dir, tool_name: 'Edit', tool_input: { file_path: join(dir, 'src/domain/order.ts') } };
     const r = spawnSync(process.execPath, [bin, 'hook', '-C', dir], { input: JSON.stringify(event), encoding: 'utf8' });
     const reason: string = JSON.parse(r.stdout).reason;
-    expect(reason).toContain('- [error, existing] src/domain (layer 4) depends on src/infra');
+    expect(reason).toContain('- [error, existing] src/domain (layer 4: Business rules.) depends on src/infra');
     expect(reason).toContain('- [warn, existing] dependency cycle');
     expect(reason).toContain('Every violation was there at the last commit: report them and leave them as they are unless the user asks');
   });
