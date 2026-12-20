@@ -1,4 +1,4 @@
-// The README and the skill describe every technique a fix can use, so agents and people know what each one means.
+// The architecture reference and the skill describe the fix techniques for people and agents.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,9 +9,9 @@ const read = (path: string) => readFileSync(join(repo, path), 'utf8');
 
 describe('the docs', () => {
   it('explain each technique a fix can use, and the io key', () => {
-    const readme = read('README.md');
-    for (const technique of TECHNIQUES) expect(readme, technique).toContain(`| \`${technique}\` |`);
-    expect(readme).toMatch(/^io: .*# optional/m);
+    const architecture = read('docs/architecture.md');
+    for (const technique of TECHNIQUES) expect(architecture, technique).toContain(`| \`${technique}\` |`);
+    expect(architecture).toMatch(/^io: .*# optional/m);
   });
 
   it('tell the skill to start the fix from its technique and to ask about a design decision', () => {

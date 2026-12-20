@@ -80,7 +80,7 @@ moving code that does I/O down a layer drags the I/O with it, so it is inverted 
 ## How Plumbline chooses
 For each layer, sibling or rule violation, and for each import that breaks a cycle, Plumbline picks one technique
 from these signals and states it in the violation's `fix`, with a `technique` and a `confidence` in `check --json`
-and the MCP `check_rules` tool. The table and the exact rules are in the README, in the `architecture.yml` section.
+and the MCP `check_rules` tool. The table and the exact rules are in the [architecture configuration reference](architecture.md).
 The code is in `packages/core/src/signals.ts` (the signals) and `packages/core/src/fix-choice.ts` (the choice).
 
 `examples/ts-refactor` has one planted case per signal, with the expected fix in
