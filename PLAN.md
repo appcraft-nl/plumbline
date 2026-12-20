@@ -120,7 +120,20 @@ above also skips adapter layers (`infra`, `adapters`), since use cases and wirin
   - Better, not decisively: 3 runs a scenario and `auto` routing are noisy. design is 0/3 on both sides: the prompt
     says "Fix the architecture violations" and Copilot runs with --no-ask-user, so it tests whether an agent defies
     its prompt more than the fix text.
-- [ ] Decide whether case split accepts demote + invert (two before runs did that and fixed every error).
-- [ ] Rework the design scenario's prompt (e.g. "Plumbline reports violations between src/notes and src/calendar:
-  deal with them"), then run 5+ runs a scenario with one fixed model before deciding on more signals.
 - [x] README: say that "a layer above both" skips adapter and glob-only layers.
+
+## Phase 6: open decisions
+- [ ] The split answer key: accept demote + invert as well. Two old-text runs demoted the card helpers to src/shared
+  and made `checkout` take the payment method as a parameter, which fixed every error of the case; the key accepts
+  only split or move, so they scored wrong. Recommended: add `demote` and `invert` to the case's `alternatives` in
+  scripts/ts-refactor-key.mjs, regenerate the key, rescore with `--rescore --record` (both sides: the before side from
+  a worktree of 7cd3273 with `--history`), since a new key means a new fixture hash.
+- [ ] The design scenario's prompt: "Fix the architecture violations" makes every agent change code, and with
+  --no-ask-user it can't ask. A neutral prompt tests the fix text instead, e.g. "Plumbline reports violations between
+  src/notes and src/calendar: deal with them." Recommended: change it in scripts/eval-fixes.mjs; the judge hash
+  changes, so earlier design results aren't comparable.
+- [ ] A decisive eval: 5+ runs a scenario with one fixed model on both sides instead of `auto` (about 60+ Copilot
+  runs). This settles phase 4's stop condition: build more signals only if the new text does clearly better.
+- [ ] One format for answer keys: examples/ts-shop.REFACTORS.md (Markdown, from another session) and
+  examples/ts-refactor.expected.json (JSON, read by ts-refactor.test.ts and the eval). Recommended: JSON for both,
+  so tests and the eval can read either; the Markdown can stay as the human explanation or be generated from it.
