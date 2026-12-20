@@ -10,12 +10,18 @@ A path after `check` limits the report to violations involving that file or fold
    each with:
    - **Problem**: which rule or layer order it breaks, and the rule's `reason` when it has one.
    - **Evidence**: the offending imports as `file:line`. For a cycle, give its `loop` and only the `breakAt` imports.
-   - **Fix**: start from the violation's `fix`. Make it concrete by reading the importing and imported code: name the
-     function, type or constant to move and its destination, or the interface to declare, who implements it and who
-     passes it in. Propose moving code down only when it is pure: code that does I/O (logging, persistence, network)
-     is inverted, not moved.
-     When the fix is unclear or a deliberate design choice, say so rather than guessing. Never propose what its
-     `avoid` list names (a re-export or copy in an allowed path, an edit of `architecture.yml`).
+   - **Fix**: when the violation has a `technique`, Plumbline chose it from the code: begin the fix with it
+     (`move-types`, `move`, `demote`, `invert`, `escalate` or `split`) and follow its `fix`, which names the names,
+     files and destination. Don't swap it for another technique. Make it concrete by reading the code: the interface
+     to declare, who implements it and who passes it in. When `confidence` is `low`, do the check the `fix` names
+     before proposing it.
+     When the `technique` is `design-decision` (`confidence` `none`), propose no fix: say it is a design decision,
+     give the reason from its `fix`, and ask the user how the two paths should depend on each other. Never propose a
+     merge of the two.
+     Without a `technique` there were no imports to go by: start from the `fix` and read the importing and imported
+     code. Move code down only when it is pure: code that does I/O (logging, persistence, network) is inverted, not
+     moved. When that is unclear or a deliberate design choice, say so rather than guessing.
+     Never propose what its `avoid` list names (a re-export or copy in an allowed path, an edit of `architecture.yml`).
    - **Origin**, when marked: `introduced` (uncommitted changes added it, with the imports in `introducedImports`)
      or `existing` (there at the last commit; it may be deliberate, so it is for the user to decide).
    A cycle with `causedBy` gets no section or fix of its own: report it in the section of the error it names, as

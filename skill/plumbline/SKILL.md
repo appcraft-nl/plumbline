@@ -44,6 +44,8 @@ or coupling.
 4. **After editing**, run `check_rules` (a hook may already report violations after each edit). Fix violations
    marked `origin: "introduced"`, and only their `introducedImports`; report those marked `existing` and never fix them
    unasked, however easy. Without a mark (no Git history to compare with), fix only what your own edits added.
+   A violation with a `technique` says how to fix it: do what its `fix` says, with that technique. A `design-decision`
+   is the user's to make: ask instead of changing code.
    Treat `lookalikes` from your change like violations: call the original from code in an allowed path, don't copy it.
 
 Both Codex and Claude Code can run the built-in `plumbline hook` command as a `PostToolUse` hook with an

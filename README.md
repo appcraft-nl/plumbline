@@ -234,6 +234,7 @@ rules:
     severity: error                  # or warn
     reason: Screens must not reach into persistence directly.
 cycles: warn                         # optional, defaults to warn; also accepts error or off
+io: ['@acme/*', kafkajs]             # optional: packages that do I/O, besides those Plumbline knows
 ```
 
 Plumbline checks dependencies between architecture paths. A path covers everything below it, and each file belongs
@@ -257,10 +258,34 @@ switch to turn it off.
 
 Each violation's fix names what is used and from where (`` `formatPrice` from src/domain/pricing.ts ``), and its
 `avoid` list says what is not a fix: re-exporting or copying it into an allowed path, editing `architecture.yml`, or
-importing the same file under another specifier. For a dependency on a higher layer or a cycle, the fix moves the code
-down only if it is pure (no I/O, and no imports that would have to move with it); otherwise it inverts the dependency:
-the lower path declares what it needs, the higher one implements it, and a layer above both passes it in. Moving code
-that does I/O down is on the `avoid` list. A cycle that only layer or rule errors close (every import to remove breaks
+importing the same file under another specifier. For a dependency on a higher layer or a sibling, and for each import
+that breaks a cycle, Plumbline chooses the fix from the code instead of leaving it to the agent: per name that crosses
+the dependency, it looks at whether the name is a type or a value, which files use it (its own file too), what its
+file imports, and whether that file reaches I/O within two imports (a Node built-in such as `fs`, a common database,
+HTTP or mail client, a package listed under `io`, or, as weaker evidence, a file in an `infra` or `adapters` folder).
+The first technique that fits wins:
+
+| Technique | When | What the fix says |
+| --- | --- | --- |
+| `move-types` | the name is a type (an interface, a type alias, or a class imported only with `import type`) | move it into the importer, or into a path both may depend on when its own side uses it too; for a class, declare the interface the importer needs |
+| `invert` | the name's file reaches I/O | declare what the importer needs there, implement it in the imported path, and pass it in from a layer above both |
+| `move` | a pure value only the importer uses, whose file imports nothing else of its path | move it into the importer |
+| `demote` | the same, but other files use it too | move it into a path both may depend on |
+| `escalate` | its file imports from both sides, so it cannot move into the importer | move the importer's code that uses it into a layer above both |
+| `split` | its file needs a few files of its path (at most half of it) that do no I/O | move those files out of the path into one both may depend on |
+| `design-decision` | none of these, or the two paths import each other heavily (5 imports or more each way) | no fix: ask the user how the two should depend on each other, and never merge them |
+
+"A layer above both" is the nearest layer above the two paths that names folders and holds no adapters: layers of only
+globs (`src/domain/*`) and `infra` or `adapters` folders are skipped, since use cases and wiring don't belong there.
+"A path both may depend on" is the importer when the imported path is above it, else the nearest layer below both that
+names folders.
+
+Violations in `check --json` and MCP `check_rules` carry the `technique` and a `confidence`: `high` when the code
+settles it, `low` when it rests on weaker signals (the fix then says what to check first), `none` for a design
+decision. Several names on one dependency each get their own sentence, and the violation the technique that needs
+most. Without imports to go by (`can_import` before the import exists), the fix moves the code down only if it is pure
+(no I/O, and no imports that would have to move with it) and inverts the dependency otherwise. Moving code that does
+I/O down is on the `avoid` list. A cycle that only layer or rule errors close (every import to remove breaks
 one) is *caused by* them: its message and `causedBy` name those errors, its fix is theirs, and it names the cycle's
 other imports as allowed, so that cutting or copying around them is on the `avoid` list. The error says its import
 closes the cycle too. The cycle still warns. A copy is caught as a *look-alike*, a warning: a path imports a name
@@ -331,7 +356,9 @@ examples/           ts-shop, js-shop, python-shop, go-shop, java-shop, csharp-sh
 
 Tree-sitter sees syntax only: dependency injection, reflection and string-built imports are invisible. Outside
 TypeScript and JavaScript, re-exports through barrel files count as a dependency on the barrel. Imports that cannot be resolved to scanned
-project files are counted as external, including missing imports and third-party packages. Per language:
+project files are counted as external, including missing imports and third-party packages. The fix chosen for a
+violation finds I/O by imports, so globals such as `fetch`, `console` or a clock are not seen; types and the names a
+file uses itself are known for TypeScript and JavaScript only, and other languages are judged by file. Per language:
 
 - **Go**: a package import resolves to the scanned source files in that package.
 - **Java**: an import resolves to the file named after the type. Types used from their own package need no import,
