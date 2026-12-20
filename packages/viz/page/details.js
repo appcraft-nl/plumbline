@@ -105,6 +105,16 @@
         (breaks.length ? ' It can stay: remove ' + breaks.join(' and ') + ' to break the cycle.' : '') + '</p>';
     }
 
+    /**
+     * Violations as links to their own details, as the sidebar lists them. @param {Violation[]} violations
+     */
+    function violationLinks(violations) {
+      const all = page.state().dsm.violations;
+      return '<h3>Violations</h3>' + (violations.length ? '<ul class="vlist">' + errorsFirst(violations).map(function (v) {
+        return '<li><button type="button" data-violation="' + all.indexOf(v) + '">' + violationLabel(v) + '</button></li>';
+      }).join('') + '</ul>' : '<p class="muted">No violations.</p>');
+    }
+
     /** @param {string} path */
     function path(path) {
       const isFolder = page.state().nodes.get(path)?.kind === 'folder';
@@ -147,10 +157,11 @@
     }
 
     /**
-     * What a glob from the layers is for and matches, each match a link to its own dependencies, and the imports of all
-     * its matches; null when the layers do not declare it. @param {string} pattern @param {string[]} matches
+     * What a glob from the layers is for and matches, each match a link to its own dependencies; the violations in its
+     * matches, errors first, each a link to its own details; and the imports of all its matches. Null when the layers
+     * do not declare it. @param {string} pattern @param {string[]} matches @param {Violation[]} violations
      */
-    function glob(pattern, matches) {
+    function glob(pattern, matches, violations) {
       const declared = page.state().dsm.layers.flatMap(function (l) { return l.paths; }).find(function (p) { return p.path === pattern; });
       if (!declared) return null;
       const links = matches.map(function (path) {
@@ -165,7 +176,7 @@
       return '<h2>Details</h2><p><b>' + esc(pattern) + '</b></p>' +
         (declared.responsibility ? '<p class="responsibility">' + esc(declared.responsibility) + '</p>' : '') +
         '<p>' + (links.length ? 'Matches ' + links.join(', ') : 'Matches no paths yet.') + '</p>' +
-        (links.length ? dependencyLists(split, 'these paths') +
+        (links.length ? violationLinks(violations) + dependencyLists(split, 'these paths') +
           (split.between.length ? '<h3>Between matches</h3>' + edgeList(split.between) : '') : '');
     }
 

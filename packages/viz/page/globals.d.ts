@@ -24,7 +24,7 @@ declare global {
     /** `hasImports`: the pair has imports, so its uses are worth counting. */
     pair(from: string, to: string): { html: string; hasImports: boolean };
     /** Null when the layers do not declare the glob. */
-    glob(pattern: string, matches: string[]): string | null;
+    glob(pattern: string, matches: string[], violations: Violation[]): string | null;
     violation(v: Violation): string;
     violationLabel(v: Violation): string;
     errorsFirst(list: Violation[]): Violation[];

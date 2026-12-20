@@ -335,9 +335,7 @@
     const last = Math.max(1, dsm.layers.length - 1);
     $('layers').innerHTML = dsm.layers.map(function (l, i) {
       const boxes = l.paths.map(function (p) {
-        const found = dsm.violations.filter(function (v) {
-          return (v.cycle ?? [v.from]).some(function (path) { return covers(p.path, path); });
-        });
+        const found = violationsCovered(p.path);
         const direct = found.filter(function (v) { return v.kind !== 'cycle'; });
         const cycles = found.length - direct.length;
         const errors = direct.filter(function (v) { return v.severity === 'error'; }).length;
@@ -359,6 +357,13 @@
       return '<li class="layer-row' + (siblings ? ' siblings' : '') + '" title="Layer ' + l.layer + '" style="--tint:' + Math.round(6 + 22 * i / last) + '%">' +
         '<div class="layer-boxes">' + boxes + (siblings ? '<span class="sibling-note">Independent of each other</span>' : '') + '</div></li>';
     }).join('');
+  }
+
+  /** The violations in the paths a declared path or glob covers: its own, and the cycles through any of them. @param {string} pattern */
+  function violationsCovered(pattern) {
+    return dsm.violations.filter(function (v) {
+      return (v.cycle ?? [v.from]).some(function (path) { return covers(pattern, path); });
+    });
   }
 
   /** @param {string} pattern */
@@ -456,7 +461,7 @@
   /** Marks the rows and columns of what a glob from the layers matches, and says in Details what that is. @param {string} pattern */
   function showGlob(pattern) {
     const matches = globMatches(pattern);
-    const html = details.glob(pattern, matches);
+    const html = details.glob(pattern, matches, violationsCovered(pattern));
     clearSelectionHighlight();
     if (html === null) {
       selected = null;
@@ -583,6 +588,13 @@
     }
   });
   detail.addEventListener('click', function (e) {
+    const violation = closest(e, 'button[data-violation]');
+    if (violation) {
+      showViolation(Number(violation.dataset.violation));
+      matrix.querySelector('td.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      detail.querySelector('h2')?.focus();
+      return;
+    }
     const pair = closest(e, 'button[data-from]');
     if (pair) {
       showPair(decodeURIComponent(pair.dataset.from || ''), decodeURIComponent(pair.dataset.to || ''));

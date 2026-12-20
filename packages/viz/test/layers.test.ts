@@ -79,7 +79,7 @@ describe('the layer diagram', () => {
     expect(matrix.textContent).toContain('domain.ts'); // nothing is filtered out
     expect(rows()).toEqual(['cart', 'shop']); // the folder above is opened, and each match marked
     expect(marked('sel-col', 'thead th')).toBe(2);
-    expect(detail.textContent).toMatch(/^Details\s*features\/\*\s*One feature each\.\s*Matches features\/cart, features\/shop\s*Imports\s*No imports\.\s*Imported by\s*No files import these paths\.$/);
+    expect(detail.textContent).toMatch(/^Details\s*features\/\*\s*One feature each\.\s*Matches features\/cart, features\/shop\s*Violations\s*warnlayer features\/cart\s*warncycle domain\.ts\s*Imports\s*No imports\.\s*Imported by\s*No files import these paths\.$/);
     click('#showWeights'); // a re-render keeps the glob marked
     expect(rows()).toEqual(['cart', 'shop']);
     expect(detail.textContent).toContain('Matches features/cart');
@@ -103,5 +103,22 @@ describe('the layer diagram', () => {
     const text = detail.textContent!;
     expect(text).toContain('Matches features/cart, features/shop');
     expect(text).toMatch(/Imports\s*features\/cart\/a\.ts:2\s*→\s*domain\.ts\s*Imported by\s*ui\/App\.tsx:4\s*→\s*features\/shop\/b\.ts\s*Between matches\s*features\/cart\/a\.ts:9/);
+  });
+
+  it('lists the errors and cycles of a glob, as its box counts them, each opening its own details', () => {
+    const { click, detail } = renderPage(layered);
+    click('#layers .layer-box[data-layer-path="features%2F*"]');
+    const listed = [...detail.querySelectorAll('button[data-violation]')].map((b) => b.textContent);
+    expect(listed).toEqual(['warnlayer features/cart', 'warncycle domain.ts']); // the cycle runs through features/shop
+    expect(detail.textContent).toMatch(/Matches features\/cart, features\/shop\s*Violations\s*warnlayer features\/cart\s*warncycle domain\.ts\s*Imports/);
+    click('#detail button[data-violation]');
+    expect(detail.textContent).toMatch(/^Details\s*warnlayer features\/cart/);
+  });
+
+  it('says a glob has no violations, where its box shows none', () => {
+    const { click, detail } = renderPage({ ...layered, violations: [] });
+    click('#layers .layer-box[data-layer-path="features%2F*"]');
+    expect(detail.querySelector('h3')!.textContent).toBe('Violations');
+    expect(detail.textContent).toContain('No violations.');
   });
 });
