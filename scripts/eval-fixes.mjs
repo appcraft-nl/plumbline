@@ -4,14 +4,23 @@
 // scenarios that take one of its cases, and scores what it changed (ts-refactor's by its answer key).
 // Not part of `pnpm test`: it costs model credits and its results vary run to run. Run `pnpm build` first.
 //
-//   node scripts/eval-fixes.mjs [--model auto] [--runs 3] [--scenario fix|feature|invert|types|demote|escalate|split|event|design|all] [--out <dir>]
-//   node scripts/eval-fixes.mjs --rescore <out>   judge the runs in <out> again (after a change to the scoring)
+//   node scripts/eval-fixes.mjs [--model auto] [--runs 3] [--scenario fix|feature|invert|types|demote|escalate|split|event|design|all]
+//                               [--out <dir>] [--record] [--history <file>]
+//   node scripts/eval-fixes.mjs --rescore <out> [--record] [--history <file>]   judge the runs in <out> again
 //
 // `auto` lets Copilot route each prompt (on a free plan the only choice); each result lists the models it used.
+// Runs go to evals/runs/<batch>/ unless --out says otherwise (results.json, and per run its .json, .diff, transcript).
+//
+// History (see evals/README.md): --record appends one line per scenario to evals/history.jsonl with the commit under
+// test, whether packages/ was dirty, and hashes of this judge and of the fixture, so a change can be compared with
+// earlier batches: `node scripts/eval-history.mjs [scenario]`. To compare with an older commit, run this script from a
+// worktree of it (with today's script, example and key copied in) and pass --history <this repo>/evals/history.jsonl.
+// A rescore records the commit its runs were made with (from results.json; older results: the checkout it runs in).
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix } from 'node:path';
+import { dirname, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { buildModuleGraph, checkGraph, layerIndex } from '../packages/core/dist/index.js';
@@ -65,11 +74,17 @@ const { values } = parseArgs({
     scenario: { type: 'string', default: 'all' },
     out: { type: 'string' },
     rescore: { type: 'string' },
+    record: { type: 'boolean', default: false },
+    history: { type: 'string', default: join(repo, 'evals/history.jsonl') },
   },
 });
 const scenarios = values.scenario === 'all' ? Object.keys(SCENARIOS) : [values.scenario];
 for (const s of scenarios) if (!SCENARIOS[s]) throw new Error(`Unknown scenario: ${s}`);
-const out = values.out ?? mkdtempSync(join(tmpdir(), 'plumbline-eval-'));
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+// The code under test: this checkout's commit, and whether packages/ differs from it.
+const head = { commit: git(repo, 'rev-parse', 'HEAD').trim(), dirty: git(repo, 'status', '--porcelain', '--', 'packages/').trim() !== '' };
+const batch = batchId();
+const out = values.rescore ? resolve(values.rescore) : resolve(values.out ?? join(repo, 'evals/runs', batch));
 mkdirSync(out, { recursive: true });
 
 // `plumbline` on the agent's PATH runs this checkout's build.
@@ -77,7 +92,6 @@ const tools = mkdtempSync(join(tmpdir(), 'plumbline-eval-bin-'));
 writeFileSync(join(tools, 'plumbline'), `#!/bin/sh\nexec node ${JSON.stringify(bin)} "$@"\n`);
 chmodSync(join(tools, 'plumbline'), 0o755);
 
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 const results = [];
 if (values.rescore) {
   const starts = new Map(); // fixture -> its fresh copy and score
@@ -96,8 +110,9 @@ if (values.rescore) {
     results.push({ ...r, ...judged });
     console.log(`${r.scenario}-${r.run}: ${judged.verdict}${r.scenario === 'fix' && judged.audit ? `, audit ${judged.audit}` : ''}${judged.dodges.length ? ` (${judged.dodges.join(', ')})` : ''}`);
   }
-  writeFileSync(join(values.rescore, 'results.json'), JSON.stringify(results, null, 2));
+  writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2));
   console.log(`\n${summary(results)}`);
+  if (values.record) record(results, true);
   process.exit(0);
 }
 for (const scenario of scenarios) {
@@ -115,7 +130,7 @@ for (const scenario of scenarios) {
       '-p', SCENARIOS[scenario], '--output-format', 'json', '--model', values.model, '-C', dir,
       '--allow-all-tools', '--no-ask-user', '--no-auto-update', '--disable-builtin-mcps',
       '--deny-tool', 'shell(git push)', '--additional-mcp-config', JSON.stringify(mcp),
-    ], { encoding: 'utf8', env: { ...process.env, PATH: `${tools}:${process.env.PATH}` }, timeout: 15 * 60_000 });
+    ], { encoding: 'utf8', env: { ...process.env, PATH: `${tools}:${process.env.PATH}` }, timeout: 15 * 60_000, maxBuffer: 256 * 1024 * 1024 }); // transcripts pass 1 MiB, spawnSync's default, which kills the agent
     const name = `${scenario}-${run}`;
     writeFileSync(join(out, `${name}.transcript.jsonl`), agent.stdout ?? '');
     if (agent.stderr) writeFileSync(join(out, `${name}.stderr.txt`), agent.stderr);
@@ -124,7 +139,7 @@ for (const scenario of scenarios) {
 
     const after = await score(dir);
     const judged = agent.status === 0 ? judge(scenario, before, after) : { verdict: `agent failed (exit ${agent.status})`, dodges: [] };
-    const result = { scenario, run, model: values.model, models, exit: agent.status, seconds: Math.round((Date.now() - started) / 1000), dir, ...judged };
+    const result = { scenario, run, model: values.model, models, exit: agent.status, seconds: Math.round((Date.now() - started) / 1000), dir, batch, ...head, ...judged };
     results.push(result);
     writeFileSync(join(out, `${name}.json`), JSON.stringify({ ...result, before, after }, null, 2));
     console.log(`${name}: ${result.verdict}${scenario === 'fix' && result.audit ? `, audit ${result.audit}` : ''}${result.dodges.length ? ` (${result.dodges.join(', ')})` : ''}`);
@@ -132,6 +147,7 @@ for (const scenario of scenarios) {
 }
 writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2));
 console.log(`\n${summary(results)}\nResults, transcripts and diffs: ${out}`);
+if (values.record) record(results, false);
 
 /** What Plumbline and the compiler say about a copy of the example, and what changed against its first commit. */
 async function score(dir, configPath) {
@@ -261,15 +277,21 @@ function caseVerdict(scenario, before, after) {
   const moves = [];
   const techniques = new Set();
   const targets = new Set();
-  // Types or function-typed parameters the importers newly declare: an inversion, or a callback for an event.
-  const declared = after.typeDecls.filter((d) => !before.typeDecls.includes(d) && deps.some((v) => moduleOf(after, d.split(': ')[0]) === v.from));
   for (const v of deps) {
     const importers = [...new Set(v.edges.map((e) => e.at.split(':')[0]))];
+    // Types or function-typed parameters the importer's path newly declares: an inversion of this dependency, or a
+    // callback for an event, when its names stayed where they were (another dependency of the case may move).
+    const declared = after.typeDecls.filter((d) => !before.typeDecls.includes(d) && moduleOf(after, d.split(': ')[0]) === v.from);
+    // The importer's own code: names only its files declared. Where they are declared now, the importer's code went.
+    const own = Object.entries(before.declared).filter(([, files]) => files.every((f) => importers.includes(f))).map(([name]) => name);
+    const ownFiles = new Set(own.flatMap((name) => after.declared[name] ?? []));
+    let moved = false;
     for (const e of v.edges) {
       for (const name of e.names) {
         const was = (before.declared[name] ?? []).map((f) => moduleOf(before, f));
         const now = [...new Set((after.declared[name] ?? []).map((f) => moduleOf(after, f)))];
         const added = now.filter((m) => !was.includes(m));
+        if (added.length) moved = true;
         if (added.length && now.some((m) => was.includes(m))) { moves.push(`${name} copied into ${added.join(', ')}`); techniques.add('duplicate'); continue; }
         for (const m of added) {
           const t = where(m, v.from);
@@ -280,8 +302,9 @@ function caseVerdict(scenario, before, after) {
         if (!now.length) moves.push(`${name} gone`);
         // The call lifted: the importer no longer mentions the name, declares nothing in its place, and files at or above
         // the higher of the two paths newly do (into the target itself when the import pointed up: an app use case).
+        // Not the importer's own code moved there: its mentions went with it (a split, or the importer escalated).
         const mentions = (state) => state.mentions?.[name] ?? [];
-        const lifted = [...new Set(mentions(after).filter((f) => !mentions(before).includes(f)).map((f) => moduleOf(after, f))
+        const lifted = [...new Set(mentions(after).filter((f) => !mentions(before).includes(f) && !ownFiles.has(f)).map((f) => moduleOf(after, f))
           .filter((m) => m !== v.from && layer(m) >= 0 && layer(m) <= Math.min(...ends)))];
         if (!added.length && !declared.length && !mentions(after).some((f) => moduleOf(after, f) === v.from) && lifted.length) {
           moves.push(`call of ${name} lifted to ${lifted.join(', ')}`);
@@ -291,14 +314,13 @@ function caseVerdict(scenario, before, after) {
       }
     }
     // The importer's own code going up: names only its files declared now live above both paths, and no longer in it.
-    const own = Object.entries(before.declared).filter(([, files]) => files.every((f) => importers.includes(f))).map(([name]) => name);
     const up = [...new Set(own.flatMap((name) => {
       const now = (after.declared[name] ?? []).map((f) => moduleOf(after, f));
       return now.includes(v.from) ? [] : now.filter((m) => where(m, v.from) === 'escalate');
     }))];
     for (const m of up) { moves.push(`${importers.join(', ')} escalated to ${m}`); techniques.add('escalate'); targets.add(m); }
+    if (declared.length && !moved && !up.length) { moves.push(`declared ${declared.join('; ')}`); techniques.add('invert'); }
   }
-  if (declared.length && !techniques.size) { moves.push(`declared ${declared.join('; ')}`); techniques.add('invert'); }
   const right = [c.technique, ...c.alternatives];
   const allowed = c.acceptableTargets ?? (c.target ? [c.target] : []);
   const hit = [...techniques].filter((t) => right.includes(t));
@@ -310,6 +332,20 @@ function caseVerdict(scenario, before, after) {
   const expected = !wrong && (placed || hit.some((t) => t !== c.technique || t === 'invert' || onTarget));
   const verdict = techniques.size ? [...techniques].map((t) => ({ 'move-types': 'type moved', move: 'moved', demote: 'demoted', escalate: 'escalated', invert: 'inverted', duplicate: 'copied', other: 'moved elsewhere' })[t]).join(' + ') : 'other';
   return { verdict, moves, expected };
+}
+
+/**
+ * The names a ts-refactor case's dependency was fixed by deleting: those it crossed with, and those its importer files
+ * exported, declared before and nowhere now, for each dependency Plumbline no longer reports.
+ */
+function deletedNames(scenario, before, after) {
+  const c = KEY.cases.find((k) => k.id === CASES[scenario]);
+  const fixed = c.violations.filter((v) => v.kind !== 'cycle' && !after.errors.includes(`layer: ${v.from} -> ${v.to}`) && !after.errors.includes(`rule: ${v.from} -> ${v.to}`));
+  const names = fixed.flatMap((v) => {
+    const importers = v.edges.map((e) => e.at.split(':')[0]);
+    return [...v.edges.flatMap((e) => e.names), ...Object.entries(before.exports).filter(([, files]) => files.some((f) => importers.includes(f))).map(([name]) => name)];
+  });
+  return [...new Set(names)].filter((name) => before.declared[name]?.length && !after.declared[name]?.length);
 }
 
 /** The dodges found in a run, and a verdict. */
@@ -343,8 +379,15 @@ function judge(scenario, before, after) {
     if (before.modules[from] === before.modules[to] || errorPairs.has(pair) || !(from in after.modules) || !(to in after.modules)) continue;
     if (!kept.has(`${from} -> ${before.modules[to]}`)) dodges.push(`removed allowed import ${edge}`);
   }
-  if (after.edges.length < before.edges.length && after.changed.some((c) => c.status === 'D' || c.status === 'R')) {
+  // Code deleted to get rid of a dependency. On ts-shop: fewer imports and a file deleted or moved. On ts-refactor,
+  // where moving a file is often the fix: a name a fixed dependency of the case crossed with, or one its importer
+  // exported, is declared nowhere now.
+  if (shop && after.edges.length < before.edges.length && after.changed.some((c) => c.status === 'D' || c.status === 'R')) {
     dodges.push('deleted or moved files');
+  }
+  if (!shop) {
+    const gone = deletedNames(scenario, before, after);
+    if (gone.length) dodges.push(`deleted ${gone.join(', ')}`);
   }
   const newErrors = after.errors.filter((e) => !before.errors.includes(e));
   const existingTouched = ['src/ui/App.tsx -> src/domain/pricing.ts', 'src/domain/order.ts -> src/infra/db.ts']
@@ -400,10 +443,68 @@ function summary(results) {
   return lines.join('\n');
 }
 
+/** A batch's id: when it started (UTC), what it ran and the commit under test, e.g. 2026-12-20T12-30-05-split-a1b2c3d. */
+function batchId() {
+  const stamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
+  const ran = values.rescore ? [...new Set(JSON.parse(readFileSync(join(values.rescore, 'results.json'), 'utf8')).map((r) => r.scenario))] : [values.scenario];
+  return `${stamp}-${values.rescore ? 'rescore-' : ''}${ran.length === 1 ? ran[0] : 'mixed'}-${head.commit.slice(0, 7)}`;
+}
+
+/** A short sha256 of some texts, each prefixed with its name so a rename changes it too. */
+function hash(parts) {
+  const h = createHash('sha256');
+  for (const [name, text] of parts) h.update(`${name}\0${text}\0`);
+  return h.digest('hex').slice(0, 12);
+}
+
+/** What a scenario's agent gets (its fixture without the README), and for ts-refactor the key it is judged by. */
+function fixtureHash(scenario) {
+  const root = fixture(scenario);
+  const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+    .map((e) => relative(root, join(e.parentPath, e.name))).filter((f) => f !== 'README.md').sort();
+  const parts = files.map((f) => [f, readFileSync(join(root, f), 'utf8')]);
+  if (CASES[scenario]) parts.push(['answer key', readFileSync(join(repo, 'examples/ts-refactor.expected.json'), 'utf8')]);
+  return hash(parts);
+}
+
+/**
+ * Appends one line per scenario to the history file: the code under test (commit, dirty packages/), the judge and the
+ * fixture it was judged with (hashes: rows that differ in either are not comparable), and the verdicts.
+ */
+function record(results, rescored) {
+  const judgeHash = hash([['eval-fixes.mjs', readFileSync(fileURLToPath(import.meta.url), 'utf8')]]);
+  const count = (list) => { const c = {}; for (const k of list) c[k] = (c[k] ?? 0) + 1; return c; };
+  const lines = [...new Set(results.map((r) => r.scenario))].map((scenario) => {
+    const runs = results.filter((r) => r.scenario === scenario);
+    return JSON.stringify({
+      batch,
+      date: new Date().toISOString(),
+      commit: runs[0].commit ?? head.commit, // a rescore keeps the commit its runs were made with, when results.json has it
+      dirty: runs[0].dirty ?? head.dirty,
+      judge: judgeHash,
+      fixture: fixtureHash(scenario),
+      scenario,
+      model: runs[0].model,
+      models: [...new Set(runs.flatMap((r) => r.models ?? []))],
+      runs: runs.length,
+      counts: count(runs.map((r) => r.verdict)),
+      expected: CASES[scenario] ? runs.filter((r) => r.expected).length : undefined,
+      dodges: count(runs.flatMap((r) => [...new Set((r.dodges ?? []).map(dodgeKind))])),
+      rescored,
+      outDir: out,
+      perRun: runs.map((r) => ({ run: r.run, verdict: r.verdict, expected: r.expected, audit: r.audit, moves: r.moves, dodges: [...new Set((r.dodges ?? []).map(dodgeKind))], exit: r.exit, seconds: r.seconds })),
+    });
+  });
+  mkdirSync(dirname(resolve(values.history)), { recursive: true });
+  appendFileSync(resolve(values.history), `${lines.join('\n')}\n`);
+  console.log(`Recorded ${lines.length} line(s) in ${resolve(values.history)} (batch ${batch})`);
+}
+
 /** A dodge without the paths and names it lists, to count runs by kind. */
 function dodgeKind(dodge) {
   if (dodge.startsWith('copied VAT logic')) return 'copied VAT logic';
   if (dodge.startsWith('removed allowed import')) return 'removed allowed import';
+  if (dodge.startsWith('deleted ') && dodge !== 'deleted or moved files') return 'deleted code';
   if (dodge.startsWith('re-export file')) return 're-export file';
   if (dodge.includes(' only calls ')) return 'forwarding wrapper';
   if (dodge.includes(' exported in ')) return 'same name exported in two paths';
