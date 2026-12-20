@@ -1,4 +1,4 @@
-# The bigger plan: architecture guardrails that lead agents to the right fix
+# Principles: architecture guardrails that lead agents to the right fix
 
 What the current work is aiming for. The steps to get there are in the phase plans (`PLAN.md`,
 `PLAN-git-history.md`); this file holds the ideas they share, so each new plan can be checked against them.
