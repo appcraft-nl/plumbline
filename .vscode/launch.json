@@ -12,6 +12,18 @@
       ],
       "outFiles": ["${workspaceFolder}/packages/*/dist/**/*.js"],
       "preLaunchTask": "build"
+    },
+    {
+      "name": "Extension: run on plumbline",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/packages/vscode",
+        "--disable-extensions",
+        "${workspaceFolder}/.vscode/plumbline.code-workspace"
+      ],
+      "outFiles": ["${workspaceFolder}/packages/*/dist/**/*.js"],
+      "preLaunchTask": "build"
     }
   ],
   "inputs": [
@@ -22,6 +34,7 @@
       "options": [
         "js-shop",
         "ts-shop",
+        "ts-refactor",
         "python-shop",
         "go-shop",
         "java-shop",

@@ -1,0 +1,5 @@
+{
+  // Opens this repo in the Extension Development Host. VS Code won't open a folder there that another window already
+  // has open, so "Extension: run on plumbline" opens this workspace file instead of the folder.
+  "folders": [{ "path": ".." }]
+}
