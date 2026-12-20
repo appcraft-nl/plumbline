@@ -15,7 +15,7 @@
     "dist",
     "page"
   ],
-  "license": "UNLICENSED",
+  "license": "MIT",
   "dependencies": {
     "@plumbline/core": "workspace:*"
   }

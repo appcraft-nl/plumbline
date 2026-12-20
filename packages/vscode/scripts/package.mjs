@@ -22,7 +22,7 @@ const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: 'inherit' 
 run('pnpm', ['--filter', name, 'deploy', '--prod', '--legacy', '--config.node-linker=hoisted', '--ignore-scripts', stage], repo);
 pinWorkspaceVersions();
 // --no-pnpm: vsce would find the repo's pnpm workspace above the stage and package the workspace's own node_modules.
-run(process.execPath, [vsce, 'package', '--no-pnpm', '--skip-license', '--ignoreFile', join(here, '.vscodeignore'), '--out', out], stage);
+run(process.execPath, [vsce, 'package', '--no-pnpm', '--ignoreFile', join(here, '.vscodeignore'), '--out', out], stage);
 console.log(out);
 
 // The staged workspace packages still name each other as `workspace:*`, which `npm list` rejects: pin the versions

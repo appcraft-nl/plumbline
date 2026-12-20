@@ -17,7 +17,7 @@
   "files": [
     "dist"
   ],
-  "license": "UNLICENSED",
+  "license": "MIT",
   "dependencies": {
     "@plumbline/core": "workspace:*",
     "@plumbline/lang-csharp": "workspace:*",
