@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import type { ImportRef, LanguagePlugin, ResolveContext } from '@plumbline/core';
-import { namedImports, ownExports } from './names.js';
+import { namedImports, ownExports, ownTypes, ownUses } from './names.js';
 
 const require = createRequire(import.meta.url);
 const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
@@ -132,6 +132,8 @@ export const typescript: LanguagePlugin = {
   },
   toImports: namedImports,
   exports: ownExports,
+  types: ownTypes,
+  localUses: ownUses,
   setup,
   resolve(ref: ImportRef, fromFile: string, ctx: ResolveContext, raw: unknown): string[] {
     const state = raw as State;

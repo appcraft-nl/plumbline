@@ -159,6 +159,20 @@
         "warn",
         "off"
       ]
+    },
+    "io": {
+      "description": "Packages (or globs over package names, such as @acme/*) that do I/O, besides the Node built-ins and common database, HTTP and mail clients Plumbline knows. Code that reaches them is inverted, not moved, to fix a dependency.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
     }
   },
   "additionalProperties": false,

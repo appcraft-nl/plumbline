@@ -30,6 +30,10 @@ export interface ParsedSource {
   passThrough?: boolean;
   /** Names the file defines and exports itself (see `LanguagePlugin.exports`); left out when there are none. */
   exports?: string[];
+  /** Of `exports`, those that are only types (see `LanguagePlugin.types`); left out when there are none. */
+  types?: string[];
+  /** Of `exports`, those the file uses itself (see `LanguagePlugin.localUses`); left out when there are none. */
+  localUses?: string[];
 }
 
 /** Parses source text with the plugin's grammar and returns the imports and declarations it contains. */
@@ -59,7 +63,12 @@ export async function parseSource(plugin: LanguagePlugin, extension: string, sou
         imports.push(...toImports(match, tree.rootNode));
       }
       const exported = plugin.exports?.(tree.rootNode) ?? [];
-      const facts = { ...(plugin.passThrough?.(tree.rootNode) ? { passThrough: true } : {}), ...(exported.length ? { exports: exported } : {}) };
+      const types = plugin.types?.(tree.rootNode) ?? [];
+      const localUses = plugin.localUses?.(tree.rootNode) ?? [];
+      const facts = {
+        ...(plugin.passThrough?.(tree.rootNode) ? { passThrough: true } : {}), ...(exported.length ? { exports: exported } : {}),
+        ...(types.length ? { types } : {}), ...(localUses.length ? { localUses } : {}),
+      };
       if (!plugin.distinctImports) return { imports, declares: [...declares], ...facts };
       const seen = new Set<string>();
       const distinct = imports.filter((ref) => !seen.has(ref.specifier) && !!seen.add(ref.specifier));

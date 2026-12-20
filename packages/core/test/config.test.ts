@@ -7,6 +7,13 @@ describe('config', () => {
     expect(parseConfig('').cycles).toBe('warn');
   });
 
+  it('reads the packages that do I/O, besides the ones Plumbline knows', () => {
+    expect(parseConfig('').io).toEqual([]);
+    expect(parseConfig('io: [\'@acme/*\', kafkajs]\n').io).toEqual(['@acme/*', 'kafkajs']);
+    expect(parseConfig('io: kafkajs\n').io).toEqual(['kafkajs']);
+    expect(() => parseConfig('io: 3\n')).toThrow('"io" must be a package name or a list of them');
+  });
+
   it('parses exclude, layers and rules as paths', () => {
     const c = parseConfig(`
 exclude: [examples/, "**/*.test.ts"]

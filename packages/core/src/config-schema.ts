@@ -49,6 +49,9 @@ export const architectureSchema = z.strictObject({
   rules: z.array(rule, { error: 'must be a list' }).optional().describe('Dependencies to deny or allow between paths.'),
   cycles: z.enum(['error', 'warn', 'off'], { error: 'must be error, warn or off' }).optional()
     .describe('How dependency cycles between paths are reported; defaults to warn.'),
+  io: z.union([z.string(), z.array(z.string())], { error: 'must be a package name or a list of them' }).optional()
+    .describe('Packages (or globs over package names, such as @acme/*) that do I/O, besides the Node built-ins and common database, '
+      + 'HTTP and mail clients Plumbline knows. Code that reaches them is inverted, not moved, to fix a dependency.'),
 }, { error: 'the architecture file must be a mapping' });
 
 export type ArchitectureFile = z.infer<typeof architectureSchema>;

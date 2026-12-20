@@ -12,17 +12,19 @@ export interface ParseCache {
 
 /**
  * The shape of what is cached. Bump it when parsing records something new (2: pass-through files and re-exports;
- * 3: imported and exported names; 4: members used on namespace imports and forwarding functions), so a cache written before is not read as if
- * those facts were absent.
+ * 3: imported and exported names; 4: members used on namespace imports and forwarding functions; 5: type-only names and exports a file uses itself), so a
+ * cache written before is not read as if those facts were absent.
  */
-const VERSION = 4;
+const VERSION = 5;
 
-/** One file's parse result. Declarations, exports and the pass-through flag are left out when empty or false. */
+/** One file's parse result. Declarations, exports, types, local uses and the pass-through flag are left out when empty or false. */
 interface Entry {
   hash: string;
   imports: ImportRef[];
   declares?: string[];
   exports?: string[];
+  types?: string[];
+  localUses?: string[];
   passThrough?: 1;
 }
 
@@ -61,13 +63,15 @@ export class FileParseCache implements ParseCache {
     this.used[path] = entry;
     return {
       imports: entry.imports, declares: entry.declares ?? [], ...(entry.exports ? { exports: entry.exports } : {}),
+      ...(entry.types ? { types: entry.types } : {}), ...(entry.localUses ? { localUses: entry.localUses } : {}),
       ...(entry.passThrough ? { passThrough: true } : {}),
     };
   }
 
-  set(path: string, hash: string, { imports, declares, exports, passThrough }: ParsedSource): void {
+  set(path: string, hash: string, { imports, declares, exports, types, localUses, passThrough }: ParsedSource): void {
     this.used[path] = {
-      hash, imports, ...(declares.length ? { declares } : {}), ...(exports?.length ? { exports } : {}), ...(passThrough ? { passThrough: 1 } : {}),
+      hash, imports, ...(declares.length ? { declares } : {}), ...(exports?.length ? { exports } : {}), ...(types?.length ? { types } : {}),
+      ...(localUses?.length ? { localUses } : {}), ...(passThrough ? { passThrough: 1 } : {}),
     };
     this.changed = true;
   }

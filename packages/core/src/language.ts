@@ -10,6 +10,8 @@ export interface ImportRef {
    * and used by languages that import submodules by name (Python). Plumbline follows names re-exported elsewhere.
    */
   names?: string[];
+  /** Of `names`, those imported for their type only (`import type`, `import { type T }`, `export type … from`). */
+  types?: string[];
   /**
    * Names the importing file exports again of what this import brings in, each with the name it is imported by:
    * `export { a as b } from './x'` and `import { a } from './x'; export { a as b }` both give `[['b', 'a']]`.
@@ -74,6 +76,10 @@ export interface LanguagePlugin {
    * be followed to the file that defines it, and finds files that export the same name (look-alikes).
    */
   exports?(root: SyntaxNode): string[];
+  /** Of `exports`, the names that declare only a type (a TypeScript interface or type alias), not a value. */
+  types?(root: SyntaxNode): string[];
+  /** Of `exports`, the names the file uses itself besides declaring and exporting them. */
+  localUses?(root: SyntaxNode): string[];
   /** Turns one query match into import refs. Defaults to the text of every `@import.source` and `@import.reexport` capture. */
   toImports?(match: QueryMatch, root: SyntaxNode): ImportRef[];
   /**

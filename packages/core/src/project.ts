@@ -19,6 +19,8 @@ export interface Edge {
   reexport?: boolean;
   /** What the import names (see `ImportRef.names`); on a `via` edge, the names as the file at `to` exports them. */
   names?: string[];
+  /** Of `names`, those imported for their type only (see `ImportRef.types`). */
+  types?: string[];
   /** Imported names the importing file exports again (see `ImportRef.reexportAs`). */
   reexportAs?: [exported: string, imported: string][];
   /** Exported functions of the importing file that only call an imported name (see `ImportRef.forwardedAs`). */
@@ -44,6 +46,10 @@ export interface FileFacts {
   passThrough: boolean;
   /** Names the file defines and exports itself (see `LanguagePlugin.exports`); empty when its plugin records none. */
   exports: string[];
+  /** Of `exports`, the names that are only types (see `LanguagePlugin.types`). */
+  types: string[];
+  /** Of `exports`, the names the file uses itself (see `LanguagePlugin.localUses`). */
+  localUses: string[];
   edges: Edge[];
   /** Imports that did not resolve to a project file (packages, stdlib, or broken). */
   external: ImportRef[];
@@ -245,7 +251,8 @@ export class Project {
       const targets = plugin.resolve(ref, f.path, ctx, state).filter((t) => t !== f.path && ctx.files.has(t));
       if (targets.length === 0 && !ref.reference) f.external.push(ref);
       const extra = {
-        ...(ref.reexport ? { reexport: true } : {}), ...(ref.names ? { names: ref.names } : {}), ...(ref.reexportAs ? { reexportAs: ref.reexportAs } : {}),
+        ...(ref.reexport ? { reexport: true } : {}), ...(ref.names ? { names: ref.names } : {}), ...(ref.types ? { types: ref.types } : {}),
+        ...(ref.reexportAs ? { reexportAs: ref.reexportAs } : {}),
         ...(ref.forwardedAs ? { forwardedAs: ref.forwardedAs } : {}),
       };
       for (const to of new Set(targets)) f.edges.push({ from: f.path, to, specifier: ref.specifier, line: ref.line, ...extra });
@@ -278,6 +285,8 @@ export class Project {
       declares: found.declares,
       passThrough: found.passThrough ?? false,
       exports: found.exports ?? [],
+      types: found.types ?? [],
+      localUses: found.localUses ?? [],
       edges: existing?.edges ?? [],
       external: existing?.external ?? [],
     });

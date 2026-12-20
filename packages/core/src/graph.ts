@@ -1,6 +1,6 @@
 import type { PlumblineConfig } from './config.js';
 import { layerIndex } from './modules.js';
-import type { Edge, Project } from './project.js';
+import type { Edge, FileFacts, Project } from './project.js';
 
 /** Module-level dependency graph with the file-level edges behind each module pair. */
 export interface ModuleGraph {
@@ -16,6 +16,8 @@ export interface ModuleGraph {
   forwarded?: Map<string, Map<string, Edge[]>>;
   /** Number of files per module. */
   sizes: Map<string, number>;
+  /** The project's files the graph was built from, for what fixes need to know about names (see `nameSignals`). */
+  files?: ReadonlyMap<string, FileFacts>;
 }
 
 export function buildModuleGraph(project: Project): ModuleGraph {
@@ -36,7 +38,7 @@ export function buildModuleGraph(project: Project): ModuleGraph {
       }
     }
   }
-  return { modules: [...sizes.keys()].sort(), deps, sizes, forwarded };
+  return { modules: [...sizes.keys()].sort(), deps, sizes, forwarded, files: project.files };
 }
 
 function add(map: Map<string, Map<string, Edge[]>>, from: string, to: string, edge: Edge): void {
@@ -79,7 +81,7 @@ export interface NameOrigin {
  * Follows a name a file exports to where it is defined: through `export { a } from`, an import exported again, and
  * `export *` from files that export it. Undefined when the file defines it itself or the name is not found.
  */
-export function nameOrigin(project: Project, file: string, name: string): NameOrigin | undefined {
+export function nameOrigin(project: { files: ReadonlyMap<string, FileFacts> }, file: string, name: string): NameOrigin | undefined {
   const seen = new Set<string>();
   const follow = (path: string, name: string, via: string[]): NameOrigin | undefined => {
     const key = `${path}\0${name}`;
@@ -112,11 +114,14 @@ function namesReexported(project: Project, edge: Edge): Edge[] {
     const origin = nameOrigin(project, edge.to, name);
     if (!origin) continue;
     const key = [origin.file, ...origin.via].join('\0');
+    const types = edge.types?.includes(name) ? [origin.name] : [];
     const known = out.get(key);
-    if (known) known.names = [...known.names!, origin.name];
-    else out.set(key, { ...edge, to: origin.file, names: [origin.name], via: origin.via });
+    if (known) {
+      known.names = [...known.names!, origin.name];
+      if (types.length) known.types = [...(known.types ?? []), ...types];
+    } else out.set(key, { ...edge, to: origin.file, names: [origin.name], via: origin.via, types });
   }
-  return [...out.values()].map(({ reexportAs: _, forwardedAs: __, ...e }) => e);
+  return [...out.values()].map(({ reexportAs: _, forwardedAs: __, types, ...e }) => (types?.length ? { ...e, types } : e));
 }
 
 /** Cell weight: number of distinct import statements from the row module into the column module. */

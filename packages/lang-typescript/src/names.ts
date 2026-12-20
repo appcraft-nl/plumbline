@@ -23,6 +23,9 @@ function clausePairs(clause: SyntaxNode): [exported: string, local: string][] {
   });
 }
 
+/** `import type`, `export type … from`, or a `type` specifier: imported or exported for its type only. */
+const typeOnly = (node: SyntaxNode) => node.children.some((c) => c?.type === 'type');
+
 const sourceless = (stmt: SyntaxNode) => stmt.type === 'export_statement' && !stmt.childForFieldName('source');
 const isDefault = (stmt: SyntaxNode) => stmt.children.some((c) => c?.type === 'default');
 
@@ -218,7 +221,9 @@ export function namedImports(match: QueryMatch, root: SyntaxNode): ImportRef[] {
         return { ...ref, names: ['*'], ...(as ? { reexportAs: [[as, '*']] as [string, string][] } : {}) };
       }
       const pairs = clausePairs(clause);
-      return { ...ref, names: pairs.map(([, local]) => local), reexportAs: pairs };
+      const types = children(clause).filter((s) => s.type === 'export_specifier' && (typeOnly(owner) || typeOnly(s)))
+        .map((s) => s.childForFieldName('name')!.text);
+      return { ...ref, names: pairs.map(([, local]) => local), reexportAs: pairs, ...(types.length ? { types } : {}) };
     }
     const bound = bindings(owner);
     const exported = localExports(root);
@@ -229,8 +234,19 @@ export function namedImports(match: QueryMatch, root: SyntaxNode): ImportRef[] {
       if (imported === '*') return member ? [[as, member]] : [];
       return member ? [] : [[as, imported]];
     }));
-    return { ...ref, names, ...(reexportAs.length ? { reexportAs } : {}), ...(forwardedAs.length ? { forwardedAs } : {}) };
+    const types = importedTypes(owner, names);
+    return {
+      ...ref, names, ...(types.length ? { types } : {}), ...(reexportAs.length ? { reexportAs } : {}), ...(forwardedAs.length ? { forwardedAs } : {}),
+    };
   });
+}
+
+/** Of the names an import statement brings in, those imported for their type only; none for require() and import(). */
+function importedTypes(owner: SyntaxNode, names: string[]): string[] {
+  if (owner.type !== 'import_statement') return [];
+  if (typeOnly(owner)) return names.filter((n) => n !== '*');
+  const named = children(child(owner, 'import_clause')).find((n) => n.type === 'named_imports');
+  return children(named).filter((s) => s.type === 'import_specifier' && typeOnly(s)).map((s) => s.childForFieldName('name')!.text);
 }
 
 /** Local names the file binds by importing them. */
@@ -274,6 +290,53 @@ function commonJsExport(stmt: SyntaxNode): string | undefined {
   if (left?.type !== 'member_expression') return undefined;
   const object = left.childForFieldName('object')!.text;
   return object === 'exports' || object === 'module.exports' ? left.childForFieldName('property')?.text : undefined;
+}
+
+/** Top-level local names by what they declare: types (interfaces, type aliases) and values (everything else). */
+function declaredKinds(root: SyntaxNode): { types: Set<string>; values: Set<string> } {
+  const types = new Set<string>();
+  const values = new Set<string>();
+  for (const stmt of children(root)) {
+    const node = stmt.type === 'export_statement' ? stmt.childForFieldName('declaration') : stmt;
+    if (!node) continue;
+    const kind = node.type === 'interface_declaration' || node.type === 'type_alias_declaration' ? types : values;
+    for (const name of declared(node)) kind.add(name);
+  }
+  return { types, values };
+}
+
+/** Exported names with the local names they export: `export { a as b }` gives b and a, `export const c` gives c and c. */
+function exportedLocals(root: SyntaxNode): [exported: string, local: string][] {
+  const out: [string, string][] = [];
+  for (const stmt of children(root).filter(sourceless)) {
+    const declaration = stmt.childForFieldName('declaration');
+    if (declaration) for (const name of declared(declaration)) out.push([name, name]);
+    const clause = child(stmt, 'export_clause');
+    if (clause) out.push(...clausePairs(clause));
+  }
+  return out;
+}
+
+/** Of the names the file defines and exports itself, those that are only types (an interface or a type alias). */
+export function ownTypes(root: SyntaxNode): string[] {
+  const { types, values } = declaredKinds(root);
+  const own = new Set(ownExports(root));
+  return [...new Set(exportedLocals(root).filter(([as, local]) => own.has(as) && types.has(local) && !values.has(local)).map(([as]) => as))];
+}
+
+const REFERENCES = ['identifier', 'type_identifier', 'shorthand_property_identifier'];
+
+/** Of the names the file defines and exports itself, those it also uses: in its code or its types, not only where it declares or exports them. */
+export function ownUses(root: SyntaxNode): string[] {
+  const used = new Set<string>();
+  for (const node of root.descendantsOfType(REFERENCES)) {
+    const parent = node?.parent;
+    if (!node || !parent || parent.type === 'export_specifier' || parent.type === 'export_statement') continue;
+    if (same(parent.childForFieldName('name'), node) && (DECLARATIONS.has(parent.type) || parent.type === 'variable_declarator')) continue;
+    used.add(node.text);
+  }
+  const own = new Set(ownExports(root));
+  return [...new Set(exportedLocals(root).filter(([as, local]) => own.has(as) && used.has(local)).map(([as]) => as))];
 }
 
 /** Names the file defines and exports itself, in order. */

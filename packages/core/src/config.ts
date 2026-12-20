@@ -40,6 +40,8 @@ export interface PlumblineConfig {
   rules: Rule[];
   /** How dependency cycles between units are reported. */
   cycles: Severity | 'off';
+  /** Packages, or globs over package names, that do I/O besides those Plumbline knows (see `DEFAULT_IO_PACKAGES`). */
+  io: string[];
   /** Absolute path of the file this was loaded from, if any. */
   path?: string;
 }
@@ -55,7 +57,7 @@ export function isSkippedDir(name: string): boolean {
 }
 
 export function defaultConfig(): PlumblineConfig {
-  return { exclude: [], layers: [], pathInfo: {}, rules: [], cycles: 'warn' };
+  return { exclude: [], layers: [], pathInfo: {}, rules: [], cycles: 'warn', io: [] };
 }
 
 export function findConfigFile(root: string): string | undefined {
@@ -124,6 +126,7 @@ export function parseConfig(text: string, path?: string): PlumblineConfig {
     } satisfies Rule;
   });
   cfg.cycles = file.cycles ?? cfg.cycles;
+  cfg.io = asList(file.io);
   return cfg;
 }
 
