@@ -280,6 +280,9 @@ globs (`src/domain/*`) and `infra` or `adapters` folders are skipped, since use 
 "A path both may depend on" is the importer when the imported path is above it, else the nearest layer below both that
 names folders.
 
+For the techniques themselves, what only hides a dependency, and how to choose, see
+[docs/breaking-dependencies.md](docs/breaking-dependencies.md).
+
 Violations in `check --json` and MCP `check_rules` carry the `technique` and a `confidence`: `high` when the code
 settles it, `low` when it rests on weaker signals (the fix then says what to check first), `none` for a design
 decision. Several names on one dependency each get their own sentence, and the violation the technique that needs
