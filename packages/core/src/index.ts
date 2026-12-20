@@ -8,6 +8,7 @@ export * from './project.js';
 export * from './graph.js';
 export * from './rules.js';
 export * from './signals.js';
+export * from './fix-choice.js';
 export * from './dsm.js';
 export * from './paths.js';
 export * from './lookalikes.js';

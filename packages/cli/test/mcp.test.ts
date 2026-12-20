@@ -72,6 +72,13 @@ describe('MCP server', () => {
     }));
   });
 
+  it('says which technique the fix of a violation uses, and how sure it is', async () => {
+    const { call } = await connect();
+    expect((await call('check_rules')).violations).toContainEqual(expect.objectContaining({
+      kind: 'layer', technique: 'invert', confidence: 'high', fix: expect.stringContaining('Invert the dependency on `audit`'),
+    }));
+  });
+
   it('explains which rules are already covered by layers', async () => {
     const project = await openProject(shop);
     await project.setConfig({

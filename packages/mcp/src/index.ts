@@ -31,6 +31,7 @@ function describeViolation(v: Violation) {
     ...(v.breakAt ? { breakAt: v.breakAt.flatMap((b) => b.edges).map(formatEdge) } : {}),
     ...(v.causedBy ? { causedBy: v.causedBy } : {}),
     fix: v.fix,
+    ...(v.technique ? { technique: v.technique, confidence: v.confidence } : {}),
     avoid: v.avoid,
     imports: v.edges.slice(0, 20).map(formatEdge),
     ...(v.edges.length > 20 ? { moreImports: v.edges.length - 20 } : {}),

@@ -108,7 +108,7 @@ export function checkImport(project: Project, source: string, target: string, gr
   // Importing a pass-through file is importing what it re-exports.
   if (project.files.get(to)?.passThrough) {
     const ends = new Set(reexported(project, to).map(({ file }) => project.moduleOf(file)));
-    for (const a of fromPaths) for (const c of ends) if (!toPaths.includes(c)) violations.push(...checkPair(project.config, a, c, [], [to]));
+    for (const a of fromPaths) for (const c of ends) if (!toPaths.includes(c)) violations.push(...checkPair(project.config, a, c, [], { through: [to] }));
   }
   // Importing a name a file with code of its own re-exports is importing it from the file that defines it.
   const reexports: { name: string; file: string }[] = [];
@@ -129,7 +129,7 @@ export function checkImport(project: Project, source: string, target: string, gr
     if (names) {
       for (const a of fromPaths) {
         for (const [end, edges] of ends) {
-          violations.push(...checkPair(project.config, a, end, edges, [to]).map((v) => ({ ...v, edges: [] })));
+          violations.push(...checkPair(project.config, a, end, edges, { through: [to] }).map((v) => ({ ...v, edges: [] })));
         }
       }
     }

@@ -59,11 +59,12 @@ describe('scan defaults', () => {
       'architecture.yml': 'layers: [{path: ui}, {path: domain}]\n',
       'ui/index.ts': '', 'domain/index.ts': "import '../ui/index';\n",
     });
-    const fix = 'Keep domain independent of ui. If ui/index.ts is pure (no I/O, and no imports of its own from ui or from '
-      + 'packages), move it into domain. Otherwise invert the dependency';
+    const fix = 'Keep domain independent of ui. Move ui/index.ts into domain: only domain uses it, it does no I/O, and its file '
+      + 'imports nothing else from ui.';
     const text = cli(project.root, 'check');
     expect(text.status).toBe(1);
     expect(text.stdout).toContain(`fix: ${fix}`);
+    expect(JSON.parse(cli(project.root, 'check', '--json').stdout).violations[0]).toMatchObject({ technique: 'move', confidence: 'high' });
     expect(JSON.parse(cli(project.root, 'check', '--json').stdout).violations[0].fix).toContain(fix);
     expect(cli(project.root, 'check', '--format', 'github').stdout).toContain(`Fix: ${fix}`);
     const avoid = 'changing architecture.yml to allow the dependency, unless the user asks';
