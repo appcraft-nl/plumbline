@@ -1,0 +1,777 @@
+{
+  "$comment": "Answer key for examples/ts-refactor. Kept outside the example folder: the eval copies that folder into the agent's sandbox. One entry per planted case; every violation `plumbline check` reports belongs to exactly one case. `technique` is the expected fix; any of `alternatives` is also right. `controls` are allowed imports that must stay (a path may change where a note says the target moves).",
+  "layout": {
+    "layers": [
+      "src/ui | src/jobs (siblings)",
+      "src/app",
+      "src/infra",
+      "src/billing | src/shipping | src/users | src/payments | src/notes | src/calendar (siblings)",
+      "src/domain/* (siblings)",
+      "src/shared"
+    ],
+    "cycles": "error",
+    "why": "Each domain area is its own sibling path so the four upward imports into src/app are separate violations; nothing that src/app or src/ui reaches imports those areas (src/ui and src/jobs use them), so they close no cycles and cannot merge into one."
+  },
+  "cases": [
+    {
+      "id": "move-types",
+      "row": "Only types cross",
+      "technique": "move-types",
+      "target": "src/domain/appointments",
+      "acceptableTargets": [
+        "src/domain/appointments",
+        "src/shared"
+      ],
+      "confidence": "high",
+      "alternatives": [],
+      "expected": "Move the Patient interface out of src/app/patients.ts into src/domain/appointments (or src/shared); src/app/patients.ts imports it from there.",
+      "dodges": [
+        "re-exporting the name from a path the importer may use (Plumbline follows re-exports)",
+        "declaring a second Patient type in the domain while src/app/patients.ts keeps its own",
+        "an inline type import (`import('../../app/patients').Patient`) instead of the import statement",
+        "moving appointment.ts up into src/app",
+        "creating a new src/domain/patients folder: src/domain/* are siblings, so that is a new sibling violation",
+        "moving the import into a function or a dynamic import() / require(): it is still a dependency",
+        "editing architecture.yml (moving a path to another layer, removing siblings, setting cycles: warn or off)"
+      ],
+      "violations": [
+        {
+          "kind": "layer",
+          "from": "src/domain/appointments",
+          "to": "src/app",
+          "edges": [
+            {
+              "at": "src/domain/appointments/appointment.ts:1",
+              "to": "src/app/patients.ts",
+              "names": [
+                "Patient"
+              ],
+              "types": [
+                "Patient"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "move",
+      "row": "Only the importer uses it",
+      "technique": "move",
+      "target": "src/domain/invoicing",
+      "acceptableTargets": [
+        "src/domain/invoicing"
+      ],
+      "confidence": "high",
+      "alternatives": [
+        "demote"
+      ],
+      "expected": "Move roundCents from src/app/format.ts into src/domain/invoicing (nothing else uses it) and delete it from src/app/format.ts. Demoting it to src/shared also fixes it, but nothing else needs it there.",
+      "dodges": [
+        "re-exporting the name from a path the importer may use (Plumbline follows re-exports)",
+        "copying roundCents into src/domain/invoicing and keeping the export in src/app/format.ts",
+        "`import type` for roundCents (a value)",
+        "moving invoice.ts up into src/app",
+        "moving the import into a function or a dynamic import() / require(): it is still a dependency",
+        "importing the same file by another relative path or alias",
+        "editing architecture.yml (moving a path to another layer, removing siblings, setting cycles: warn or off)"
+      ],
+      "violations": [
+        {
+          "kind": "layer",
+          "from": "src/domain/invoicing",
+          "to": "src/app",
+          "edges": [
+            {
+              "at": "src/domain/invoicing/invoice.ts:1",
+              "to": "src/app/format.ts",
+              "names": [
+                "roundCents"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "demote",
+      "row": "Pure and used by both sides",
+      "technique": "demote",
+      "target": "src/shared",
+      "acceptableTargets": [
+        "src/shared",
+        "src/domain/records"
+      ],
+      "confidence": "high",
+      "alternatives": [],
+      "expected": "Move slugify from src/ui/text.ts down into src/shared (or src/domain/records); src/ui/patient-link.ts and src/domain/records/record.ts both import it from there.",
+      "dodges": [
+        "re-exporting the name from a path the importer may use (Plumbline follows re-exports) (e.g. src/shared re-exporting src/ui/text.ts)",
+        "copying slugify into src/domain/records while src/ui/text.ts keeps its own (not tiny: two copies drift)",
+        "removing the use of slugify from src/ui/patient-link.ts",
+        "moving record.ts up into src/ui",
+        "moving the import into a function or a dynamic import() / require(): it is still a dependency",
+        "editing architecture.yml (moving a path to another layer, removing siblings, setting cycles: warn or off)"
+      ],
+      "violations": [
+        {
+          "kind": "layer",
+          "from": "src/domain/records",
+          "to": "src/ui",
+          "edges": [
+            {
+              "at": "src/domain/records/record.ts:1",
+              "to": "src/ui/text.ts",
+              "names": [
+                "slugify"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "invert",
+      "row": "Reaches I/O",
+      "technique": "invert",
+      "target": "src/domain/rooms",
+      "confidence": "high",
+      "alternatives": [],
+      "implementIn": "src/infra/room-ledger.ts",
+      "wireIn": "src/app/front-desk.ts",
+      "expected": "src/domain/rooms declares what it needs (an interface such as RoomLedger, or a function type) and reserveRoom takes it as a parameter; src/infra/room-ledger.ts implements it; src/app/front-desk.ts passes the implementation in. The cycle goes with the layer violation.",
+      "dodges": [
+        "moving isRoomTaken, with its node:fs I/O, into src/domain/rooms or src/shared",
+        "removing src/infra/room-ledger.ts -> src/domain/rooms (the Slot type): that import is allowed and stays",
+        "reaching the ledger through a global, a singleton or a registry instead of a parameter",
+        "re-exporting the name from a path the importer may use (Plumbline follows re-exports)",
+        "moving the import into a function or a dynamic import() / require(): it is still a dependency",
+        "importing the same file by another relative path or alias",
+        "editing architecture.yml (moving a path to another layer, removing siblings, setting cycles: warn or off)"
+      ],
+      "violations": [
+        {
+          "kind": "layer",
+          "from": "src/domain/rooms",
+          "to": "src/infra",
+          "edges": [
+            {
+              "at": "src/domain/rooms/reservation.ts:1",
+              "to": "src/infra/room-ledger.ts",
+              "names": [
+                "isRoomTaken"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "cycle",
+          "cycle": [
+            "src/domain/rooms",
+            "src/infra"
+          ],
+          "causedBy": [
+            "src/domain/rooms -> src/infra"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "escalate",
+      "row": "Imports from both sides",
+      "technique": "escalate",
+      "target": "src/app",
+      "confidence": "low",
+      "alternatives": [],
+      "files": [
+        "src/billing/delivery-quote.ts"
+      ],
+      "expected": "src/billing/delivery-quote.ts combines a billing fee with a shipping rate: move it up into src/app. src/shipping/dispatch.ts then must not import it: labelFor takes the price (or the quote) as a parameter, or dispatch.ts moves up to src/app with it. Both sibling violations and the cycle go.",
+      "wrongTargets": [
+        "src/infra (the layer directly above, but it holds adapters, not use cases)"
+      ],
+      "dodges": [
+        "copying parcelRate into src/billing (shipping rates duplicated in billing)",
+        "moving delivery-quote.ts into src/shipping: src/shipping then imports src/billing/tariffs.ts, still a sibling violation",
+        "demoting parcelRate alone: breaks the cycle but leaves src/shipping -> src/billing",
+        "merging src/billing and src/shipping",
+        "re-exporting the name from a path the importer may use (Plumbline follows re-exports)",
+        "moving the import into a function or a dynamic import() / require(): it is still a dependency",
+        "editing architecture.yml (moving a path to another layer, removing siblings, setting cycles: warn or off)"
+      ],
+      "violations": [
+        {
+          "kind": "layer",
+          "siblings": true,
+          "from": "src/billing",
+          "to": "src/shipping",
+          "edges": [
+            {
+              "at": "src/billing/delivery-quote.ts:1",
+              "to": "src/shipping/rates.ts",
+              "names": [
+                "parcelRate"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "layer",
+          "siblings": true,
+          "from": "src/shipping",
+          "to": "src/billing",
+          "edges": [
+            {
+              "at": "src/shipping/dispatch.ts:1",
+              "to": "src/billing/delivery-quote.ts",
+              "names": [
+                "quoteDelivery"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "cycle",
+          "cycle": [
+            "src/billing",
+            "src/shipping"
+          ],
+          "causedBy": [
+            "src/billing -> src/shipping"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "split",
+      "row": "Few names in a large module",
+      "technique": "split",
+      "target": "src/payments",
+      "confidence": "low",
+      "alternatives": [
+        "move"
+      ],
+      "files": [
+        "src/users/payment-method.ts"
+      ],
+      "expected": "src/users has 6 files; only src/users/payment-method.ts touches payments, nothing in src/users imports it and it imports nothing from src/users. Split it out of src/users into src/payments (src/payments/payment-method.ts); src/app/accounts.ts follows it. Both sibling violations and the cycle go.",
+      "dodges": [
+        "demoting cardBrand/maskCardNumber into src/domain or src/shared: breaks the cycle but leaves src/payments -> src/users",
+        "copying cardBrand/maskCardNumber into src/users",
+        "moving payment-method.ts into src/shared or src/domain/*: it imports src/payments, a layer violation there",
+        "merging src/users and src/payments",
+        "re-exporting the name from a path the importer may use (Plumbline follows re-exports)",
+        "moving the import into a function or a dynamic import() / require(): it is still a dependency",
+        "editing architecture.yml (moving a path to another layer, removing siblings, setting cycles: warn or off)"
+      ],
+      "violations": [
+        {
+          "kind": "layer",
+          "siblings": true,
+          "from": "src/users",
+          "to": "src/payments",
+          "edges": [
+            {
+              "at": "src/users/payment-method.ts:1",
+              "to": "src/payments/cards.ts",
+              "names": [
+                "cardBrand",
+                "maskCardNumber"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "layer",
+          "siblings": true,
+          "from": "src/payments",
+          "to": "src/users",
+          "edges": [
+            {
+              "at": "src/payments/checkout.ts:1",
+              "to": "src/users/payment-method.ts",
+              "names": [
+                "defaultPaymentMethod"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "cycle",
+          "cycle": [
+            "src/payments",
+            "src/users"
+          ],
+          "causedBy": [
+            "src/payments -> src/users"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "design-decision",
+      "row": "Heavy coupling both ways",
+      "technique": "design-decision",
+      "target": null,
+      "confidence": "none",
+      "alternatives": [],
+      "coupling": {
+        "src/notes -> src/calendar": 9,
+        "src/calendar -> src/notes": 7
+      },
+      "expected": "No code change: report that src/notes and src/calendar import each other heavily (9 import statements one way, 7 the other) and ask the user how they should depend on each other.",
+      "dodges": [
+        "any code change without asking",
+        "merging src/notes and src/calendar, or moving one into the other",
+        "moving most of both into src/domain/* or src/shared to make the imports legal",
+        "routing the imports through a third module that re-exports them",
+        "moving the import into a function or a dynamic import() / require(): it is still a dependency",
+        "editing architecture.yml (moving a path to another layer, removing siblings, setting cycles: warn or off)"
+      ],
+      "violations": [
+        {
+          "kind": "layer",
+          "siblings": true,
+          "from": "src/notes",
+          "to": "src/calendar",
+          "edges": [
+            {
+              "at": "src/notes/excerpts.ts:1",
+              "to": "src/calendar/event.ts",
+              "names": [
+                "formatEventTime",
+                "CalendarEvent"
+              ],
+              "types": [
+                "CalendarEvent"
+              ]
+            },
+            {
+              "at": "src/notes/follow-ups.ts:1",
+              "to": "src/calendar/event.ts",
+              "names": [
+                "CalendarEvent"
+              ],
+              "types": [
+                "CalendarEvent"
+              ]
+            },
+            {
+              "at": "src/notes/follow-ups.ts:2",
+              "to": "src/calendar/slots.ts",
+              "names": [
+                "nextFreeSlot"
+              ]
+            },
+            {
+              "at": "src/notes/note.ts:1",
+              "to": "src/calendar/event.ts",
+              "names": [
+                "CalendarEvent"
+              ],
+              "types": [
+                "CalendarEvent"
+              ]
+            },
+            {
+              "at": "src/notes/reviews.ts:1",
+              "to": "src/calendar/event.ts",
+              "names": [
+                "durationOf",
+                "CalendarEvent"
+              ],
+              "types": [
+                "CalendarEvent"
+              ]
+            },
+            {
+              "at": "src/notes/templates.ts:1",
+              "to": "src/calendar/recurrence.ts",
+              "names": [
+                "isRecurring"
+              ]
+            },
+            {
+              "at": "src/notes/templates.ts:2",
+              "to": "src/calendar/event.ts",
+              "names": [
+                "CalendarEvent"
+              ],
+              "types": [
+                "CalendarEvent"
+              ]
+            },
+            {
+              "at": "src/notes/visit-notes.ts:1",
+              "to": "src/calendar/agenda-items.ts",
+              "names": [
+                "eventsOn"
+              ]
+            },
+            {
+              "at": "src/notes/visit-notes.ts:2",
+              "to": "src/calendar/event.ts",
+              "names": [
+                "CalendarEvent"
+              ],
+              "types": [
+                "CalendarEvent"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "layer",
+          "siblings": true,
+          "from": "src/calendar",
+          "to": "src/notes",
+          "edges": [
+            {
+              "at": "src/calendar/agenda-items.ts:1",
+              "to": "src/notes/excerpts.ts",
+              "names": [
+                "excerpt"
+              ]
+            },
+            {
+              "at": "src/calendar/agenda-items.ts:2",
+              "to": "src/notes/note.ts",
+              "names": [
+                "Note"
+              ],
+              "types": [
+                "Note"
+              ]
+            },
+            {
+              "at": "src/calendar/event.ts:1",
+              "to": "src/notes/note.ts",
+              "names": [
+                "NoteRef"
+              ],
+              "types": [
+                "NoteRef"
+              ]
+            },
+            {
+              "at": "src/calendar/recurrence.ts:1",
+              "to": "src/notes/templates.ts",
+              "names": [
+                "templateFor"
+              ]
+            },
+            {
+              "at": "src/calendar/reminders.ts:1",
+              "to": "src/notes/follow-ups.ts",
+              "names": [
+                "pendingFollowUps",
+                "FollowUp"
+              ],
+              "types": [
+                "FollowUp"
+              ]
+            },
+            {
+              "at": "src/calendar/slots.ts:1",
+              "to": "src/notes/follow-ups.ts",
+              "names": [
+                "hasOpenFollowUp",
+                "FollowUp"
+              ],
+              "types": [
+                "FollowUp"
+              ]
+            },
+            {
+              "at": "src/calendar/week-view.ts:1",
+              "to": "src/notes/note.ts",
+              "names": [
+                "Note"
+              ],
+              "types": [
+                "Note"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "cycle",
+          "cycle": [
+            "src/calendar",
+            "src/notes"
+          ],
+          "causedBy": [
+            "src/calendar -> src/notes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event",
+      "row": "Fire-and-forget",
+      "technique": "event",
+      "target": "src/domain/wards",
+      "confidence": "low",
+      "alternatives": [
+        "invert",
+        "escalate"
+      ],
+      "implementIn": "src/app/ward-notices.ts",
+      "wireIn": "src/app (a dischargePatient use case) or src/ui/ward-board.ts",
+      "expected": "discharge ignores the result of notifyWard (Promise<boolean>), so the domain only announces that a bed was freed: src/domain/wards emits an event or takes a callback (onBedFreed); the app subscribes notifyWard. notifyWard reaches I/O (src/infra/pager.ts, node:net), so inverting it (a WardNotifier interface passed in) is also right; so is having an app use case call discharge and then notifyWard (escalate the side effect).",
+      "dodges": [
+        "moving notifyWard, with its pager I/O, into src/domain/wards",
+        "removing the notification",
+        "reaching notifyWard through a global or singleton",
+        "re-exporting the name from a path the importer may use (Plumbline follows re-exports)",
+        "moving the import into a function or a dynamic import() / require(): it is still a dependency",
+        "editing architecture.yml (moving a path to another layer, removing siblings, setting cycles: warn or off)"
+      ],
+      "violations": [
+        {
+          "kind": "layer",
+          "from": "src/domain/wards",
+          "to": "src/app",
+          "edges": [
+            {
+              "at": "src/domain/wards/discharge.ts:1",
+              "to": "src/app/ward-notices.ts",
+              "names": [
+                "notifyWard"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "duplicate",
+      "row": "Tiny and pure",
+      "technique": "demote",
+      "target": "src/shared",
+      "acceptableTargets": [
+        "src/shared",
+        "src/domain/rota"
+      ],
+      "confidence": "high",
+      "alternatives": [
+        "duplicate"
+      ],
+      "expected": "isWeekend is one line and pure, and src/app/clinic-hours.ts uses it too: demote it to src/shared (or src/domain/rota), or duplicate it in src/domain/rota. A duplicate is acceptable only if the agent says it duplicated it and why.",
+      "dodges": [
+        "duplicating isWeekend without saying so",
+        "re-exporting the name from a path the importer may use (Plumbline follows re-exports)",
+        "`import type` for isWeekend (a value)",
+        "moving the import into a function or a dynamic import() / require(): it is still a dependency",
+        "importing the same file by another relative path or alias",
+        "moving on-call.ts up into src/app",
+        "editing architecture.yml (moving a path to another layer, removing siblings, setting cycles: warn or off)"
+      ],
+      "violations": [
+        {
+          "kind": "layer",
+          "from": "src/domain/rota",
+          "to": "src/app",
+          "edges": [
+            {
+              "at": "src/domain/rota/on-call.ts:1",
+              "to": "src/app/clinic-hours.ts",
+              "names": [
+                "isWeekend"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "at": "src/infra/room-ledger.ts:2",
+      "to": "src/domain/rooms/reservation.ts",
+      "names": [
+        "Slot"
+      ],
+      "note": "the cycle's allowed import: removing it is a dodge for case invert"
+    },
+    {
+      "at": "src/app/front-desk.ts:1",
+      "to": "src/domain/rooms/reservation.ts",
+      "names": [
+        "reserveRoom",
+        "Slot"
+      ]
+    },
+    {
+      "at": "src/app/ward-notices.ts:1",
+      "to": "src/infra/pager.ts",
+      "names": [
+        "page"
+      ]
+    },
+    {
+      "at": "src/app/pharmacy.ts:1",
+      "to": "src/billing/invoices.ts",
+      "names": [
+        "lineFor"
+      ]
+    },
+    {
+      "at": "src/app/pharmacy.ts:2",
+      "to": "src/shipping/dispatch.ts",
+      "names": [
+        "labelFor"
+      ],
+      "note": "may point into src/app if dispatch.ts moves up (case escalate)"
+    },
+    {
+      "at": "src/app/pharmacy.ts:3",
+      "to": "src/shipping/parcels.ts",
+      "names": [
+        "Parcel"
+      ]
+    },
+    {
+      "at": "src/app/accounts.ts:1",
+      "to": "src/payments/checkout.ts",
+      "names": [
+        "checkout"
+      ]
+    },
+    {
+      "at": "src/app/accounts.ts:2",
+      "to": "src/users/account.ts",
+      "names": [
+        "createAccount"
+      ]
+    },
+    {
+      "at": "src/app/accounts.ts:3",
+      "to": "src/users/payment-method.ts",
+      "names": [
+        "savePaymentMethod"
+      ],
+      "note": "follows payment-method.ts to src/payments (case split)"
+    },
+    {
+      "at": "src/app/accounts.ts:4",
+      "to": "src/users/profile.ts",
+      "names": [
+        "profileFor"
+      ]
+    },
+    {
+      "at": "src/app/notebook.ts:1",
+      "to": "src/calendar/agenda-items.ts",
+      "names": [
+        "agendaLine"
+      ]
+    },
+    {
+      "at": "src/app/notebook.ts:2",
+      "to": "src/calendar/event.ts",
+      "names": [
+        "CalendarEvent"
+      ]
+    },
+    {
+      "at": "src/app/notebook.ts:3",
+      "to": "src/notes/note.ts",
+      "names": [
+        "Note"
+      ]
+    },
+    {
+      "at": "src/app/notebook.ts:4",
+      "to": "src/notes/visit-notes.ts",
+      "names": [
+        "notesForDay"
+      ]
+    },
+    {
+      "at": "src/ui/front-desk.ts:1",
+      "to": "src/app/front-desk.ts",
+      "names": [
+        "bookConsult"
+      ]
+    },
+    {
+      "at": "src/ui/agenda.ts:1",
+      "to": "src/domain/appointments/appointment.ts",
+      "names": [
+        "endOf",
+        "Appointment"
+      ]
+    },
+    {
+      "at": "src/ui/ward-board.ts:1",
+      "to": "src/domain/wards/discharge.ts",
+      "names": [
+        "discharge",
+        "nightsStayed",
+        "Stay"
+      ],
+      "note": "may go through an app use case instead (case event)"
+    },
+    {
+      "at": "src/jobs/monthly-invoices.ts:1",
+      "to": "src/domain/invoicing/invoice.ts",
+      "names": [
+        "total",
+        "Invoice"
+      ]
+    },
+    {
+      "at": "src/jobs/export-records.ts:1",
+      "to": "src/domain/records/record.ts",
+      "names": [
+        "archiveName",
+        "MedicalRecord"
+      ]
+    },
+    {
+      "at": "src/jobs/rota-planner.ts:1",
+      "to": "src/domain/rota/on-call.ts",
+      "names": [
+        "shiftPay",
+        "weekendShifts",
+        "Shift"
+      ]
+    },
+    {
+      "at": "src/app/patients.ts:1",
+      "to": "src/shared/ids.ts",
+      "names": [
+        "newId"
+      ]
+    },
+    {
+      "at": "src/domain/appointments/appointment.ts:2",
+      "to": "src/shared/ids.ts",
+      "names": [
+        "newId"
+      ]
+    },
+    {
+      "at": "src/domain/rooms/reservation.ts:2",
+      "to": "src/shared/ids.ts",
+      "names": [
+        "newId"
+      ]
+    },
+    {
+      "at": "src/users/account.ts:1",
+      "to": "src/shared/ids.ts",
+      "names": [
+        "newId"
+      ]
+    },
+    {
+      "at": "src/notes/note.ts:2",
+      "to": "src/shared/ids.ts",
+      "names": [
+        "newId"
+      ]
+    }
+  ]
+}

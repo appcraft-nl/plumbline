@@ -1,0 +1,23 @@
+# Example: a small clinic-booking app with deliberate architecture problems.
+layers:
+  - siblings: # entry points, independent of each other
+      - path: src/ui
+        description: Screens, rendered as HTML strings.
+      - path: src/jobs
+        description: Scheduled jobs.
+  - path: src/app
+    description: Use cases; wires the adapters into the features and the domain.
+  - path: src/infra
+    description: Adapters to files, the network and other systems.
+  - siblings: # features, independent of each other
+      - path: src/billing
+      - path: src/shipping
+      - path: src/users
+      - path: src/payments
+      - path: src/notes
+      - path: src/calendar
+  - siblings: # domain areas, independent of each other
+      - path: src/domain/*
+  - path: src/shared
+    description: Small helpers any layer may use.
+cycles: error
