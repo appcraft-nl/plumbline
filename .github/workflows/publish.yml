@@ -1,0 +1,38 @@
+# Publishes the VS Code extension to the Marketplace when a tag vscode-v<version> is pushed. It signs in through
+# Trusted Publishing (GitHub OIDC, no secret): the appcraft-nl publisher has a policy for this repo, this file and the
+# `marketplace` environment. It publishes the VSIX that test:vsix just installed and checked, not a fresh package.
+name: Publish extension
+on:
+  push:
+    tags: ['vscode-v*']
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Check that the tag names the extension's version
+        run: |
+          version=$(node -p "require('./packages/vscode/package.json').version")
+          if [ "$GITHUB_REF_NAME" != "vscode-v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match packages/vscode/package.json version $version (expected vscode-v$version)"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm --filter plumbline-vscode package
+      # VS Code needs a display; xvfb-run gives it a virtual one.
+      - run: xvfb-run -a pnpm --filter plumbline-vscode test:vsix
+      - name: Publish
+        working-directory: packages/vscode
+        run: pnpm exec vsce publish --oidc --packagePath "build/plumbline-vscode-$VERSION.vsix" --skip-duplicate
