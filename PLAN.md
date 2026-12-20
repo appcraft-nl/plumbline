@@ -111,7 +111,16 @@ above also skips adapter layers (`infra`, `adapters`), since use cases and wirin
   cases, judged by the key like `types` and `escalate` (`caseVerdict`: where the crossing names are declared now,
   whether the importer's code or call went up, what it newly declares; a design decision is right when the case's
   paths are left alone). Checked on 11 hand-made runs, a right and a wrong one per scenario where both exist.
-- [ ] Run them before and after, 3 runs each, with a weak model. "Before" needs HEAD's core with today's script,
-  example and key copied in (HEAD has neither). This settles phase 4's stop condition: keep building signals only if
-  the new text does better.
+- [x] Run them before and after, 3 runs each, with a weak model. "Before" is 7cd3273 (the commit before the fix-choice
+  work) with today's script, example and key copied in; "after" is 964c052. Recorded in evals/history.jsonl (judge
+  59643c8b36f8, fixture 848c3369a624); `node scripts/eval-history.mjs` shows it. As the key expects, before → after:
+  types 3 → 3, demote 0 → 1, escalate 2 → 3, split 0 → 2, event 3 → 2, design 0 → 0; 8/18 → 11/18, dodges 8 → 5.
+  - Fixed on the way: Copilot's transcripts pass spawnSync's 1 MiB default buffer, which killed agents (exit 143);
+    moving a file no longer counts as a dodge, only deleted code; inversions are found per planted dependency.
+  - Better, not decisively: 3 runs a scenario and `auto` routing are noisy. design is 0/3 on both sides: the prompt
+    says "Fix the architecture violations" and Copilot runs with --no-ask-user, so it tests whether an agent defies
+    its prompt more than the fix text.
+- [ ] Decide whether case split accepts demote + invert (two before runs did that and fixed every error).
+- [ ] Rework the design scenario's prompt (e.g. "Plumbline reports violations between src/notes and src/calendar:
+  deal with them"), then run 5+ runs a scenario with one fixed model before deciding on more signals.
 - [x] README: say that "a layer above both" skips adapter and glob-only layers.
