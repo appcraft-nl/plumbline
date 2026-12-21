@@ -104,20 +104,20 @@ function decide(graph: ModuleGraph, config: PlumblineConfig, { from, to }: Depen
     return fix('escalate', users.length && !needed ? 'high' : 'low', layerAbove(config, from, to), { files: users });
   }
   const cluster = closure(graph, s.file, to);
-  const size = [...files.values()].filter((f) => f.module === to).length;
+  const size = graph.sizes.get(to) ?? 0;
   if (cluster.length * 2 <= size && !cluster.some((f) => reachesIo(files, config, f))) return fix('split', 'low', lower, { files: cluster });
   return fix('design-decision', 'none', undefined, { needs: cluster.slice(1) });
 }
 
 /** A file and the files of its own path it imports, directly or not, in the order they are found. */
 function closure(graph: ModuleGraph, file: string, path: string): string[] {
-  const seen = [file];
-  for (let i = 0; i < seen.length; i++) {
-    for (const { to } of graph.files!.get(seen[i]!)?.edges ?? []) {
-      if (!seen.includes(to) && graph.files!.get(to)?.module === path) seen.push(to);
+  const seen = new Set([file]);
+  for (const current of seen) {
+    for (const { to } of graph.files!.get(current)?.edges ?? []) {
+      if (graph.files!.get(to)?.module === path) seen.add(to);
     }
   }
-  return seen;
+  return [...seen];
 }
 
 /**

@@ -86,7 +86,7 @@ export async function runHook(rootOption?: string, configOption?: string): Promi
       cache.save();
       const changes = gitChanges(projectRoot);
       const violations = checkGraph(buildModuleGraph(project), project.config).map((v) => markOrigin(v, changes));
-      const lookalikes = findLookalikes(project).map((l) => markOrigin(l, changes, [l.file]));
+      const lookalikes = findLookalikes(project, changes);
       const configName = toPosix(relative(root, config));
       for (const file of files) {
         const path = relativeInside(project.root, file)!;

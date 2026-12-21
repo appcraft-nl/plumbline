@@ -359,7 +359,7 @@ export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violati
       const causes = breakAt.map((b) => out.find((v) => v.kind !== 'cycle' && v.severity === 'error' && v.from === b.from && v.to === b.to));
       const base = { kind: 'cycle' as const, severity: config.cycles, from: cycle[0]!, to: cycle[0]!, cycle, loop, breakAt, edges };
       if (causes.every((v) => v !== undefined)) {
-        const allowed = allowedInCycle(graph, cycle, breakAt, out);
+        const allowed = allowedInCycle(graph, cycle, out);
         out.push({ ...base, ...causedCycle(config, cycle, breakAt, causes, allowed) });
         // The other imports between the cycle's paths are allowed, or violations with fixes of their own.
         const keep = allowed.length ? ", so keep the cycle's other imports" : '';
@@ -386,15 +386,14 @@ export function checkGraph(graph: ModuleGraph, config: PlumblineConfig): Violati
 
 const joinAnd = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 
-/** The dependencies between a cycle's paths that neither break it at `breakAt` nor break a layer or rule: they stay. */
-function allowedInCycle(graph: ModuleGraph, cycle: string[], breakAt: CycleBreak[], violations: Violation[]): CycleBreak[] {
-  const breaks = new Set(breakAt.map((b) => `${b.from}\0${b.to}`));
+/** The dependencies between a cycle's paths without layer or rule errors, when errors alone close the cycle. */
+function allowedInCycle(graph: ModuleGraph, cycle: string[], violations: Violation[]): CycleBreak[] {
   const broken = new Set(violations.filter((v) => v.kind !== 'cycle' && v.severity === 'error').map((v) => `${v.from}\0${v.to}`));
   const allowed: CycleBreak[] = [];
   for (const from of cycle) {
     for (const [to, edges] of graph.deps.get(from) ?? []) {
       const key = `${from}\0${to}`;
-      if (to !== from && cycle.includes(to) && !breaks.has(key) && !broken.has(key)) allowed.push({ from, to, edges });
+      if (to !== from && cycle.includes(to) && !broken.has(key)) allowed.push({ from, to, edges });
     }
   }
   return allowed;
@@ -409,7 +408,10 @@ function causedCycle(config: PlumblineConfig, cycle: string[], breakAt: CycleBre
   const named = joinAnd(refs.map((r) => `the ${r.kind} violation ${r.from} → ${r.to}`));
   const shown = allowed.slice(0, 5);
   const more = allowed.length > shown.length ? ` (and ${allowed.length - shown.length} more)` : '';
-  const listed = joinAnd(shown.map((d) => `${d.from} → ${d.to}${describeUse(d.edges) ? ` (${describeUse(d.edges)!.text})` : ''}`));
+  const listed = joinAnd(shown.map((d) => {
+    const use = describeUse(d.edges);
+    return `${d.from} → ${d.to}${use ? ` (${use.text})` : ''}`;
+  }));
   const keep = allowed.length
     ? ` Keep the cycle's other imports: ${listed}${more} ${allowed.length === 1 ? 'is' : 'are'} allowed.`
     : '';

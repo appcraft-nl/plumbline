@@ -118,7 +118,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       await refresh();
       const changes = options.changes?.();
       let vs = checkGraph(buildModuleGraph(project), project.config).map((v) => markOrigin(v, changes));
-      let lookalikes = findLookalikes(project).map((l) => markOrigin(l, changes, [l.file]));
+      let lookalikes = findLookalikes(project, changes);
       if (onlyPath) {
         const path = normalizeTarget(project, onlyPath);
         const involves = (e: { from: string; to: string }) => containsPath(path, e.from) || containsPath(path, e.to);

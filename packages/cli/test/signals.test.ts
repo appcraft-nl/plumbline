@@ -1,11 +1,10 @@
 // What Plumbline knows about each name that crosses a dependency, to choose a fix from: whether it is a type or a
 // value, which files use it, what its own file imports, and whether that file reaches I/O.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildModuleGraph, nameSignals, type Edge } from '@plumbline/core';
 import { openProject } from '../src/index.js';
-import { tempDir } from './helpers.js';
+import { tempDir, writeProjectFiles } from './helpers.js';
 
 const ARCHITECTURE = `
 layers:
@@ -19,10 +18,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 async function project(files: Record<string, string>, architecture = ARCHITECTURE) {
   dir = tempDir('signals');
-  for (const [path, text] of Object.entries({ 'architecture.yml': architecture, ...files })) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
+  writeProjectFiles(dir, { 'architecture.yml': architecture, ...files });
   return openProject(dir);
 }
 

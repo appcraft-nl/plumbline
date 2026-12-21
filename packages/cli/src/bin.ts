@@ -123,7 +123,7 @@ async function main(argv: string[]): Promise<number> {
       const format = values.json ? 'json' : values.format ?? 'text';
       const changes = gitChanges(root);
       const violations = dsm.violations.map((v) => markOrigin(v, changes));
-      const lookalikes = findLookalikes(project).map((l) => markOrigin(l, changes, [l.file]));
+      const lookalikes = findLookalikes(project, changes);
       const failing = [...violations, ...lookalikes].filter((v) => v.severity === 'error' || values.strict);
       if (format === 'json') {
         const advice = originAdvice([...violations, ...lookalikes]);

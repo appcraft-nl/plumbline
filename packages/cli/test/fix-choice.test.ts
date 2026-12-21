@@ -1,11 +1,10 @@
 // How Plumbline chooses one fix per violation from what the code says about each name that crosses it, in a fixed
 // order: move types, move, demote, invert, escalate, split, and otherwise call it a design decision.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildModuleGraph, checkGraph, chooseFix, type Edge } from '@plumbline/core';
 import { openProject } from '../src/index.js';
-import { example, tempDir } from './helpers.js';
+import { example, tempDir, writeProjectFiles } from './helpers.js';
 
 const ARCHITECTURE = `
 layers:
@@ -21,10 +20,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 async function project(files: Record<string, string>, architecture = ARCHITECTURE) {
   dir = tempDir('fix-choice');
-  for (const [path, text] of Object.entries({ 'architecture.yml': architecture, ...files })) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
+  writeProjectFiles(dir, { 'architecture.yml': architecture, ...files });
   return openProject(dir);
 }
 

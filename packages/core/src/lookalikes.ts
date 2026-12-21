@@ -1,7 +1,7 @@
 // Copies that dodge a rule: a path may not import a file, so the name it wants is defined again in a path it may
 // import. There is no re-export to follow, only the same name exported by two files: a warning, since it may be a
 // coincidence.
-import type { Origin } from './changes.js';
+import { markOrigin, type Changes, type Origin } from './changes.js';
 import { nameOrigin } from './graph.js';
 import type { Edge, Project } from './project.js';
 import { checkPair } from './rules.js';
@@ -28,11 +28,16 @@ export interface Lookalike {
  * Names imported from a file that a file the importers may not import exports too, or that only pass their call on
  * to such a file (a wrapper under any name).
  */
-export function findLookalikes(project: Project): Lookalike[] {
+export function findLookalikes(project: Project, changes?: Changes): Lookalike[] {
   const config = project.config;
   const exporters = new Map<string, string[]>();
   for (const f of project.files.values()) {
-    for (const name of f.exports) if (name !== 'default') exporters.set(name, [...(exporters.get(name) ?? []), f.path]);
+    for (const name of f.exports) {
+      if (name === 'default') continue;
+      let paths = exporters.get(name);
+      if (!paths) exporters.set(name, paths = []);
+      paths.push(f.path);
+    }
   }
   const blocks = new Map<string, boolean>();
   const forbidden = (from: string, to: string) => {
@@ -93,5 +98,5 @@ export function findLookalikes(project: Project): Lookalike[] {
       }
     }
   }
-  return [...found.values()];
+  return [...found.values()].map((item) => markOrigin(item, changes, [item.file]));
 }

@@ -1,15 +1,15 @@
 // A copy of what a path may not import, put in a path it may import, dodges the rule without a re-export to follow:
 // Plumbline warns when a path imports a name from one file that a file it may not import exports too.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { findLookalikes, formatEdge } from '@plumbline/core';
 import { createServer } from '@plumbline/mcp';
 import { openProject } from '../src/index.js';
-import { bin, tempDir } from './helpers.js';
+import { bin, tempDir, writeProjectFiles } from './helpers.js';
 
 const ARCHITECTURE = `
 layers:
@@ -27,10 +27,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 async function project(files: Record<string, string>, architecture = ARCHITECTURE) {
   dir = tempDir('lookalikes');
-  for (const [path, text] of Object.entries({ 'architecture.yml': architecture, ...files })) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
+  writeProjectFiles(dir, { 'architecture.yml': architecture, ...files });
   return openProject(dir);
 }
 

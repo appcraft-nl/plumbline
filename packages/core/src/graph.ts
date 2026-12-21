@@ -54,18 +54,18 @@ function add(map: Map<string, Map<string, Edge[]>>, from: string, to: string, ed
  * files (each once, so re-export cycles end). `via` lists the pass-through files after the first one, in order.
  */
 export function reexported(project: Project, passThrough: string): { file: string; via: string[] }[] {
-  const out = new Map<string, string[]>();
+  const out: { file: string; via: string[] }[] = [];
   const seen = new Set([passThrough]);
   const visit = (path: string, via: string[]) => {
     for (const { to, reexport } of project.files.get(path)?.edges ?? []) {
       if (!reexport || seen.has(to)) continue;
       seen.add(to);
       if (project.files.get(to)?.passThrough) visit(to, [...via, to]);
-      else out.set(to, via);
+      else out.push({ file: to, via });
     }
   };
   visit(passThrough, []);
-  return [...out].map(([file, via]) => ({ file, via }));
+  return out;
 }
 
 /** Where a name a file exports comes from: the file that defines it, and the files it is re-exported through. */

@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildDsm, buildModuleGraph, checkGraph, dependencies, formatEdge, FORMAT_VERSION, parseConfig, SCHEMA_URL } from '@plumbline/core';
 import { openProject } from '../src/index.js';
-import { bin, tempDir } from './helpers.js';
+import { bin, tempDir, writeProjectFiles } from './helpers.js';
 
 const roots: string[] = [];
 const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [bin, '-C', root, ...args], { encoding: 'utf8' });
@@ -15,11 +15,7 @@ afterEach(() => {
 async function fixture(files: Record<string, string>) {
   const root = tempDir('tree');
   roots.push(root);
-  for (const [path, content] of Object.entries(files)) {
-    const file = join(root, path);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, content);
-  }
+  writeProjectFiles(root, files);
   return openProject(root);
 }
 

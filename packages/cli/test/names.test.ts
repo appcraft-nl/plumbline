@@ -2,15 +2,14 @@
 // code of its own is followed to the file that defines it: src/ui importing `formatPrice` from src/app/checkout.ts,
 // which re-exports it from src/domain, depends on src/domain.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildModuleGraph, checkGraph, checkImport, formatEdge } from '@plumbline/core';
 import { createServer } from '@plumbline/mcp';
 import { openProject } from '../src/index.js';
-import { bin, tempDir } from './helpers.js';
+import { bin, tempDir, writeProjectFiles } from './helpers.js';
 
 const ARCHITECTURE = `
 layers:
@@ -28,10 +27,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 async function project(files: Record<string, string>) {
   dir = tempDir('names');
-  for (const [path, text] of Object.entries({ 'architecture.yml': ARCHITECTURE, ...files })) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
+  writeProjectFiles(dir, { 'architecture.yml': ARCHITECTURE, ...files });
   return openProject(dir);
 }
 

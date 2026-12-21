@@ -1,11 +1,11 @@
 // Files that only re-export (`export … from`) forward their importers to what they re-export: a rule that keeps
 // src/ui out of src/domain also holds when src/ui imports a re-export of src/domain from src/app.
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { cpSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildDsm, buildModuleGraph, checkGraph, checkImport, formatEdge } from '@plumbline/core';
 import { openProject } from '../src/index.js';
-import { example, tempDir } from './helpers.js';
+import { example, tempDir, writeProjectFiles } from './helpers.js';
 
 const ARCHITECTURE = `
 layers:
@@ -23,10 +23,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 async function project(files: Record<string, string>) {
   dir = tempDir('pass-through');
-  for (const [path, text] of Object.entries({ 'architecture.yml': ARCHITECTURE, ...files })) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
+  writeProjectFiles(dir, { 'architecture.yml': ARCHITECTURE, ...files });
   return openProject(dir);
 }
 

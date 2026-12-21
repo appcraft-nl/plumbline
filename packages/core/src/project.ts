@@ -223,7 +223,11 @@ export class Project {
         if (!declared) {
           declared = new Map();
           for (const f of this.files.values()) {
-            for (const d of f.declares) declared.set(d, [...(declared.get(d) ?? []), f.path]);
+            for (const d of f.declares) {
+              let paths = declared.get(d);
+              if (!paths) declared.set(d, paths = []);
+              paths.push(f.path);
+            }
           }
         }
         return declared.get(name) ?? [];
