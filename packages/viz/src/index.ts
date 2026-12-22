@@ -21,11 +21,13 @@ export interface RenderOptions {
 
 // The page's files (page/), read on first use. They ship with the package next to dist/.
 const cache = new Map<string, string>();
-const page = (name: string) => {
+const asset = (name: string) => {
   let text = cache.get(name);
-  if (text === undefined) cache.set(name, (text = readFileSync(new URL(`../page/${name}`, import.meta.url), 'utf8')));
+  if (text === undefined) cache.set(name, (text = readFileSync(new URL(name, import.meta.url), 'utf8')));
   return text;
 };
+
+const page = (name: string) => asset(`../page/${name}`);
 
 // What each host adds to the page: a script that defines window.livePage, and styles of its own.
 const HOSTS: Record<PageHost, { script?: string; styles?: string }> = {
@@ -65,6 +67,7 @@ export function renderHtml(dsm: Dsm, options: RenderOptions = {}): string {
     ['<link rel="stylesheet" href="styles.css">', `<style${attrs}>\n${css}</style>`],
     ['<!-- data -->', `<script${attrs}>${data}</script>`],
     ['<!-- host -->', host.script ? script(page(host.script)) : ''],
+    ['<!-- path-match -->', script(asset('../dist/path-match.iife.js'))],
     ['<script src="cells.js"></script>', script(page('cells.js'))],
     ['<script src="details.js"></script>', script(page('details.js'))],
     ['<script src="client.js"></script>', script(page('client.js'))],

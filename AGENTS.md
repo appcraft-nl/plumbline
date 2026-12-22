@@ -1,0 +1,1 @@
+- Treat `examples/` (and any nested examples/ directories) as read-only unless the user explicitly asks to update examples.

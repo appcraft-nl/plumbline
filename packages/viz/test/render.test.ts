@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { Dsm, DsmNode } from '@plumbline/core';
 import { renderHtml } from '../src/index.js';
@@ -17,6 +18,39 @@ describe('renderHtml', () => {
     expect(html).not.toMatch(/<link|<script src/); // nothing to fetch
   });
 
+  it.each(['static', 'live', 'vscode'] as const)('inlines the built matcher before page consumers (%s)', host => {
+    const html = renderHtml(dsm, { host, nonce: host === 'vscode' ? 'abc+/=' : undefined });
+    const asset = readFileSync(new URL('../dist/path-match.iife.js', import.meta.url), 'utf8');
+    const inlined = scripts(html);
+    expect(inlined).toContain(asset);
+    expect(inlined.indexOf(asset)).toBeLessThan(inlined.indexOf(pageFile('details.js')));
+    expect(inlined.indexOf(asset)).toBeLessThan(inlined.indexOf(pageFile('client.js')));
+    expect(html).toContain(asset.replace(/<(?=\/script|!--)/gi, '\\u003c'));
+    expect(html).not.toMatch(/<script[^>]*src=/);
+    const page = renderPage(dsm, false, { host });
+    const matcher = (page.window as unknown as { pathMatch: typeof import('@plumbline/core/glob') }).pathMatch;
+    expect(matcher.matchGlob('**/a', 'a')).toBe(true);
+    expect(matcher.covers('.', 'src/a')).toBe(true);
+    expect(page.fetch).not.toHaveBeenCalled();
+  });
+
+  it('escapes script terminators in the built matcher before inlining', async () => {
+    vi.resetModules();
+    vi.doMock('node:fs', () => ({
+      readFileSync: (path: URL, encoding: BufferEncoding) => path.pathname.endsWith('/path-match.iife.js')
+        ? 'window.pathMatch = {}; /* </script><!-- */' : readFileSync(path, encoding),
+    }));
+    try {
+      const renderer = await import('../src/index.js');
+      const html = renderer.renderHtml(dsm, { host: 'vscode', nonce: 'abc+/=' });
+      expect(html).toContain('window.pathMatch = {}; /* \\u003c/script>\\u003c!-- */');
+      expect(html).not.toContain('/* </script><!-- */');
+    } finally {
+      vi.doUnmock('node:fs');
+      vi.resetModules();
+    }
+  });
+
   it('adds the live client before the page script when served live', () => {
     const inlined = scripts(renderHtml(dsm, { host: 'live' }));
     expect(inlined.indexOf(pageFile('live.js'))).toBeGreaterThan(-1);
@@ -28,7 +62,7 @@ describe('renderHtml', () => {
     const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/)?.[1];
     expect(csp).toBe("default-src 'none'; script-src 'nonce-abc+/='; style-src 'nonce-abc+/='; style-src-attr 'unsafe-inline'");
     const tags = [...html.matchAll(/<(script|style)\b[^>]*>/g)].map((m) => m[0]);
-    expect(tags).toHaveLength(6); // styles, data, vscode.js, cells.js, details.js, client.js
+    expect(tags).toHaveLength(7); // styles, data, vscode.js, matcher, cells.js, details.js, client.js
     expect(tags.every((tag) => tag.includes(' nonce="abc+/="'))).toBe(true);
     expect(html).toContain(pageFile('vscode.css'));
     expect(scripts(html)).toContain(pageFile('vscode.js'));

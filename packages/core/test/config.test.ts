@@ -151,3 +151,44 @@ rules:
     expect(matchGlob('src/*.ts', 'src/a/b.ts')).toBe(false);
   });
 });
+
+
+describe('architecture path matching', () => {
+  it('exposes a narrow package subpath with the shared matcher', async () => {
+    const matcher = await import('@plumbline/core/glob');
+    expect(matcher.hasGlob('src/?')).toBe(true);
+    expect(matcher.hasGlob('src/[a]/{b}')).toBe(false);
+    expect(matcher.containsPath('.', 'src/a')).toBe(true);
+    expect(matcher.matchGlob('**/a', 'a')).toBe(true);
+    expect(matcher.covers('src/?', 'src/a/file.ts')).toBe(true);
+  });
+
+  it.each([
+    ['src/a', 'src/a', true, true],
+    ['src/a', 'src/a/file.ts', false, true],
+    ['src/a', 'src/ab', false, false],
+    ['.', 'src/a', false, true],
+    ['.', '.', true, true],
+    ['src/*', 'src/a', true, true],
+    ['src/*', 'src/a/file.ts', false, true],
+    ['src/*', 'other/a', false, false],
+    ['src/?', 'src/a', true, true],
+    ['src/?', 'src/ab', false, false],
+    ['src/?', 'src/a/file.ts', false, true],
+    ['src/?', 'src//', false, false],
+    ['src/**', 'src/a/b', true, true],
+    ['**/a', 'a', true, true],
+    ['**/a', 'src/deep/a', true, true],
+    ['**/a', 'a/file.ts', false, true],
+    ['src/**/a', 'src/a', true, true],
+    ['src/**/a', 'src/deep/a', true, true],
+    ['a[1]/{b}', 'a[1]/{b}', true, true],
+    ['a[1]/{b}', 'a1/b', false, false],
+    ['a[1]/{b}', 'a[1]/{b}/c', false, true],
+    ['a.+(b)^$|', 'a.+(b)^$|', true, true],
+    ['a.+(b)^$|', 'axxb', false, false],
+  ] as const)('%s against %s', (pattern, path, exact, covered) => {
+    expect(matchGlob(pattern, path)).toBe(exact);
+    expect(covers(pattern, path)).toBe(covered);
+  });
+});

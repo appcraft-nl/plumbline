@@ -2,6 +2,9 @@
 // that it scanned it. A thrown error fails the run.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
 const vscode = require('vscode');
 
 /** Starts an MCP stdio server, initializes it and returns the names of its tools. */
@@ -70,6 +73,13 @@ exports.run = async function run() {
   }
   console.log('Plumbline uses:', JSON.stringify(uses));
   assert.deepEqual(uses, want);
+
+  // The installed VSIX carries the actual browser matcher and its classic script runs without Node imports.
+  const matcherAsset = readFileSync(join(extension.extensionPath, 'node_modules', '@plumbline', 'viz', 'dist', 'path-match.iife.js'), 'utf8');
+  const browser = { window: {} };
+  runInNewContext(matcherAsset, browser);
+  assert.equal(browser.window.pathMatch.matchGlob('**/a', 'a'), true);
+  assert.equal(browser.window.pathMatch.covers('src/?', 'src/a/file.ts'), true);
 
   // The matrix panel: its page loads under the webview's Content Security Policy and reports no errors.
   await vscode.commands.executeCommand('plumbline.showMatrix');

@@ -16,4 +16,4 @@ export * from './lookalikes.js';
 export * from './changes.js';
 export * from './posix.js';
 export * from './watch.js';
-export { matchGlob } from './glob.js';
+export { hasGlob, matchGlob } from './glob.js';

@@ -1,6 +1,7 @@
 // What the page scripts find on window: the matrix renderHtml() inlines, and the host's client (live.js or vscode.js)
 // when it has one. In a VS Code webview, also acquireVsCodeApi.
 import type { Dsm, DsmCell, DsmNode, Violation } from '@plumbline/core';
+import type { containsPath, covers, hasGlob, matchGlob } from '@plumbline/core/glob';
 import type { LiveEvents } from '../src/events.js';
 
 declare global {
@@ -28,12 +29,12 @@ declare global {
     violation(v: Violation): string;
     violationLabel(v: Violation): string;
     errorsFirst(list: Violation[]): Violation[];
-    containsPath(path: string, file: string): boolean;
   }
   /** VS Code webviews only; callable once per page. */
   function acquireVsCodeApi(): { getState(): unknown; setState(state: unknown): void; postMessage(message: unknown): void };
   interface Window {
     __DSM__: Dsm;
+    pathMatch: { containsPath: typeof containsPath; covers: typeof covers; hasGlob: typeof hasGlob; matchGlob: typeof matchGlob };
     /** The matrix's cells for the paths in view, keyed by `key` (page/cells.js). */
     /** The Details panel's HTML, for the page it describes (page/details.js). */
     matrixDetails(page: DetailsPage): Details;

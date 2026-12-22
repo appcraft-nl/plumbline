@@ -4,6 +4,7 @@
 /** @typedef {{ node: DsmNode, depth: number, parent: string, open: boolean }} VisibleNode */
 (function () {
   let dsm = window.__DSM__;
+  const { covers, hasGlob, matchGlob } = window.pathMatch;
   /** @param {string} id */
   const $ = function (id) { return /** @type {HTMLElement} */ (document.getElementById(id)); };
   const matrix = $('matrix');
@@ -343,7 +344,7 @@
         const amber = warnings + cycles;
         const border = errors ? ' err' : warnings ? ' warn' : '';
         const hatch = cycles ? ' cyc' : '';
-        const files = isGlob(p.path) || nodes.has(p.path);
+        const files = hasGlob(p.path) || nodes.has(p.path);
         const summary = [errors ? errors + (errors === 1 ? ' error' : ' errors') : '', warnings ? warnings + (warnings === 1 ? ' warning' : ' warnings') : '',
           cycles ? 'in ' + (cycles === 1 ? 'a cycle' : cycles + ' cycles') : ''].filter(Boolean).join(', ');
         return '<button type="button" class="layer-box' + border + hatch + '"' +
@@ -366,29 +367,9 @@
     });
   }
 
-  /** @param {string} pattern */
-  function isGlob(pattern) { return /[*?[{]/.test(pattern); }
-
-  /**
-   * Whether a declared path, or glob, covers a path: the same path, one below it, or a match of the glob. Globs here
-   * use `*` within a folder and `**` across folders, as in architecture files.
-   * @param {string} pattern @param {string} path
-   */
-  function covers(pattern, path) {
-    return isGlob(pattern) ? new RegExp('^' + globSource(pattern) + '(/.*)?$').test(path) : details.containsPath(pattern, path);
-  }
-
   /** The paths in the matrix a glob matches itself, not those below them. @param {string} pattern */
   function globMatches(pattern) {
-    const exact = new RegExp('^' + globSource(pattern) + '$');
-    return Array.from(nodes.keys()).filter(function (path) { return exact.test(path); });
-  }
-
-  /** @param {string} pattern */
-  function globSource(pattern) {
-    return pattern.split('**').map(function (part) {
-      return part.split('*').map(function (s) { return s.replace(/[.+?^${}()|[\]\\]/g, '\\$&'); }).join('[^/]*');
-    }).join('.*');
+    return Array.from(nodes.keys()).filter(function (path) { return matchGlob(pattern, path); });
   }
 
   /**
@@ -610,7 +591,7 @@
     const box = closest(e, 'button[data-layer-path]');
     if (!box) return;
     const path = decodeURIComponent(box.dataset.layerPath || '');
-    if (!isGlob(path)) return selectPath(path, true);
+    if (!hasGlob(path)) return selectPath(path, true);
     selectGlob(path);
   });
   $('violations').addEventListener('click', function (e) {

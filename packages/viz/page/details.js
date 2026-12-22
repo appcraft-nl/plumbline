@@ -5,6 +5,7 @@
 /** @import { DsmCell, Violation } from '@plumbline/core' */
 
 (function () {
+  const { containsPath } = window.pathMatch;
   /** @param {DetailsPage} page @returns {Details} */
   window.matrixDetails = function (page) {
     const esc = page.esc;
@@ -32,11 +33,6 @@
       return '<ul class="edges">' + edges.map(function (e) {
         return '<li>' + page.fileLabel(e.from, e.from + ':' + e.line, undefined, e.line) + ' <span class="arrow">→</span> ' + page.fileLabel(e.to, e.to) + '</li>';
       }).join('') + '</ul>';
-    }
-
-    /** @param {string} path @param {string} file */
-    function containsPath(path, file) {
-      return file === path || file.startsWith(path + '/');
     }
 
     /**
@@ -186,6 +182,6 @@
         (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + '<p class="fix">' + esc(v.fix) + '</p>' + edgeList(v.edges);
     }
 
-    return { path: path, pair: pair, glob: glob, violation: violation, violationLabel: violationLabel, errorsFirst: errorsFirst, containsPath: containsPath };
+    return { path: path, pair: pair, glob: glob, violation: violation, violationLabel: violationLabel, errorsFirst: errorsFirst };
   };
 })();

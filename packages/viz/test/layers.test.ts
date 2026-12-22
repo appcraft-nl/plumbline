@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Dsm } from '@plumbline/core';
+import { covers, matchGlob, type Dsm, type DsmNode } from '@plumbline/core';
 import { dsm, renderPage } from './page.js';
 
 describe('the layer diagram', () => {
@@ -113,6 +113,77 @@ describe('the layer diagram', () => {
     expect(detail.textContent).toMatch(/Matches features\/cart, features\/shop\s*Violations\s*warnlayer features\/cart\s*warncycle domain\.ts\s*Imports/);
     click('#detail button[data-violation]');
     expect(detail.textContent).toMatch(/^Details\s*warnlayer features\/cart/);
+  });
+
+  const file = (path: string): DsmNode => ({ path, kind: 'file', children: [], files: 1 });
+  const folder = (path: string, children: DsmNode[]): DsmNode => ({ path, kind: 'folder', children, files: children.length });
+  const selectionTree = (pattern: string): Dsm => ({
+    ...dsm,
+    nodes: [
+      folder('a', [file('a/child.ts')]),
+      folder('deep', [folder('deep/a', [file('deep/a/child.ts')])]),
+      folder('ab', [file('ab/child.ts')]),
+      folder('literal[1]', [file('literal[1]/child.ts')]),
+      folder('literal{2}', [file('literal{2}/child.ts')]),
+    ],
+    layers: [{ layer: 1, paths: [{ path: pattern }] }],
+    violations: [
+      v('rule', 'error', 'a/child.ts'),
+      v('cycle', 'warn', 'ab', { cycle: ['ab', 'deep/a'] }),
+      v('layer', 'error', 'literal[1]/child.ts'),
+      v('layer', 'error', 'literal{2}/child.ts'),
+    ],
+  });
+  const boxSelector = (pattern: string) => `#layers .layer-box[data-layer-path="${encodeURIComponent(pattern)}"]`;
+  const selectedPaths = (page: ReturnType<typeof renderPage>) => [...page.matrix.querySelectorAll('tr.sel-row th button[data-folder], tr.sel-row th button[data-file]')]
+    .map(button => button.textContent!.trim());
+  const exactLinks = (page: ReturnType<typeof renderPage>) => [...page.detail.querySelectorAll('p button[data-file]')]
+    .map(button => button.textContent);
+
+  it.each(['?', '**/a'])('uses core exact matching and coverage for %s', (pattern) => {
+    const tree = selectionTree(pattern);
+    const page = renderPage(tree);
+    const paths = ['a', 'a/child.ts', 'deep', 'deep/a', 'deep/a/child.ts', 'ab', 'ab/child.ts', 'literal[1]', 'literal[1]/child.ts', 'literal{2}', 'literal{2}/child.ts'];
+    const expected = paths.filter(path => matchGlob(pattern, path));
+    const violations = tree.violations.filter(v => (v.cycle ?? [v.from]).some(path => covers(pattern, path)));
+    expect(page.$(boxSelector(pattern)).querySelector('.tag.error')?.textContent).toBe('1');
+    page.click(boxSelector(pattern));
+    expect(exactLinks(page)).toEqual(expected);
+    expect(selectedPaths(page)).toEqual(expected.map(path => path.split('/').at(-1)));
+    expect(page.matrix.querySelectorAll('thead th.sel-col')).toHaveLength(expected.length);
+    expect([...page.detail.querySelectorAll('button[data-violation]')].map(button => button.textContent))
+      .toEqual(violations.map(v => v.severity + v.message));
+  });
+
+  it.each(['literal[1]', 'literal{2}'])('selects literal path %s with descendant violations', (pattern) => {
+    const page = renderPage(selectionTree(pattern));
+    expect(page.$(boxSelector(pattern)).querySelector('.tag.error')?.textContent).toBe('1');
+    page.click(boxSelector(pattern));
+    expect(page.detail.textContent).toMatch(/^Dependencies/);
+    expect(selectedPaths(page)).toEqual([pattern]);
+    expect(page.matrix.querySelectorAll('thead th.sel-col')).toHaveLength(1);
+  });
+
+  it('counts project-root coverage across all paths', () => {
+    const tree = selectionTree('.');
+    const page = renderPage(tree);
+    expect(page.$(boxSelector('.')).querySelector('.tag.error')?.textContent).toBe('3');
+    expect(page.$(boxSelector('.')).querySelector('.tag.warn')?.textContent).toBe('1');
+  });
+
+  it('refreshes selected glob matches and discards a removed layer pattern on live updates', () => {
+    const tree = selectionTree('**/a');
+    const page = renderPage(tree, true);
+    page.click(boxSelector('**/a'));
+    const next = { ...tree, nodes: [...tree.nodes, folder('new', [folder('new/a', [file('new/a/child.ts')])])] };
+    page.send('dsm', next);
+    expect(exactLinks(page)).toEqual(['a', 'deep/a', 'new/a']);
+    expect(page.matrix.querySelectorAll('thead th.sel-col')).toHaveLength(3);
+    page.send('dsm', { ...next, layers: [{ layer: 1, paths: [{ path: '?' }] }] });
+    expect(page.matrix.querySelectorAll('thead th.sel-col')).toHaveLength(0);
+    page.click(boxSelector('?'));
+    expect(exactLinks(page)).toEqual(['a']);
+    expect(page.matrix.querySelectorAll('thead th.sel-col')).toHaveLength(1);
   });
 
   it('says a glob has no violations, where its box shows none', () => {

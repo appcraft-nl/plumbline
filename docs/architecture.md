@@ -25,7 +25,10 @@ io: ['@acme/*', kafkajs]             # optional: packages that do I/O, besides t
 
 Plumbline checks dependencies between architecture paths. A path covers everything below it, and each file belongs
 to the most specific path named in `layers` or `rules`. Globs resolve to concrete paths, so `packages/lang-*` names
-each plugin separately. Other files are grouped by their first two folders. Root files without a declaration are grouped under `.`.
+each plugin separately. Patterns use `*` for any number of non-slash characters, `?` for one non-slash
+character, and `**` across directories. A `**/` prefix also matches zero directory segments. Brackets, braces and
+other regex metacharacters are literal. Selecting a glob in the matrix highlights its exact matches, while its
+violation count includes paths below those matches. Other files are grouped by their first two folders. Root files without a declaration are grouped under `.`.
 
 Build output, dot folders and common test files are skipped by default. Each language supplies its own patterns,
 such as `*.test.ts`, `*_test.go`, `test_*.py`, `*Test.java`, `*_spec.rb`, and files under `test/`, `tests/` and

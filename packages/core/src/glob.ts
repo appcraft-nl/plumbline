@@ -37,3 +37,14 @@ export function matchGlob(glob: string, value: string): boolean {
 export function hasGlob(s: string): boolean {
   return /[*?]/.test(s);
 }
+
+/** True for a project-relative path or a descendant of it. */
+export function containsPath(parent: string, path: string): boolean {
+  return parent === '.' || path === parent || path.startsWith(`${parent}/`);
+}
+
+/** Whether `pattern` covers a path: the same path, anything below it, or a match of its glob. */
+export function covers(pattern: string, path: string): boolean {
+  if (pattern !== '.' && hasGlob(pattern)) return matchGlob(pattern, path) || matchGlob(`${pattern}/**`, path);
+  return containsPath(pattern, path);
+}
