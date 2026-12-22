@@ -23,6 +23,9 @@ function probe(dir: string, dotted: string, files: ReadonlySet<string>): string 
   const base = posix.join(dir, ...dotted.split('.').filter(Boolean));
   if (dotted && files.has(`${base}.py`)) return `${base}.py`;
   if (files.has(`${base}/__init__.py`)) return `${base}/__init__.py`;
+  // Prefer runtime source over stubs when both are present.
+  if (dotted && files.has(`${base}.pyi`)) return `${base}.pyi`;
+  if (files.has(`${base}/__init__.pyi`)) return `${base}/__init__.pyi`;
   return undefined;
 }
 
@@ -77,7 +80,22 @@ export const python: LanguagePlugin = {
         const mod = probe(dir, rest, ctx.files);
         if (mod) out.push(mod);
       }
-      if (out.length) return out;
+      if (out.length) {
+        const initializers = new Set<string>();
+        for (const target of out) {
+          let parent = posix.dirname(target);
+          const root = dir === '.' ? '' : dir + '/';
+          while (parent !== '.' && parent !== dir && parent.startsWith(root)) {
+            // The importer's own package ancestors are already initialized when it executes.
+            if (!fromFile.startsWith(parent + '/')) {
+              const init = probe(parent, '', ctx.files);
+              if (init) initializers.add(init);
+            }
+            parent = posix.dirname(parent);
+          }
+        }
+        return [...new Set([...out, ...initializers])];
+      }
     }
     return [];
   },

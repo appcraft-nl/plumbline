@@ -16,7 +16,7 @@ export interface DsmNode {
 }
 
 /** An import as the matrix shows it; a violation's `Edge`s have the same fields and more. */
-export type DsmEdge = Pick<Edge, 'from' | 'to' | 'line'>;
+export type DsmEdge = Pick<Edge, 'from' | 'to' | 'line'> & Partial<Pick<Edge, 'specifier'>>;
 
 export interface DsmCell {
   /** Project-relative paths of sibling nodes. */
@@ -141,7 +141,7 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
           ...(severity ? { violation: severity } : {}),
           ...(cyclic ? { cyclic: true, loop: [child.path, ...findPath(siblingGraph, to, child.path)!] } : {}),
           ...(breaks.has(JSON.stringify([child.path, to])) ? { breaksCycle: true } : {}),
-          edges: edges.map(({ from, to, line }) => ({ from, to, line })),
+          edges: edges.map(({ from, to, line, specifier }) => ({ from, to, line, specifier })),
         });
       }
     }

@@ -4,7 +4,7 @@
 //
 //   node scripts/eval-history.mjs [scenario] [--all] [--history <file>]
 //
-// Rows are grouped by the judge (eval-fixes.mjs) and fixture (example and answer key) they were scored with: rows in
+// Rows are grouped by the judge (eval-fixes.mjs and eval-feature.mjs) and fixture (example and answer key) they were scored with: rows in
 // different groups are not comparable. By default each scenario shows only the group of its latest row; --all shows
 // every group.
 import { existsSync, readFileSync } from 'node:fs';

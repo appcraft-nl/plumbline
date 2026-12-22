@@ -589,6 +589,31 @@ describe('renderHtml', () => {
       expect(text).toContain('src/jobs/plan.ts:1');
     });
 
+    it('keeps errors and the original selection for a forwarded dependency', () => {
+      const forwarded = { ...tree, violations: [{ ...tree.violations[0]!, edges: [
+        { ...toRota, to: 'src/domain/wards/ward.ts', via: [toRota.to] },
+      ] }] };
+      const page = renderPage(forwarded);
+      page.click('#matrix tbody button[data-folder="2"]');
+      expect(marks(page, 1, 3)).toContain('err');
+      page.click(page.cell(1, 3));
+      expect(page.detail.textContent).toContain('jobs may not use the domain');
+      page.click('#violations button[data-violation="0"]');
+      expect(td(page, 1, 2).classList.contains('sel')).toBe(true);
+    });
+
+    it('counts one import statement resolving to several files of a derived cell', () => {
+      const second = { ...toRota, to: 'src/domain/rota/other.ts' };
+      const multiple = structuredClone(tree);
+      const rota = multiple.nodes[0]!.children[1]!.children[0]!;
+      rota.children.push(file(second.to));
+      rota.files++;
+      multiple.cells[0]!.edges.push(second);
+      const page = renderPage(multiple);
+      page.click('#matrix tbody button[data-folder="2"]');
+      expect(page.$(page.cell(1, 3)).textContent).toBe('1');
+    });
+
     it('asks the host for the uses of such cells too', () => {
       const page = renderPage(tree, false, { host: 'vscode' });
       page.click('#matrix tbody button[data-folder="2"]');

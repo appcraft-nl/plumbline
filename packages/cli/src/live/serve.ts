@@ -2,11 +2,12 @@
 // at /events (the page's side is viz/page/live.js). It writes the state file launch() looks for, tells a launching
 // process its URL, stops when no page has been open for idleMs, and replaces itself with a fresh run when its own code
 // is rebuilt.
+import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { filesHash, filesStamp } from './files.js';
 import { spawnServer } from './spawn.js';
-import { LAUNCHED_ENV, logPath, releaseState, versionOf, writeState } from './state.js';
+import { CONTROL_PATH, LAUNCHED_ENV, logPath, releaseState, versionOf, writeState } from './state.js';
 
 export interface ServeOptions {
   /** The same id launch() was given. */
@@ -76,6 +77,7 @@ export async function serve<Events extends ServerEvents = ServerEvents>(o: Serve
   const idleMs = o.idleMs ?? (launched ? 10 * 60e3 : 0);
   let build = code && filesHash(code);
   const version = versionOf(key, build);
+  const token = randomBytes(32).toString('hex');
   const clients = new Set<ServerResponse>();
   const latest = new Map<string, string>([['version', message('version', version)]]); // the latest message of each event
   let port = 0;
@@ -84,7 +86,20 @@ export async function serve<Events extends ServerEvents = ServerEvents>(o: Serve
   const server = createServer((req, res) => {
     // Only requests for this server's own host name: a DNS-rebinding page on another name can't read it.
     if (req.headers.host !== '127.0.0.1:' + port && req.headers.host !== 'localhost:' + port) return void res.writeHead(403).end();
-    const url = new URL(req.url ?? '/', 'http://localhost');
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://localhost');
+    } catch {
+      return void res.writeHead(400).end();
+    }
+    if (url.pathname === CONTROL_PATH) {
+      if (req.headers.authorization !== `Bearer ${token}`) return void res.writeHead(403).end();
+      if (req.method === 'POST') {
+        res.writeHead(204).end(() => void stopBySelf());
+      } else if (req.method === 'HEAD') res.writeHead(204).end();
+      else res.writeHead(405).end();
+      return;
+    }
     if (url.pathname === '/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write('retry: 1000\n\n'); // reconnect quickly when a replacing server takes over the port
@@ -118,7 +133,7 @@ export async function serve<Events extends ServerEvents = ServerEvents>(o: Serve
   }
   port = (server.address() as AddressInfo).port;
   const url = `http://127.0.0.1:${port}/`;
-  writeState(id, { pid: process.pid, url, port, version });
+  writeState(id, { pid: process.pid, url, port, version, token });
 
   const heartbeat = setInterval(() => clients.forEach((c) => c.write(': ping\n\n')), HEARTBEAT_MS);
   heartbeat.unref();
@@ -161,8 +176,13 @@ export async function serve<Events extends ServerEvents = ServerEvents>(o: Serve
         return; // wait until a build has finished writing
       }
       if (!changed || stamp === null) return;
+      let hash: string;
+      try {
+        hash = filesHash(code);
+      } catch {
+        return; // the build changed while hashing; retry after it settles
+      }
       changed = false;
-      const hash = filesHash(code);
       if (hash === build) return;
       build = hash; // a build that does not start is not tried again until the code changes once more
       restarting = true;

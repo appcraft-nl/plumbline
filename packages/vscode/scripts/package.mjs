@@ -7,14 +7,14 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
 const repo = join(here, '../..');
 const stage = join(here, 'build/stage');
 const { name, version } = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'));
-const out = process.argv[2] ?? join(here, 'build', `${name}-${version}.vsix`);
+const out = process.argv[2] !== undefined ? resolve(process.argv[2]) : join(here, 'build', `${name}-${version}.vsix`);
 const vsce = join(dirname(createRequire(import.meta.url).resolve('@vscode/vsce/package.json')), 'vsce');
 
 rmSync(stage, { recursive: true, force: true });

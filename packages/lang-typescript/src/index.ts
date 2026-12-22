@@ -2,60 +2,19 @@ import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import type { ImportRef, LanguagePlugin, ResolveContext } from '@plumbline/core';
 import { namedImports, fileFacts } from './names.js';
+import { compilerConfigs, resolveAlias, type CompilerConfig } from './config.js';
 
 const require = createRequire(import.meta.url);
 const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const JS_TO_TS: Record<string, string[]> = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
 
 interface State {
-  baseUrl?: string;
-  paths: { prefix: string; suffix: string; wildcard: boolean; targets: string[] }[];
-  /** Workspace package name -> package folder. */
-  packages: Map<string, { dir: string; main?: string }>;
-}
-
-/** Strips comments and trailing commas so tsconfig.json (JSONC) can be parsed. */
-function parseJsonc(text: string): any {
-  let out = '';
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
-    if (c === '"') {
-      const start = i;
-      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
-      out += text.slice(start, i + 1);
-    } else if (c === '/' && text[i + 1] === '/') {
-      while (i < text.length && text[i] !== '\n') i++;
-      out += '\n';
-    } else if (c === '/' && text[i + 1] === '*') {
-      i = text.indexOf('*/', i + 2);
-      if (i === -1) break;
-      i++;
-    } else out += c;
-  }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+  configs: Map<string, CompilerConfig>;
+  packages: Map<string, { dir: string; main?: string; exports?: unknown }>;
 }
 
 function setup(ctx: ResolveContext): State {
-  const state: State = { paths: [], packages: new Map() };
-  const tsconfig = ctx.readFile('tsconfig.json') ?? ctx.readFile('jsconfig.json');
-  if (tsconfig) {
-    try {
-      const opts = parseJsonc(tsconfig).compilerOptions ?? {};
-      if (typeof opts.baseUrl === 'string') state.baseUrl = posix.normalize(opts.baseUrl);
-      const base = state.baseUrl ?? '.';
-      for (const [pattern, targets] of Object.entries<string[]>(opts.paths ?? {})) {
-        const star = pattern.indexOf('*');
-        state.paths.push({
-          prefix: star === -1 ? pattern : pattern.slice(0, star),
-          suffix: star === -1 ? '' : pattern.slice(star + 1),
-          wildcard: star !== -1,
-          targets: targets.map((t) => posix.join(base, t)),
-        });
-      }
-    } catch {
-      // An unreadable tsconfig only means fewer aliases resolve.
-    }
-  }
+  const state: State = { configs: new Map(), packages: new Map() };
   // Workspace packages: any package.json in a folder that holds (or is above) source files.
   const dirs = new Set<string>(['.']);
   for (const f of ctx.files) {
@@ -65,12 +24,14 @@ function setup(ctx: ResolveContext): State {
       d = posix.dirname(d);
     }
   }
+  state.configs = compilerConfigs(dirs, ctx);
   for (const dir of dirs) {
     const text = ctx.readFile(posix.join(dir, 'package.json'));
     if (!text) continue;
     try {
       const pkg = JSON.parse(text);
-      if (typeof pkg.name === 'string') state.packages.set(pkg.name, { dir, main: pkg.source ?? pkg.module ?? pkg.main });
+      const main = [pkg.source, pkg.module, pkg.main].find(entry => typeof entry === 'string');
+      if (typeof pkg.name === 'string') state.packages.set(pkg.name, { dir, main, exports: pkg.exports });
     } catch {
       // ignore broken package.json
     }
@@ -92,23 +53,56 @@ function probe(base: string, files: ReadonlySet<string>): string | undefined {
   return undefined;
 }
 
+/** Declared package targets may point at a build output whose source is scanned instead. */
+function probePackageTarget(dir: string, target: string, files: ReadonlySet<string>): string | undefined {
+  const path = posix.join(dir, target);
+  return probe(path, files) ?? probe(path.replace(/(^|\/)(dist|lib|build|out)\//, '$1src/'), files);
+}
+
+function exportTargets(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(exportTargets);
+  if (!value || typeof value !== 'object') return [];
+  // Prefer typed/source targets when available; the parser does not distinguish import and require conditions.
+  const conditions = value as Record<string, unknown>;
+  return ['source', 'types', 'import', 'require', 'node', 'default'].flatMap(condition => exportTargets(conditions[condition]));
+}
+
+function packageExports(value: unknown, subpath: string): string[] {
+  const key = subpath ? './' + subpath : '.';
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return subpath ? [] : exportTargets(value);
+  const entries = value as Record<string, unknown>;
+  if (!Object.keys(entries).some(pattern => pattern.startsWith('.'))) return subpath ? [] : exportTargets(value);
+  if (Object.hasOwn(entries, key)) return exportTargets(entries[key]);
+  const patterns = Object.keys(entries).filter(pattern => {
+    const star = pattern.indexOf('*');
+    return star >= 0 && key.startsWith(pattern.slice(0, star)) && key.endsWith(pattern.slice(star + 1))
+      && key.length >= pattern.length - 1;
+  }).sort((a, b) => b.indexOf('*') - a.indexOf('*') || b.length - a.length);
+  const pattern = patterns[0];
+  if (!pattern) return [];
+  const star = pattern.indexOf('*');
+  const matched = key.slice(star, key.length - (pattern.length - star - 1));
+  return exportTargets(entries[pattern]).map(target => target.replaceAll('*', matched));
+}
+
 function resolveWorkspacePackage(spec: string, state: State, files: ReadonlySet<string>): string | undefined {
   const parts = spec.split('/');
   const nameLen = spec.startsWith('@') ? 2 : 1;
   const pkg = state.packages.get(parts.slice(0, nameLen).join('/'));
   if (!pkg) return undefined;
   const sub = parts.slice(nameLen).join('/');
+  if (pkg.exports !== undefined) {
+    for (const target of packageExports(pkg.exports, sub)) {
+      if (!target.startsWith('./')) continue;
+      const hit = probePackageTarget(pkg.dir, target, files);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
   if (sub) return probe(posix.join(pkg.dir, 'src', sub), files) ?? probe(posix.join(pkg.dir, sub), files);
-  const candidates = [posix.join(pkg.dir, 'src/index'), posix.join(pkg.dir, 'index')];
-  if (pkg.main) {
-    const main = posix.join(pkg.dir, pkg.main).replace(/\.[cm]?js$/, '');
-    candidates.push(main, main.replace(/(^|\/)(dist|lib|build|out)\//, '$1src/'));
-  }
-  for (const c of candidates) {
-    const hit = probe(c, files);
-    if (hit) return hit;
-  }
-  return undefined;
+  const declared = pkg.main && probePackageTarget(pkg.dir, pkg.main, files);
+  return declared || probe(posix.join(pkg.dir, 'src/index'), files) || probe(posix.join(pkg.dir, 'index'), files);
 }
 
 export const typescript: LanguagePlugin = {
@@ -136,18 +130,15 @@ export const typescript: LanguagePlugin = {
       const hit = probe(posix.join(posix.dirname(fromFile), spec), ctx.files);
       return hit ? [hit] : [];
     }
-    for (const p of state.paths) {
-      if (!spec.startsWith(p.prefix) || !spec.endsWith(p.suffix) || (!p.wildcard && spec !== p.prefix)) continue;
-      const star = spec.slice(p.prefix.length, spec.length - p.suffix.length);
-      for (const t of p.targets) {
-        const hit = probe(t.replace('*', star), ctx.files);
-        if (hit) return [hit];
-      }
+    const config = state.configs.get(posix.dirname(fromFile));
+    for (const candidate of resolveAlias(spec, config)) {
+      const hit = probe(candidate, ctx.files);
+      if (hit) return [hit];
     }
     const ws = resolveWorkspacePackage(spec, state, ctx.files);
     if (ws) return [ws];
-    if (state.baseUrl) {
-      const hit = probe(posix.join(state.baseUrl, spec), ctx.files);
+    if (config?.baseUrl) {
+      const hit = probe(posix.join(config.baseUrl, spec), ctx.files);
       if (hit) return [hit];
     }
     return [];

@@ -2,7 +2,7 @@
 
 ## Install the CLI
 
-Requires Node.js 22+ and pnpm. Clone Plumbline once, build it, and make the CLI available on your PATH.
+Requires Node.js 22.12+ (22.x), 24.x, or 26+ and pnpm. Clone Plumbline once, build it, and make the CLI available on your PATH.
 
 ```sh
 git clone https://github.com/appcraft-nl/plumbline.git

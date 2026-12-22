@@ -140,8 +140,20 @@ describe('look-alikes are reported', () => {
     expect(text.stdout).toContain('      src/ui/App.tsx:1 -> src/app/pricing.ts');
     expect(text.stdout).toContain('0 error(s), 1 warning(s)');
     expect(cli('check', '--strict').status).toBe(1);
+    expect(JSON.parse(cli('check', '--json').stdout).stats.warnings).toBe(1);
     expect(JSON.parse(cli('check', '--json').stdout).lookalikes).toEqual([expect.objectContaining({ file: 'src/app/pricing.ts', name: 'formatPrice' })]);
     expect(cli('check', '--format', 'github').stdout).toContain('::warning file=src/ui/App.tsx,line=1,title=Plumbline look-alike::src/app/pricing.ts exports');
+  });
+
+  it('escapes GitHub annotation properties and messages', async () => {
+    await project({
+      ...DOMAIN,
+      'src/ui/a,b.ts': "import { price } from '../domain/pricing';\nexport const total = price(1);\n",
+    }, ARCHITECTURE.replace('    allow:', '    reason: "percent %\\n::warning::injected"\n    allow:'));
+    const output = cli('check', '--format', 'github').stdout;
+    expect(output).toContain('file=src/ui/a%2Cb.ts');
+    expect(output).toContain('percent %25%0A::warning::injected');
+    expect(output).not.toContain('\n::warning::injected');
   });
 
   it('by the MCP check_rules tool', async () => {

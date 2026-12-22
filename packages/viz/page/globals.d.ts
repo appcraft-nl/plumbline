@@ -1,6 +1,6 @@
 // What the page scripts find on window: the matrix renderHtml() inlines, and the host's client (live.js or vscode.js)
 // when it has one. In a VS Code webview, also acquireVsCodeApi.
-import type { Dsm, DsmCell, DsmNode, Violation } from '@plumbline/core';
+import type { Dsm, DsmCell, DsmEdge, DsmNode, Violation } from '@plumbline/core';
 import type { containsPath, covers, hasGlob, matchGlob } from '@plumbline/core/glob';
 import type { LiveEvents } from '../src/events.js';
 
@@ -38,6 +38,8 @@ declare global {
     /** The matrix's cells for the paths in view, keyed by `key` (page/cells.js). */
     /** The Details panel's HTML, for the page it describes (page/details.js). */
     matrixDetails(page: DetailsPage): Details;
+    matrixImportTarget(edge: DsmEdge & { via?: string[] }): string;
+    matrixEdgeKey(edge: DsmEdge): string;
     matrixCells(dsm: Dsm, paths: string[], key: (from: string, to: string) => string): Map<string, DsmCell & { derived?: true }>;
     livePage?: {
       on<K extends keyof LiveEvents>(event: K, fn: (data: LiveEvents[K]) => void): void;

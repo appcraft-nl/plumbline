@@ -146,7 +146,11 @@ function forwardedCallee(fn: SyntaxNode): SyntaxNode | undefined {
     return spread?.type === 'identifier' ? `...${spread.text}` : undefined;
   });
   if (args.length !== params.length || args.some((a, i) => a !== params[i])) return undefined;
-  return callee(expr.childForFieldName('function'));
+  const target = callee(expr.childForFieldName('function'));
+  if (!target) return undefined;
+  const local = target.type === 'identifier' ? target.text : target.childForFieldName('object')!.text;
+  if (params.some(p => p === local || p === `...${local}`) || fn.childForFieldName('name')?.text === local) return undefined;
+  return target;
 }
 
 /** Top-level functions (and aliases) with the local name they are declared by. */
@@ -178,7 +182,7 @@ function forwarders(root: SyntaxNode): Map<string, [exported: string, member: st
     const decl = inline ? (sourceless(stmt) && !isDefault(stmt) ? stmt.childForFieldName('declaration') : null) : stmt;
     if (!decl) continue;
     for (const [name, fn] of functionsOf(decl)) {
-      const names = inline ? [name] : exported.get(name) ?? [];
+      const names = [...new Set([...(inline ? [name] : []), ...(exported.get(name) ?? [])])];
       const callee = names.length ? forwardedCallee(fn) : undefined;
       if (!callee) continue;
       const [local, member] = callee.type === 'identifier'
@@ -253,12 +257,22 @@ function importedLocals(root: SyntaxNode): Set<string> {
   return out;
 }
 
+/** Local names bound by a destructuring pattern, excluding property keys and default values. */
+function boundNames(pattern: SyntaxNode | null): string[] {
+  if (!pattern) return [];
+  if (pattern.type === 'identifier' || pattern.type === 'shorthand_property_identifier_pattern') return [pattern.text];
+  if (pattern.type === 'pair_pattern') return boundNames(pattern.childForFieldName('value'));
+  if (pattern.type === 'assignment_pattern' || pattern.type === 'object_assignment_pattern') return boundNames(pattern.childForFieldName('left'));
+  if (['array_pattern', 'object_pattern', 'rest_pattern'].includes(pattern.type)) return children(pattern).flatMap(boundNames);
+  return [];
+}
+
 /** The names of what a declaration declares: `const a = 1, b = 2` gives a and b. */
 function declared(node: SyntaxNode): string[] {
   if (node.type === 'lexical_declaration' || node.type === 'variable_declaration') {
     return children(node).filter((d) => d.type === 'variable_declarator').flatMap((d) => {
       const name = d.childForFieldName('name');
-      return name?.type === 'identifier' ? [name.text] : [];
+      return boundNames(name);
     });
   }
   if (node.type === 'ambient_declaration') return children(node).flatMap(declared);

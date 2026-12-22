@@ -35,8 +35,8 @@
   let weightKind = canCountUses && readStorage(usesKey) === 'uses' ? 'uses' : 'imports';
   /** Uses per cell key, as the host counted them: null where no language server had data. @type {Map<string, number | null>} */
   const uses = new Map();
-  /** The cells last asked for, and the selected one among them. Answers shrink what is missing but need no new request:
-   * only cells not asked for yet, or another selected cell, do. @type {Set<string>} */
+  /** The cells in the current request batch, and the selected one among them. A finished batch or new selection
+   * allows another request. @type {Set<string>} */
   let usesRequested = new Set();
   /** @type {string | null} */
   let usesPriority = null;
@@ -78,8 +78,7 @@
   /** @param {string} from @param {string} to */
   function cellKey(from, to) { return JSON.stringify([from, to]); }
 
-  /** @param {DsmCell['edges'][number]} edge */
-  function edgeKey(edge) { return JSON.stringify([edge.from, edge.to, edge.line]); }
+  const edgeKey = window.matrixEdgeKey;
 
   /** @param {DsmNode} node */
   function label(node) { return node.path.slice(node.path.lastIndexOf('/') + 1); }
@@ -315,12 +314,14 @@
     const priority = selected && 'from' in selected ? cellKey(visibleAncestor(selected.from), visibleAncestor(selected.to)) : '';
     if (selected && 'from' in selected) add(visibleAncestor(selected.from), visibleAncestor(selected.to));
     visible.forEach(function (row) { visible.forEach(function (column) { add(column.node.path, row.node.path); }); });
-    const fresh = want.some(function (pair) { return !usesRequested.has(cellKey(pair[0], pair[1])); });
-    if (!fresh && priority === usesPriority) return;
-    usesRequested = new Set(want.map(function (pair) { return cellKey(pair[0], pair[1]); }));
-    usesPriority = priority;
+    const pending = want.some(function (pair) { return usesRequested.has(cellKey(pair[0], pair[1])); });
+    if (pending && priority === usesPriority) return;
     if (!want.length) return;
-    window.livePage.requestUses(want, usesFresh);
+    // The host accepts at most 5,000 cells. Wait for this batch's visible results before asking for the next one.
+    const batch = want.slice(0, 5000);
+    usesRequested = new Set(batch.map(function (pair) { return cellKey(pair[0], pair[1]); }));
+    usesPriority = priority;
+    window.livePage.requestUses(batch, usesFresh);
     usesFresh = false;
   }
 

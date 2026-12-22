@@ -14,10 +14,11 @@ export class WorkspaceRoots implements vscode.Disposable {
   readonly onDidChange = this.changed.event;
 
   constructor(private readonly log: vscode.LogOutputChannel) {
-    const watcher = vscode.workspace.createFileSystemWatcher(CONFIG_GLOB, false, true, false);
+    const watcher = vscode.workspace.createFileSystemWatcher(CONFIG_GLOB, false, false, false);
     this.disposables.push(
       watcher,
       watcher.onDidCreate(() => this.refresh()),
+      watcher.onDidChange(() => this.refresh()),
       watcher.onDidDelete(() => this.refresh()),
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.refresh()),
     );
@@ -55,7 +56,11 @@ export class WorkspaceRoots implements vscode.Disposable {
     }
     for (const root of roots) {
       if (this.projects.has(root)) continue;
-      this.projects.set(root, this.open(root));
+      const project = this.open(root);
+      this.projects.set(root, project);
+      void project.then((opened) => {
+        if (!opened && this.projects.get(root) === project) this.projects.delete(root);
+      });
       changed = true;
     }
     await Promise.all(this.projects.values());

@@ -9,8 +9,14 @@
   /** @param {string} path @param {string} file */
   function contains(path, file) { return file === path || file.startsWith(path + '/'); }
 
+  /** The target of the import that started a forwarded dependency. @param {DsmEdge & { via?: string[] }} edge */
+  function importTarget(edge) { return edge.via?.[0] ?? edge.to; }
+
   /** @param {DsmEdge} edge */
-  function edgeKey(edge) { return JSON.stringify([edge.from, edge.to, edge.line]); }
+  function edgeKey(edge) { return JSON.stringify([edge.from, importTarget(edge), edge.line]); }
+
+  /** @param {DsmEdge} edge */
+  function statementKey(edge) { return JSON.stringify([edge.from, edge.line, edge.specifier ?? edge.to]); }
 
   /**
    * The cells between the paths in view: the core's sibling cells as they are, and one for every other pair with
@@ -39,6 +45,8 @@
     }
     /** @type {Map<string, MatrixCell>} */
     const result = new Map();
+    /** @type {Map<string, Set<string>>} */
+    const statements = new Map();
     dsm.cells.forEach(function (cell) {
       if (shown.has(cell.from) && shown.has(cell.to)) result.set(key(cell.from, cell.to), cell);
     });
@@ -52,7 +60,10 @@
             let cell = result.get(k);
             if (cell && !cell.derived) return;
             if (!cell) result.set(k, (cell = { from: from, to: to, weight: 0, edges: [], derived: true }));
-            cell.weight++;
+            let imports = statements.get(k);
+            if (!imports) statements.set(k, imports = new Set());
+            imports.add(statementKey(edge));
+            cell.weight = imports.size;
             cell.edges.push(edge);
             const level = severity.get(edgeKey(edge));
             if (level === 'error' || (level && !cell.violation)) cell.violation = level;
@@ -65,4 +76,6 @@
   }
 
   window.matrixCells = cellsInView;
+  window.matrixImportTarget = importTarget;
+  window.matrixEdgeKey = edgeKey;
 })();

@@ -42,6 +42,19 @@ describe('introduced and existing violations', () => {
     expect(changes.has('src/ui/App.tsx')).toBe(false);
   });
 
+  it('keeps exact paths for tracked and untracked files with unusual names', () => {
+    dir = tempDir('origin-paths');
+    git('init', '-q');
+    for (const path of ['with space.ts', 'with\ttab.ts', 'with\nnewline.ts']) writeFileSync(join(dir, path), 'export {};\n');
+    git('add', '-A');
+    git('commit', '-qm', 'start');
+    for (const path of ['with space.ts', 'with\ttab.ts', 'with\nnewline.ts']) writeFileSync(join(dir, path), 'export {};\nimport "./other";\n');
+    writeFileSync(join(dir, 'new\tfile.ts'), 'export {};\n');
+    const changes = gitChanges(dir)!;
+    for (const path of ['with space.ts', 'with\ttab.ts', 'with\nnewline.ts']) expect(changes.get(path)).toEqual(new Set([2]));
+    expect(changes.get('new\tfile.ts')).toBe('all');
+  });
+
   it('are marked by plumbline check', () => {
     changedShop();
     const json = JSON.parse(spawnSync(process.execPath, [bin, 'check', '--json'], { cwd: dir, encoding: 'utf8' }).stdout);

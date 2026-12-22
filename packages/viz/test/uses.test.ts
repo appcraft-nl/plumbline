@@ -68,6 +68,22 @@ describe('weighing cells by uses', () => {
     expect(posted(page).map((m) => m.fresh)).toEqual([true, false, false]); // the extension forgets its counts on an update
   });
 
+  it('requests additional batches after a full batch has been counted', () => {
+    const nodes = Array.from({ length: 72 }, (_, i) => ({ path: `file${i}.ts`, kind: 'file' as const, children: [], files: 1 }));
+    const cells = nodes.flatMap(({ path: from }) => nodes.filter(({ path: to }) => from !== to)
+      .map(({ path: to }) => ({ from, to, weight: 1, edges: [{ from, to, line: 1 }] })));
+    const page = renderPage({ ...tree, nodes, cells }, false, { host: 'vscode' });
+    pick(page, 'uses');
+    const first = requests(page)[0] as [string, string][];
+    expect(first).toHaveLength(5000);
+    page.post({ event: 'uses', data: first.slice(0, 100).map(([from, to]) => [from, to, 1]) });
+    expect(requests(page)).toHaveLength(1);
+    page.post({ event: 'uses', data: first.slice(100).map(([from, to]) => [from, to, 1]) });
+    const second = requests(page)[1] as [string, string][];
+    expect(second).toHaveLength(cells.length - first.length);
+    expect(new Set([...first, ...second].map((pair) => JSON.stringify(pair))).size).toBe(cells.length);
+  });
+
   it('remembers the choice in the webview state', () => {
     const first = renderPage(tree, false, { host: 'vscode' });
     pick(first, 'uses');

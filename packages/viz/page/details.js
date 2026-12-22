@@ -142,7 +142,7 @@
       if (!edges.length) return { html: h + '<p>No imports.</p>', hasImports: false };
       if (cell) h += '<p>' + cell.weight + (cell.weight === 1 ? ' import' : ' imports') + (weightKind === 'uses' ? ', ' + page.usesText(cell) : '') + '</p>';
       const violations = errorsFirst(dsm.violations).filter(function (v) {
-        return v.edges.some(function (edge) { return matchesPair(edge.from, edge.to); });
+        return v.edges.some(function (edge) { return matchesPair(edge.from, window.matrixImportTarget(edge)); });
       });
       violations.forEach(function (v) {
         h += '<p>' + violationLabel(v) + (v.reason ? '<br><span class="reason">' + esc(v.reason) + '</span>' : '') +

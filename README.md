@@ -23,7 +23,7 @@ The extension provides a live matrix, navigation to source code, violations in t
 
 ### CLI and other editors
 
-Requires Node.js 22+ and pnpm. Build and install the command from a checkout:
+Requires Node.js 22.12+ (22.x), 24.x, or 26+ and pnpm. Build and install the command from a checkout:
 
 ```sh
 git clone https://github.com/appcraft-nl/plumbline.git

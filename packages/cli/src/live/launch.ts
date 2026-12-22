@@ -5,7 +5,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { filesHash } from './files.js';
 import { openInBrowser } from './open.js';
 import { spawnServer } from './spawn.js';
-import { logPath, readState, statePath, versionOf, type State } from './state.js';
+import { CONTROL_PATH, logPath, readState, statePath, versionOf, type State } from './state.js';
 
 export interface LaunchOptions {
   /** One server per id. */
@@ -40,11 +40,11 @@ export interface Launched {
 export async function launch({ id, key, code, argv, env = {}, open = true, timeoutMs = 15e3 }: LaunchOptions): Promise<Launched> {
   const log = logPath(id);
   const current = readState(id);
-  if (current?.version === versionOf(key, code && filesHash(code)) && (await responds(current.url))) {
+  if (current?.version === versionOf(key, code && filesHash(code)) && (await control(current, 'HEAD'))) {
     if (open) openInBrowser(current.url);
     return { url: current.url, pid: current.pid, reused: true, log };
   }
-  if (current) await stopProcess(current.pid);
+  if (current) await stopServer(current);
 
   const ready = await spawnServer({ argv, env, port: current?.port, log, timeoutMs });
   if (!ready) {
@@ -58,33 +58,35 @@ export async function launch({ id, key, code, argv, env = {}, open = true, timeo
 /** Stops the server for `id` and waits until it has exited. Resolves its state, or null if none was running. */
 export async function stop(id: string): Promise<State | null> {
   const s = readState(id);
-  if (s) await stopProcess(s.pid);
-  rmSync(statePath(id), { force: true });
-  return s;
+  const stopped = s && await stopServer(s);
+  // A concurrent replacement may have published a new state file.
+  const current = readState(id);
+  if (!current || (s && current.token === s.token)) rmSync(statePath(id), { force: true });
+  return stopped ? s : null;
 }
 
-// SIGTERM, then wait up to 3 s for it to exit (it releases its port and state file); SIGKILL after that.
-async function stopProcess(pid: number) {
-  try {
-    process.kill(pid, 'SIGTERM');
-  } catch {
-    return;
-  }
+// Only the server holding the state file's random token is authorized to stop itself.
+async function stopServer(state: State) {
+  if (!await control(state, 'POST')) return false;
   for (const end = Date.now() + 3000; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) {
     try {
-      process.kill(pid, 0);
+      process.kill(state.pid, 0);
     } catch {
-      return;
+      return true;
     }
   }
-  try {
-    process.kill(pid, 'SIGKILL');
-  } catch {}
+  return true;
 }
 
-async function responds(url: string) {
+async function control(state: State, method: 'HEAD' | 'POST') {
   try {
-    return (await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(1000) })).ok;
+    const response = await fetch(new URL(CONTROL_PATH, state.url), {
+      method,
+      headers: { authorization: `Bearer ${state.token}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(1000),
+    });
+    return response.status === 204;
   } catch {
     return false;
   }

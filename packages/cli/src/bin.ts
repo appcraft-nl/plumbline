@@ -14,6 +14,9 @@ import type { WatchOptions } from './watch.js';
 
 const packageVersion = (): string => JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
+const escapeAnnotation = (value: string) => value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+const escapeProperty = (value: string) => escapeAnnotation(value).replaceAll(':', '%3A').replaceAll(',', '%2C');
+
 const HELP = `plumbline: live dependency matrix and architecture guardrails
 
 Usage: plumbline <command> [options]
@@ -127,20 +130,20 @@ async function main(argv: string[]): Promise<number> {
       const failing = [...violations, ...lookalikes].filter((v) => v.severity === 'error' || values.strict);
       if (format === 'json') {
         const advice = originAdvice([...violations, ...lookalikes]);
-        console.log(JSON.stringify({ stats: dsm.stats, ...(advice ? { advice } : {}), violations, lookalikes, hints: dsm.hints }, null, 2));
+        console.log(JSON.stringify({ stats: { ...dsm.stats, warnings: dsm.stats.warnings + lookalikes.length }, ...(advice ? { advice } : {}), violations, lookalikes, hints: dsm.hints }, null, 2));
       } else if (format === 'github') {
         for (const v of violations) {
           const level = v.severity === 'error' ? 'error' : 'warning';
           const e = v.edges[0];
-          const where = e ? ` file=${e.from},line=${e.line}` : '';
+          const where = e ? ` file=${escapeProperty(e.from)},line=${e.line}` : '';
           const avoid = v.avoid.length ? ` Not a fix: ${v.avoid.join('; ')}.` : '';
-          console.log(`::${level}${where},title=Plumbline ${v.kind}::${v.message}${v.reason ? ` (${v.reason})` : ''}. Fix: ${v.fix}${avoid}`);
+          console.log(`::${level}${where},title=Plumbline ${v.kind}::${escapeAnnotation(`${v.message}${v.reason ? ` (${v.reason})` : ''}. Fix: ${v.fix}${avoid}`)}`);
         }
         for (const l of lookalikes) {
           const e = l.edges[0]!;
-          console.log(`::warning file=${e.from},line=${e.line},title=Plumbline look-alike::${l.message}. Fix: ${l.fix}`);
+          console.log(`::warning file=${escapeProperty(e.from)},line=${e.line},title=Plumbline look-alike::${escapeAnnotation(`${l.message}. Fix: ${l.fix}`)}`);
         }
-        for (const hint of dsm.hints) console.log(`::notice title=Plumbline rule::${hint.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
+        for (const hint of dsm.hints) console.log(`::notice title=Plumbline rule::${escapeAnnotation(hint)}`);
       } else {
         if (!project.config.path) console.log(dim('No architecture.yml found: only cycles are checked. Run `plumbline init` to create one.'));
         for (const v of violations) printViolation(v);

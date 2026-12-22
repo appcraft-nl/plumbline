@@ -1,6 +1,6 @@
 # Development
 
-Requires Node.js 22+ and pnpm. From the repository root:
+Requires Node.js 22.12+ (22.x), 24.x, or 26+ and pnpm. From the repository root:
 
 ```sh
 pnpm install

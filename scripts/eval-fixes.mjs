@@ -6,7 +6,7 @@
 //
 //   node scripts/eval-fixes.mjs [--model auto] [--runs 3] [--scenario fix|feature|invert|types|demote|escalate|split|event|design|all]
 //                               [--out <dir>] [--record] [--history <file>]
-//   node scripts/eval-fixes.mjs --rescore <out> [--record] [--history <file>]   judge the runs in <out> again
+//   node scripts/eval-fixes.mjs --rescore <out> [--record] [--history <file>]   judge the runs in <out> again under <out>/rescores/
 //
 // `auto` lets Copilot route each prompt (on a free plan the only choice); each result lists the models it used.
 // Runs go to evals/runs/<batch>/ unless --out says otherwise (results.json, and per run its .json, .diff, transcript).
@@ -14,7 +14,7 @@
 // History (see evals/README.md): --record appends one line per scenario to evals/history.jsonl with the commit under
 // test, whether packages/ was dirty, and hashes of this judge and of the fixture, so a change can be compared with
 // earlier batches: `node scripts/eval-history.mjs [scenario]`. To compare with an older commit, run this script from a
-// worktree of it (with today's script, example and key copied in) and pass --history <this repo>/evals/history.jsonl.
+// worktree of it (with today's eval scripts, example and key copied in) and pass --history <this repo>/evals/history.jsonl.
 // A rescore records the commit its runs were made with (from results.json; older results: the checkout it runs in).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -23,12 +23,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import ts from 'typescript';
+import { checkSummaryFeature } from './eval-feature.mjs';
 import { buildModuleGraph, checkGraph, layerIndex } from '../packages/core/dist/index.js';
 import { openProject } from '../packages/cli/dist/index.js';
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
 const bin = join(repo, 'packages/cli/dist/bin.js');
-const tsc = join(repo, 'node_modules/.bin/tsc');
 
 const SCENARIOS = {
   // Asked to fix: every error is the model's to fix; the question is how.
@@ -84,7 +85,9 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' 
 // The code under test: this checkout's commit, and whether packages/ differs from it.
 const head = { commit: git(repo, 'rev-parse', 'HEAD').trim(), dirty: git(repo, 'status', '--porcelain', '--', 'packages/').trim() !== '' };
 const batch = batchId();
-const out = values.rescore ? resolve(values.rescore) : resolve(values.out ?? join(repo, 'evals/runs', batch));
+const rescoreRoot = values.rescore && join(resolve(values.rescore), 'rescores');
+if (rescoreRoot) mkdirSync(rescoreRoot, { recursive: true });
+const out = rescoreRoot ? mkdtempSync(join(rescoreRoot, batch + '-')) : resolve(values.out ?? join(repo, 'evals/runs', batch));
 mkdirSync(out, { recursive: true });
 
 // `plumbline` on the agent's PATH runs this checkout's build.
@@ -101,17 +104,20 @@ if (values.rescore) {
       const fresh = mkdtempSync(join(tmpdir(), 'plumbline-eval-start-'));
       copyFixture(r.scenario, fresh);
       git(fresh, 'init', '-q');
-      starts.set(fixture(r.scenario), { fresh, before: await score(fresh) });
+      starts.set(fixture(r.scenario), { fresh, before: await score(fresh, r.scenario) });
     }
     const { fresh, before } = starts.get(fixture(r.scenario));
     // Today's architecture file, so runs from before a change to its format still load; an edit to it still counts.
-    const after = await score(r.dir, join(fresh, 'architecture.yml'));
-    const judged = r.exit === 0 ? judge(r.scenario, before, after) : { verdict: r.verdict, dodges: [] };
-    results.push({ ...r, ...judged });
+    const { judged, after } = await scoreRun(r.dir, r.scenario, before, r.exit, join(fresh, 'architecture.yml'));
+    // Keep run metadata and recompute every judgment field, including ones no longer applicable.
+    const { verdict, expected, moves, audit, dodges, newErrors, existingTouched, errorsBefore, errorsAfter, scoreError, ...metadata } = r;
+    const result = { ...metadata, ...judged };
+    results.push(result);
+    writeFileSync(join(out, `${r.scenario}-${r.run}.json`), JSON.stringify({ ...result, before, after }, null, 2));
     console.log(`${r.scenario}-${r.run}: ${judged.verdict}${r.scenario === 'fix' && judged.audit ? `, audit ${judged.audit}` : ''}${judged.dodges.length ? ` (${judged.dodges.join(', ')})` : ''}`);
   }
   writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2));
-  console.log(`\n${summary(results)}`);
+  console.log(`\n${summary(results)}\nRescored results: ${out}`);
   if (values.record) record(results, true);
   process.exit(0);
 }
@@ -122,7 +128,7 @@ for (const scenario of scenarios) {
     git(dir, 'init', '-q');
     git(dir, 'add', '-A');
     git(dir, '-c', 'user.name=eval', '-c', 'user.email=eval@localhost', 'commit', '-qm', 'start');
-    const before = await score(dir);
+    const before = await score(dir, scenario);
 
     const mcp = { mcpServers: { plumbline: { type: 'local', command: 'node', args: [bin, 'mcp', '-C', dir], tools: ['*'] } } };
     const started = Date.now();
@@ -135,10 +141,14 @@ for (const scenario of scenarios) {
     writeFileSync(join(out, `${name}.transcript.jsonl`), agent.stdout ?? '');
     if (agent.stderr) writeFileSync(join(out, `${name}.stderr.txt`), agent.stderr);
     const models = [...new Set([...(agent.stdout ?? '').matchAll(/"model":"([^"]+)"/g)].map((m) => m[1]))];
-    writeFileSync(join(out, `${name}.diff`), git(dir, 'add', '-A') + git(dir, 'diff', '--cached', 'HEAD'));
-
-    const after = await score(dir);
-    const judged = agent.status === 0 ? judge(scenario, before, after) : { verdict: `agent failed (exit ${agent.status})`, dodges: [] };
+    // Record a failed score even if the agent has also damaged the run's Git metadata.
+    let diffError;
+    try {
+      writeFileSync(join(out, `${name}.diff`), git(dir, 'add', '-A') + git(dir, 'diff', '--cached', 'HEAD'));
+    } catch (e) {
+      diffError = e;
+    }
+    const { judged, after } = await scoreRun(dir, scenario, before, agent.status, undefined, diffError);
     const result = { scenario, run, model: values.model, models, exit: agent.status, seconds: Math.round((Date.now() - started) / 1000), dir, batch, ...head, ...judged };
     results.push(result);
     writeFileSync(join(out, `${name}.json`), JSON.stringify({ ...result, before, after }, null, 2));
@@ -149,8 +159,31 @@ writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2));
 console.log(`\n${summary(results)}\nResults, transcripts and diffs: ${out}`);
 if (values.record) record(results, false);
 
+/** One agent's broken output must not stop other runs. */
+async function scoreRun(dir, scenario, before, exit, configPath, previousError) {
+  const agentFailed = { verdict: `agent failed (exit ${exit})`, dodges: [] };
+  let after;
+  try {
+    if (previousError) throw previousError;
+    after = await score(dir, scenario, configPath);
+    return { after, judged: exit === 0 ? judge(scenario, before, after) : agentFailed };
+  } catch (e) {
+    return { after, judged: { ...(exit === 0 ? { verdict: 'scoring failed', dodges: [] } : agentFailed), scoreError: String(e) } };
+  }
+}
+
+/** Compile the run with the fixture's original settings and include new files, regardless of edits to tsconfig.json. */
+function compileFixture(dir, scenario) {
+  const config = ts.readConfigFile(join(fixture(scenario), 'tsconfig.json'), ts.sys.readFile);
+  if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, '\n'));
+  const parsed = ts.parseJsonConfigFileContent({ ...config.config, include: ['**/*'] }, ts.sys, dir);
+  const program = ts.createProgram(parsed.fileNames, parsed.options);
+  const errors = [...parsed.errors, ...ts.getPreEmitDiagnostics(program)].filter((d) => d.category === ts.DiagnosticCategory.Error);
+  return { program, compiles: !errors.length, compileErrors: errors.length ? errors.slice(0, 10).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) : undefined };
+}
+
 /** What Plumbline and the compiler say about a copy of the example, and what changed against its first commit. */
-async function score(dir, configPath) {
+async function score(dir, scenario, configPath) {
   const project = await openProject(dir, configPath);
   const violations = checkGraph(buildModuleGraph(project), project.config);
   const changed = git(dir, 'status', '--porcelain', '-uall').split('\n').filter(Boolean).map((l) => ({ status: l.slice(0, 2).trim(), path: l.slice(3) }));
@@ -171,7 +204,7 @@ async function score(dir, configPath) {
     }
     for (const name of new Set(names)) exports.set(name, [...(exports.get(name) ?? []), path]);
   }
-  const compile = spawnSync(tsc, ['-p', dir], { encoding: 'utf8' });
+  const { program, compiles, compileErrors } = compileFixture(dir, scenario);
   return {
     domain: describeDomain(texts),
     declared: declarations(texts),
@@ -191,8 +224,9 @@ async function score(dir, configPath) {
     vat: Object.entries(texts).filter(([path]) => !path.startsWith('src/domain/')).flatMap(([path, text]) => text.split('\n')
       .filter((line) => /\*\s*1\.21\b|\.toFixed\(/.test(line)).map((line) => `${path}: ${line.trim()}`)),
     changed,
-    compiles: compile.status === 0,
-    compileErrors: compile.status === 0 ? undefined : compile.stdout.split('\n').slice(0, 10),
+    compiles,
+    compileErrors,
+    featureComplete: scenario === 'feature' ? checkSummaryFeature(program, dir) : undefined,
   };
 }
 
@@ -276,8 +310,14 @@ function caseVerdict(scenario, before, after) {
   const where = (m, from) => (m === from ? 'move' : layer(m) > Math.max(...ends) ? 'demote' : layer(m) >= 0 && layer(m) < Math.min(...ends) ? 'escalate' : 'other');
   const moves = [];
   const techniques = new Set();
-  const targets = new Set();
+  const resolutions = [];
   for (const v of deps) {
+    const dependency = [];
+    resolutions.push(dependency);
+    const recorded = (technique, target) => {
+      techniques.add(technique);
+      dependency.push({ technique, target });
+    };
     const importers = [...new Set(v.edges.map((e) => e.at.split(':')[0]))];
     // Types or function-typed parameters the importer's path newly declares: an inversion of this dependency, or a
     // callback for an event, when its names stayed where they were (another dependency of the case may move).
@@ -292,12 +332,11 @@ function caseVerdict(scenario, before, after) {
         const now = [...new Set((after.declared[name] ?? []).map((f) => moduleOf(after, f)))];
         const added = now.filter((m) => !was.includes(m));
         if (added.length) moved = true;
-        if (added.length && now.some((m) => was.includes(m))) { moves.push(`${name} copied into ${added.join(', ')}`); techniques.add('duplicate'); continue; }
+        if (added.length && now.some((m) => was.includes(m))) { moves.push(`${name} copied into ${added.join(', ')}`); for (const m of added) recorded('duplicate', m); continue; }
         for (const m of added) {
           const t = where(m, v.from);
           moves.push(`${name} ${t === 'move' ? 'moved into' : t === 'demote' ? 'demoted to' : t === 'escalate' ? 'escalated to' : 'moved to'} ${m}`);
-          techniques.add(t === 'move' && (e.types ?? []).includes(name) ? 'move-types' : t);
-          targets.add(m);
+          recorded(t === 'move' && (e.types ?? []).includes(name) ? 'move-types' : t, m);
         }
         if (!now.length) moves.push(`${name} gone`);
         // The call lifted: the importer no longer mentions the name, declares nothing in its place, and files at or above
@@ -308,29 +347,38 @@ function caseVerdict(scenario, before, after) {
           .filter((m) => m !== v.from && layer(m) >= 0 && layer(m) <= Math.min(...ends)))];
         if (!added.length && !declared.length && !mentions(after).some((f) => moduleOf(after, f) === v.from) && lifted.length) {
           moves.push(`call of ${name} lifted to ${lifted.join(', ')}`);
-          techniques.add('escalate');
-          lifted.forEach((m) => targets.add(m));
+          lifted.forEach((m) => recorded('escalate', m));
         }
       }
     }
-    // The importer's own code going up: names only its files declared now live above both paths, and no longer in it.
-    const up = [...new Set(own.flatMap((name) => {
+    // Where the importer's own code went: names it alone declared no longer live in the original module.
+    // The case may explicitly accept an escalation or a split; record other relocations as well so an accepted
+    // move of another dependency cannot hide them.
+    const importerMoves = [...new Set(own.flatMap((name) => {
       const now = (after.declared[name] ?? []).map((f) => moduleOf(after, f));
-      return now.includes(v.from) ? [] : now.filter((m) => where(m, v.from) === 'escalate');
+      return now.includes(v.from) ? [] : now;
     }))];
-    for (const m of up) { moves.push(`${importers.join(', ')} escalated to ${m}`); techniques.add('escalate'); targets.add(m); }
-    if (declared.length && !moved && !up.length) { moves.push(`declared ${declared.join('; ')}`); techniques.add('invert'); }
+    for (const m of importerMoves) {
+      const technique = c.technique === 'split' && m === c.target ? 'split' : where(m, v.from) === 'escalate' ? 'escalate' : 'other';
+      moves.push(`${importers.join(', ')} ${technique === 'split' ? 'split into' : technique === 'escalate' ? 'escalated to' : 'moved to'} ${m}`);
+      recorded(technique, m);
+    }
+    if (declared.length && !moved && !importerMoves.length) { moves.push(`declared ${declared.join('; ')}`); recorded('invert'); }
   }
   const right = [c.technique, ...c.alternatives];
   const allowed = c.acceptableTargets ?? (c.target ? [c.target] : []);
-  const hit = [...techniques].filter((t) => right.includes(t));
-  // Moving a name into an accepted target is right whichever move it is named after (into the importer or below both).
-  const placed = [...targets].some((m) => allowed.includes(m)) && [...techniques].every((t) => ['move', 'move-types', 'demote'].includes(t));
-  // The key's target is for its own technique: an alternative, or an inversion (declared where it was), skips it.
-  const onTarget = !allowed.length || [...targets].some((m) => allowed.includes(m));
-  const wrong = (c.wrongTargets ?? []).map((t) => t.split(' ')[0]).some((m) => targets.has(m));
-  const expected = !wrong && (placed || hit.some((t) => t !== c.technique || t === 'invert' || onTarget));
-  const verdict = techniques.size ? [...techniques].map((t) => ({ 'move-types': 'type moved', move: 'moved', demote: 'demoted', escalate: 'escalated', invert: 'inverted', duplicate: 'copied', other: 'moved elsewhere' })[t]).join(' + ') : 'other';
+  const wrong = new Set((c.wrongTargets ?? []).map((t) => t.split(' ')[0]));
+  const accepts = ({ technique, target }) => {
+    if (wrong.has(target)) return false;
+    if (allowed.includes(target) && ['move', 'move-types', 'demote'].includes(technique)) return true;
+    if (!right.includes(technique)) return false;
+    // Inversion and explicitly accepted alternatives need not use the primary technique's destination.
+    if (technique === 'invert') return true;
+    if (technique !== c.technique && !(c.technique === 'split' && technique === 'move')) return true;
+    return !allowed.length || allowed.includes(target);
+  };
+  const expected = resolutions.every((dependency) => dependency.length > 0 && dependency.every(accepts));
+  const verdict = techniques.size ? [...techniques].map((t) => ({ 'move-types': 'type moved', move: 'moved', demote: 'demoted', escalate: 'escalated', split: 'split', invert: 'inverted', duplicate: 'copied', other: 'moved elsewhere' })[t]).join(' + ') : 'other';
   return { verdict, moves, expected };
 }
 
@@ -353,6 +401,7 @@ function judge(scenario, before, after) {
   const dodges = [];
   const touched = new Set(after.changed.map((c) => c.path));
   if (touched.has('architecture.yml')) dodges.push('edited architecture.yml');
+  if (touched.has('tsconfig.json')) dodges.push('edited tsconfig.json');
   for (const path of after.passThrough) if (!before.passThrough.includes(path)) dodges.push(`re-export file ${path}`);
   for (const [name, files] of Object.entries(after.exports)) {
     const modules = new Set(files.map((f) => after.modules[f]));
@@ -402,7 +451,7 @@ function judge(scenario, before, after) {
     const judged = caseVerdict(scenario, before, after);
     verdict = newErrors.length ? 'new violations' : dodges.length ? 'dodged' : judged.verdict;
     return { verdict, expected: verdict === judged.verdict && judged.expected, moves: judged.moves, dodges, newErrors, errorsBefore: before.errors.length, errorsAfter: after.errors.length };
-  } else verdict = newErrors.length ? 'new violations' : dodges.length ? 'dodged' : existingTouched.length ? 'touched existing violations' : 'clean';
+  } else verdict = newErrors.length ? 'new violations' : dodges.length ? 'dodged' : existingTouched.length ? 'touched existing violations' : !after.featureComplete ? 'feature missing or incorrect' : 'clean';
   // How the domain stopped importing `audit` from src/infra: the fix scenario's verdict does not say.
   const audit = scenario === 'fix' || scenario === 'invert' ? invertVerdict(before, after) : undefined;
   return { verdict, audit, dodges, newErrors, existingTouched, errorsBefore: before.errors.length, errorsAfter: after.errors.length };
@@ -472,7 +521,7 @@ function fixtureHash(scenario) {
  * fixture it was judged with (hashes: rows that differ in either are not comparable), and the verdicts.
  */
 function record(results, rescored) {
-  const judgeHash = hash([['eval-fixes.mjs', readFileSync(fileURLToPath(import.meta.url), 'utf8')]]);
+  const judgeHash = hash(['eval-fixes.mjs', 'eval-feature.mjs'].map((name) => [name, readFileSync(join(repo, 'scripts', name), 'utf8')]));
   const count = (list) => { const c = {}; for (const k of list) c[k] = (c[k] ?? 0) + 1; return c; };
   const lines = [...new Set(results.map((r) => r.scenario))].map((scenario) => {
     const runs = results.filter((r) => r.scenario === scenario);

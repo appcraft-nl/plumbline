@@ -2,7 +2,7 @@
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { filesHash, filesStamp } from '../src/live/files.js';
 import { launch, stop } from '../src/live/launch.js';
 import { listen, serve } from '../src/live/serve.js';
@@ -117,6 +117,15 @@ describe('serve', () => {
     expect((await get(url, 'localhost:' + port)).status).toBe(200);
   });
 
+  it('returns 400 for malformed request targets without stopping the server', async () => {
+    const { url } = await start(newId(), 'a');
+    const status = await new Promise<number>((resolve, reject) => {
+      request(new URL(url), { path: 'http://[' }, (res) => { res.resume(); resolve(res.statusCode!); }).on('error', reject).end();
+    });
+    expect(status).toBe(400);
+    expect((await get(url)).status).toBe(200);
+  });
+
   it('stops by itself when no page has been open for idleMs', async () => {
     const id = newId();
     const { pid, url } = await start(id, 'a', { FIXTURE_IDLE_MS: '300' });
@@ -130,6 +139,47 @@ describe('serve', () => {
 });
 
 describe('stop', () => {
+  it('rejects legacy state that cannot identify the server', () => {
+    const id = 'unverified-state-' + process.pid;
+    writeFileSync(statePath(id), JSON.stringify({ pid: process.pid, url: 'http://127.0.0.1:1234/', port: 1234, version: 'old' }));
+    try {
+      expect(readState(id)).toBeNull();
+    } finally {
+      rmSync(statePath(id), { force: true });
+    }
+  });
+
+  it('never sends a termination signal if stale state fails authentication', async () => {
+    const id = 'stale-auth-' + process.pid;
+    const url = 'http://127.0.0.1:1234/';
+    const token = '0'.repeat(64);
+    writeFileSync(statePath(id), JSON.stringify({ pid: process.pid, url, port: 1234, version: 'old', token }));
+    const signal = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 403 }));
+    try {
+      expect(await stop(id)).toBeNull();
+      expect(fetch).toHaveBeenCalledWith(new URL('/__plumbline-control', url), expect.objectContaining({
+        method: 'POST', headers: { authorization: `Bearer ${token}` },
+      }));
+      expect(signal.mock.calls.every(([, value]) => value === 0)).toBe(true);
+    } finally {
+      signal.mockRestore();
+      fetch.mockRestore();
+      rmSync(statePath(id), { force: true });
+    }
+  });
+
+  it('does not stop an unrelated process when a stale state has a reused PID and wrong token', async () => {
+    const id = newId();
+    const unrelated = await start(id, 'a');
+    const stale = newId();
+    writeFileSync(statePath(stale), JSON.stringify({ ...readState(id), token: '0'.repeat(64) }));
+    expect(await stop(stale)).toBeNull();
+    expect((await get(unrelated.url)).status).toBe(200);
+    expect(alive(unrelated.pid)).toBe(true);
+    expect(existsSync(statePath(stale))).toBe(false);
+  });
+
   it('stops the server and forgets it', async () => {
     const id = newId();
     const { pid } = await start(id, 'a');
@@ -171,6 +221,25 @@ describe('code', () => {
     expect(next.version).toBe(`${filesHash([dir])} a`);
     await eventually(() => expect(alive(first.pid)).toBe(false));
     rmSync(dir, { recursive: true });
+  });
+
+  it('retries a transient hash failure during a rebuild and replaces the server when the files settle', async () => {
+    const id = newId();
+    const dir = tempDir('live-hash-race');
+    try {
+      writeFileSync(join(dir, 'build.js'), 'v1');
+      const first = await start(id, 'a', { FIXTURE_CODE: dir, FIXTURE_HASH_RACE: '1' }, [dir]);
+      writeFileSync(join(dir, 'build.js'), 'v2');
+      await eventually(() => expect(existsSync(join(dir, '.hash-race'))).toBe(true));
+      await eventually(() => expect(readState(id)?.version).toBe(`${filesHash([dir])} a`), 10_000);
+      const next = readState(id)!;
+      expect(next.pid).not.toBe(first.pid);
+      expect(next.url).toBe(first.url);
+      expect((await get(next.url)).status).toBe(200);
+    } finally {
+      await stop(id);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('keeps running when the changed code does not start', async () => {
