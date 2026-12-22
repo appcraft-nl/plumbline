@@ -80,7 +80,7 @@ export interface ResolveContext {
   files: ReadonlySet<string>;
   /** Reads a project file (for config such as tsconfig.json or go.mod). Returns undefined if missing. */
   readFile(relPath: string): string | undefined;
-  /** Project files that declare a name (a Java package, a C# namespace), from `@declares.name` captures. */
+  /** Files of this language that declare a name (a Java package, a C# namespace), from `@declares.name` captures. */
   declaredBy(name: string): readonly string[];
 }
 
@@ -122,14 +122,14 @@ export interface LanguagePlugin {
   /** Turns one query match into import refs. Defaults to the text of every `@import.source` and `@import.reexport` capture. */
   toImports?(match: QueryMatch, root: SyntaxNode): ImportRef[];
   /**
-   * Keep only the first import of each specifier in a file. For plugins that count references in code (Rust paths,
+   * Keep only the first import of each distinct reference in a file. For plugins that count references in code (Rust paths,
    * Ruby constants) rather than import statements, so a name used often weighs as one import.
    */
   distinctImports?: boolean;
   /** Files whose change means every import must be resolved again (tsconfig.json, go.mod...). */
   configFiles?: string[];
   /**
-   * Prepare resolver state (read tsconfig paths, go.mod module...). Called on scan and when a config file changes.
+   * Prepare resolver state (read tsconfig paths, go.mod module...). Called on scan and when a config file or source file set changes.
    * Returns an opaque state object handed back to `resolve`.
    */
   setup?(ctx: ResolveContext): unknown;

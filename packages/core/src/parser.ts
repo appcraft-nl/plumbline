@@ -59,7 +59,13 @@ export async function parseSource(plugin: LanguagePlugin, extension: string, sou
       const facts = sparseFileMetadata(metadata);
       if (!plugin.distinctImports) return { imports, declares: [...declares], ...facts };
       const seen = new Set<string>();
-      const distinct = imports.filter((ref) => !seen.has(ref.specifier) && !!seen.add(ref.specifier));
+      const distinct = imports.filter((ref) => {
+        const { line: _, ...metadata } = ref;
+        const key = JSON.stringify(metadata);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
       return { imports: distinct, declares: [...declares], ...facts };
     } finally {
       tree.delete();

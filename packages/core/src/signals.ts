@@ -150,8 +150,9 @@ export function reachesIo(files: Files, config: Pick<PlumblineConfig, 'io'>, fil
     if (hop === IO_HOPS) break;
     const next: string[] = [];
     for (const path of level) {
-      for (const { to } of files.get(path)?.edges ?? []) {
-        if (paths.has(to)) continue;
+      for (const edge of files.get(path)?.edges ?? []) {
+        const { to } = edge;
+        if (onlyTypes(edge) || paths.has(to)) continue;
         paths.set(to, [...paths.get(path)!, to]);
         next.push(to);
       }

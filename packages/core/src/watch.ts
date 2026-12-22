@@ -23,18 +23,33 @@ export function watchProject(project: Project, options: WatchOptions): ProjectWa
   const pending = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
   let running = Promise.resolve();
+  let failure: { error: unknown } | undefined;
+
+  const reportError = (error: unknown) => {
+    try {
+      options.onError?.(error);
+    } catch {
+      // A reporting callback must not break the update queue or obscure the project error.
+    }
+  };
 
   const flush = () => {
     if (timer) clearTimeout(timer);
     timer = undefined;
-    const batch = [...pending];
-    pending.clear();
-    running = running
-      .then(() => project.update(batch))
-      .then((r) => {
+    running = running.then(async () => {
+      const batch = [...pending];
+      pending.clear();
+      if (!batch.length) return;
+      try {
+        const r = await project.update(batch);
+        failure = undefined;
         if (r.parsed.length || r.removed.length || r.configChanged) options.onUpdate(r);
-      })
-      .catch((e) => options.onError?.(e));
+      } catch (error) {
+        for (const path of batch) pending.add(path);
+        failure = { error };
+        reportError(error);
+      }
+    });
   };
 
   const watcher = watchTree(project.root, {
@@ -43,12 +58,13 @@ export function watchProject(project: Project, options: WatchOptions): ProjectWa
       if (timer) clearTimeout(timer);
       timer = setTimeout(flush, debounceMs);
     },
-    onError: (e) => options.onError?.(e),
+    onError: reportError,
   });
   return {
-    flush() {
-      if (timer) flush();
-      return running;
+    async flush() {
+      if (timer || pending.size) flush();
+      await running;
+      if (failure) throw failure.error;
     },
     close() {
       if (timer) clearTimeout(timer);

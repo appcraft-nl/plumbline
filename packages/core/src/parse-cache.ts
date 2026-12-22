@@ -10,13 +10,22 @@ export interface ParseCache {
 }
 
 /** Bump when the format or recorded parse facts change. */
-const VERSION = 6;
+const VERSION = 7;
 
 /** Reject incomplete or corrupt entries so the source can be parsed again. */
+const strings = (value: unknown) => Array.isArray(value) && value.every(name => typeof name === 'string');
+const pairs = (value: unknown) => Array.isArray(value) && value.every(pair => strings(pair) && pair.length === 2);
+const optional = (value: unknown, valid: (value: unknown) => boolean) => value === undefined || valid(value);
+const boolean = (value: unknown) => typeof value === 'boolean';
+
 function validParsedSource(parsed: ParsedSource | undefined): parsed is ParsedSource {
-  return !!parsed && Array.isArray(parsed.imports) && Array.isArray(parsed.declares)
-    && parsed.imports.every(ref => ref && typeof ref.specifier === 'string' && typeof ref.line === 'number')
-    && parsed.declares.every(name => typeof name === 'string');
+  return !!parsed && Array.isArray(parsed.imports) && strings(parsed.declares)
+    && parsed.imports.every(ref => ref && typeof ref.specifier === 'string' && Number.isInteger(ref.line) && ref.line >= 1
+      && optional(ref.names, strings) && optional(ref.types, strings) && optional(ref.scope, strings)
+      && optional(ref.reexportAs, pairs) && optional(ref.forwardedAs, pairs)
+      && optional(ref.reference, boolean) && optional(ref.reexport, boolean))
+    && optional(parsed.exports, strings) && optional(parsed.types, strings)
+    && optional(parsed.localUses, strings) && optional(parsed.passThrough, boolean);
 }
 
 interface Entry {

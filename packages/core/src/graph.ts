@@ -91,7 +91,7 @@ export function nameOrigin(project: { files: ReadonlyMap<string, FileFacts> }, f
       const next = [...via, path];
       return (pair[1] === '*' ? undefined : follow(e.to, pair[1], next)) ?? { file: e.to, name: pair[1], via: next };
     }
-    if (facts.exports.includes(name)) return undefined;
+    if (name === 'default' || facts.exports.includes(name)) return undefined;
     for (const e of facts.edges) {
       if (!e.reexport || e.reexportAs || !e.names?.includes('*')) continue;
       const next = [...via, path];
@@ -111,14 +111,13 @@ function passedOnNames(project: Project, file: string): string[] {
     const facts = project.files.get(path);
     if (!facts || seen.has(path)) return;
     seen.add(path);
-    if (star) for (const name of facts.exports) out.add(name);
+    if (star) for (const name of facts.exports) if (name !== 'default') out.add(name);
     for (const e of facts.edges) {
-      for (const [as] of e.reexportAs ?? []) out.add(as);
+      for (const [as] of e.reexportAs ?? []) if (!star || as !== 'default') out.add(as);
       if (e.reexport && !e.reexportAs && e.names?.includes('*')) visit(e.to, true);
     }
   };
   visit(file, false);
-  out.delete('default');
   return [...out];
 }
 
@@ -151,7 +150,12 @@ export function forwardedDestinations(project: Project, target: string, names?: 
         names: origins.filter((o) => o.file === file).map((o) => ({ imported: o.imported, origin: o.name }))
           .concat(imported.includes('*') ? [{ imported: '*', origin: '*' }] : []),
       }))
-    : origins.map(({ file, via, name, imported }) => ({ file, via, names: [{ imported, origin: name }] }));
+    : [];
+  for (const { file, via, name, imported } of origins) {
+    if (!destinations.some(d => d.file === file && d.names.some(n => n.imported === imported && n.origin === name))) {
+      destinations.push({ file, via, names: [{ imported, origin: name }] });
+    }
+  }
   return {
     advisory,
     destinations: destinations.map((d) => ({ ...d, module: project.moduleOf(d.file) })).filter((d) => d.module !== targetModule),

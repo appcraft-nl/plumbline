@@ -13,6 +13,7 @@ import { weight, type ModuleGraph } from './graph.js';
 import { layerIndex } from './modules.js';
 import type { Edge } from './project.js';
 import { hasGlob } from './glob.js';
+import { permitsPair } from './pair-policy.js';
 import { inIoFolder, nameSignals, reachesIo, type NameSignals } from './signals.js';
 
 /** The techniques in the order they are tried; a dependency with several names takes the latest its names need. */
@@ -89,7 +90,11 @@ function decide(graph: ModuleGraph, config: PlumblineConfig, { from, to }: Depen
   const moduleOf = (file: string) => files.get(file)?.module;
   const ownSide = s.imports.filter((f) => moduleOf(f) === to);
   const shared = s.usedInFile || s.users.some((u) => moduleOf(u) !== from);
-  const lower = sharedBelow(config, from, to);
+  const consumers = [from, to, ...s.users.flatMap(user => {
+    const module = moduleOf(user);
+    return module ? [module] : [];
+  })];
+  const lower = sharedBelow(config, from, to, consumers);
   const fix = (technique: Technique, confidence: Confidence, target: string | undefined, extra: Partial<NameFix> = {}): NameFix =>
     ({ technique, confidence, ...(target ? { target } : {}), signals: s, ...extra });
   if (s.kind === 'type') {
@@ -124,13 +129,14 @@ function closure(graph: ModuleGraph, file: string, path: string): string[] {
  * A declared path both may depend on: `from` itself when `to` is above it, else the nearest layer below both that names
  * paths (a glob such as `src/domain/*` names none to move code into). Undefined outside the layers or below the lowest.
  */
-export function sharedBelow(config: PlumblineConfig, from: string, to: string): string | undefined {
+export function sharedBelow(config: PlumblineConfig, from: string, to: string, consumers = [from, to]): string | undefined {
   const lf = layerIndex(config, from);
   const lt = layerIndex(config, to);
   if (lf === -1 || lt === -1) return undefined;
-  if (lt < lf) return from;
+  const permitted = (target: string) => consumers.every(consumer => permitsPair(config, consumer, target));
+  if (lt < lf && permitted(from)) return from;
   for (const layer of config.layers.slice(Math.max(lf, lt) + 1)) {
-    const paths = layer.filter((p) => !hasGlob(p));
+    const paths = layer.filter((p) => !hasGlob(p) && permitted(p));
     if (paths.length) return paths.join(' or ');
   }
   return undefined;

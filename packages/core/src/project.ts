@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { CONFIG_FILES, isSkippedDir, loadConfig, type PlumblineConfig } from './config.js';
@@ -74,6 +74,7 @@ export class Project {
   private readonly plugins: LanguagePlugin[];
   private readonly byExt = new Map<string, LanguagePlugin>();
   private readonly pluginState = new Map<string, unknown>();
+  private readonly pluginConfigPaths = new Set<string>();
   private readonly configPath?: string;
   private readonly parseCache?: ParseCache;
 
@@ -117,18 +118,39 @@ export class Project {
     let setChanged = false;
     const pluginConfigFiles = new Set(this.plugins.flatMap((p) => p.configFiles ?? []));
 
+    const paths = new Set<string>();
     for (const p of changedPaths) {
       const rel = relativeInside(this.root, resolve(this.root, p));
       if (rel === undefined) continue;
-      const name = basename(rel);
+      paths.add(rel);
+      const directory = fileStat(join(this.root, rel))?.isDirectory();
+      if (directory || !this.files.has(rel)) {
+        const prefix = rel ? rel + '/' : '';
+        for (const file of this.files.keys()) if (file.startsWith(prefix)) paths.add(file);
+        for (const file of this.pluginConfigPaths) if (file.startsWith(prefix)) paths.add(file);
+      }
+      if (directory
+        && !rel.split('/').some(isSkippedDir) && !isExcluded(rel, this.config)) {
+        for (const file of this.walk(join(this.root, rel))) paths.add(file);
+      }
+    }
+
+    // Reject invalid architecture edits before mutating source facts for the batch.
+    for (const rel of paths) {
       if (CONFIG_FILES.includes(rel) || (this.configPath && resolve(this.root, rel) === this.configPath)) {
         this.config = loadConfig(this.root, this.configPath);
         configChanged = true;
+        break;
+      }
+    }
+    for (const rel of paths) {
+      const name = basename(rel);
+      if (CONFIG_FILES.includes(rel) || (this.configPath && resolve(this.root, rel) === this.configPath)) {
         continue;
       }
-      if (pluginConfigFiles.has(name)) configChanged = true;
+      if (pluginConfigFiles.has(name) || this.pluginConfigPaths.has(rel)) configChanged = true;
       const handled = this.isSourceFile(rel);
-      const exists = handled && existsSync(join(this.root, rel));
+      const exists = handled && fileStat(join(this.root, rel))?.isFile();
       if (exists) {
         const before = this.files.get(rel)?.declares;
         if (await this.parseFile(rel)) {
@@ -142,11 +164,12 @@ export class Project {
     }
 
     if (configChanged) parsed.push(...(await this.reconfigure()));
+    else if (setChanged) this.setupPlugins();
     if (configChanged || setChanged) {
       this.resolveAll();
     } else {
-      const ctx = this.context();
-      for (const rel of parsed) this.resolveFile(this.files.get(rel)!, ctx);
+      const contexts = this.contexts();
+      for (const rel of parsed) this.resolveFile(this.files.get(rel)!, contexts.get(this.byExt.get(extname(rel))!)!);
     }
     const resolved = configChanged || setChanged ? this.files.size : parsed.length;
     return { parsed, removed, resolved, configChanged, ms: performance.now() - t0 };
@@ -224,14 +247,31 @@ export class Project {
     };
   }
 
-  private setupPlugins(): void {
+  private contexts(): Map<LanguagePlugin, ResolveContext> {
     const ctx = this.context();
-    for (const p of this.plugins) this.pluginState.set(p.id, p.setup?.(ctx));
+    return new Map(this.plugins.map(p => [p, {
+      ...ctx,
+      declaredBy: (name: string) => ctx.declaredBy(name).filter(file => this.byExt.get(extname(file)) === p),
+    }]));
+  }
+
+  private setupPlugins(): void {
+    this.pluginConfigPaths.clear();
+    for (const [p, ctx] of this.contexts()) {
+      this.pluginState.set(p.id, p.setup?.({
+        ...ctx,
+        readFile: (path) => {
+          const rel = relativeInside(this.root, resolve(this.root, path));
+          if (rel !== undefined) this.pluginConfigPaths.add(rel);
+          return ctx.readFile(path);
+        },
+      }));
+    }
   }
 
   private resolveAll(): void {
-    const ctx = this.context();
-    for (const f of this.files.values()) this.resolveFile(f, ctx);
+    const contexts = this.contexts();
+    for (const f of this.files.values()) this.resolveFile(f, contexts.get(this.byExt.get(extname(f.path))!)!);
   }
 
   private resolveFile(f: FileFacts, ctx: ResolveContext): void {
@@ -281,7 +321,7 @@ export class Project {
     return true;
   }
 
-  private walk(): string[] {
+  private walk(start = this.root): string[] {
     const out: string[] = [];
     const visit = (absDir: string) => {
       let entries;
@@ -301,9 +341,19 @@ export class Project {
         }
       }
     };
-    visit(this.root);
+    visit(start);
     return out.sort();
   }
 }
 
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** A path may disappear or have an ancestor replaced with a file during a watcher batch. */
+function fileStat(path: string) {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOTDIR') return undefined;
+    throw error;
+  }
+}

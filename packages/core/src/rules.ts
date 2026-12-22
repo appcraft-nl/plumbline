@@ -1,9 +1,10 @@
-import type { PlumblineConfig, Rule, Severity } from './config.js';
+import type { PlumblineConfig, Severity } from './config.js';
 import { chooseFix, combine, layerAbove, TECHNIQUES, type Confidence, type FixChoice, type NameFix, type Technique } from './fix-choice.js';
 import { cycleBreaks, findCycles, type ModuleGraph } from './graph.js';
 import { containsPath, covers, layerIndex, responsibilityOf } from './modules.js';
 import type { Origin } from './changes.js';
 import type { Edge } from './project.js';
+import { denies, forbids, forbiddenRules, violatesLayer } from './pair-policy.js';
 
 export interface Violation {
   kind: 'layer' | 'rule' | 'cycle';
@@ -57,14 +58,6 @@ export interface CycleBreak {
   edges: Edge[];
 }
 
-function denies(rule: Rule, to: string): boolean {
-  return rule.deny?.some((p) => covers(p, to)) ?? false;
-}
-
-function forbids(rule: Rule, to: string): boolean {
-  return denies(rule, to) || (rule.allow !== undefined && !rule.allow.some((p) => covers(p, to)));
-}
-
 /** Rules whose prohibited pairs are already covered by layers among the scanned paths. */
 export function ruleHints(graph: ModuleGraph, config: PlumblineConfig): string[] {
   if (!config.layers.length) return [];
@@ -76,7 +69,7 @@ export function ruleHints(graph: ModuleGraph, config: PlumblineConfig): string[]
     for (const from of sources) {
       for (const to of targets) {
         if (from.path === to.path) continue;
-        if (from.layer < 0 || to.layer < 0 || to.layer > from.layer) return [];
+        if (!violatesLayer(from.layer, to.layer)) return [];
         redundant = true;
       }
     }
@@ -276,7 +269,7 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
   const it = use?.plural ? 'them' : 'it';
   const lf = layerIndex(config, from);
   const lt = layerIndex(config, to);
-  if (lf !== -1 && lt !== -1 && lt <= lf) {
+  if (violatesLayer(lf, lt)) {
     const lower = lf < config.layers.length - 1;
     const choice = graph && chooseFix(graph, config, { from, to, edges });
     const chosen = choice ? { technique: choice.technique, confidence: choice.confidence } : {};
@@ -313,18 +306,15 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
       ? `${from} uses ${use.text}: call ${it} from code in ${allowed} that does what ${from} needs, or move ${it} to ${from} if only ${from} needs ${it}. ${fit}`
       : `Have code in ${allowed} do what ${from} needs from ${to}, instead of importing ${to} from ${from} directly. ${fit}`;
   };
-  for (const rule of config.rules) {
-    if (!covers(rule.from, from)) continue;
-    if (forbids(rule, to)) {
-      const denied = denies(rule, to);
-      const label = rule.name ?? (denied ? `${rule.from} must not depend on ${rule.deny!.join(', ')}` : `${rule.from} may only depend on ${rule.allow!.join(', ')}`);
-      out.push({
-        kind: 'rule', severity: rule.severity ?? 'error', from, to, edges, reason: rule.reason,
-        message: `${mention(config, from)} depends on ${mention(config, to)}, which breaks the rule "${label}"`,
-        fix: denied ? denyFix() : allowFix(rule.allow!),
-        avoid: avoidDodges(config, edges, denied ? undefined : rule.allow!.join(' or ')),
-      });
-    }
+  for (const rule of forbiddenRules(config, from, to)) {
+    const denied = denies(rule, to);
+    const label = rule.name ?? (denied ? `${rule.from} must not depend on ${rule.deny!.join(', ')}` : `${rule.from} may only depend on ${rule.allow!.join(', ')}`);
+    out.push({
+      kind: 'rule', severity: rule.severity ?? 'error', from, to, edges, reason: rule.reason,
+      message: `${mention(config, from)} depends on ${mention(config, to)}, which breaks the rule "${label}"`,
+      fix: denied ? denyFix() : allowFix(rule.allow!),
+      avoid: avoidDodges(config, edges, denied ? undefined : rule.allow!.join(' or ')),
+    });
   }
   return out;
 }

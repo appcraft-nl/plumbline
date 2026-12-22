@@ -2,7 +2,7 @@ import { extname, resolve } from 'node:path';
 import { buildModuleGraph, forwardedDestinations, type ModuleGraph } from './graph.js';
 import { containsPath, FALLBACK_DEPTH, moduleOf } from './modules.js';
 import { relativeInside } from './posix.js';
-import type { Project } from './project.js';
+import type { Edge, Project } from './project.js';
 import { checkPair, findPath, type Violation } from './rules.js';
 
 export function normalizeTarget(project: Project, target: string): string {
@@ -89,9 +89,16 @@ export function checkImport(project: Project, source: string, target: string, gr
   const { destinations, advisory } = forwardedDestinations(project, to, names);
   const reexports: { name: string; file: string }[] = [];
   if (!advisory) {
-    const modules = new Set(destinations.map((d) => d.module));
+    const modules = new Map<string, Edge[]>();
+    for (const destination of destinations) {
+      const edges = modules.get(destination.module) ?? [];
+      edges.push({ from, to: destination.file, line: 1, specifier: to, via: destination.via, names: destination.names.map(n => n.origin) });
+      modules.set(destination.module, edges);
+    }
     for (const a of fromPaths) {
-      for (const b of modules) violations.push(...checkPair(project.config, a, b, [], { through: [to] }));
+      for (const [b, edges] of modules) {
+        violations.push(...checkPair(project.config, a, b, edges, { through: [to] }).map(v => ({ ...v, edges: [] })));
+      }
     }
   } else {
     for (const { file, module, names: forwardedNames } of destinations) {

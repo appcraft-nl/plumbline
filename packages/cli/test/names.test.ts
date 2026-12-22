@@ -235,7 +235,7 @@ describe('asking whether an import is allowed', () => {
     expect(folder.violations.filter((v) => v.to === 'src/domain').map((v) => v.from)).toEqual(['src/ui']);
   });
 
-  it('groups distinct routes to one origin into one violation and omits default from advice', async () => {
+  it('groups distinct routes to one origin into one violation and includes explicit default in advice', async () => {
     const p = await project({
       'src/domain/pricing.ts': 'export const price = 1; export default 2;',
       'src/app/left.ts': "export { price as left } from '../domain/pricing';",
@@ -245,6 +245,7 @@ describe('asking whether an import is allowed', () => {
     const omitted = checkImport(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts');
     expect(omitted.reexports).toEqual([
       { name: 'left', file: 'src/domain/pricing.ts' }, { name: 'right', file: 'src/domain/pricing.ts' },
+      { name: 'default', file: 'src/domain/pricing.ts' },
     ]);
     expect(checkImport(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts', undefined, ['default']).allowed).toBe(false);
     const actual = await expectImportParity(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts', ['left', 'right'],
