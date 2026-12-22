@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { CONFIG_FILES, isSkippedDir, loadConfig, type PlumblineConfig } from './config.js';
-import type { ImportRef, LanguagePlugin, ResolveContext } from './language.js';
+import { normalizeParsedSource, type ParsedSource, type ImportRef, type LanguagePlugin, type ResolveContext } from './language.js';
 import { covers, isExcluded, moduleOf } from './modules.js';
 import type { ParseCache } from './parse-cache.js';
 import { parseSource } from './parser.js';
@@ -35,21 +35,10 @@ export interface Edge {
 /** How an edge is shown to people and agents: `from:line -> to`, or `from:line -> via -> to`. */
 export const formatEdge = (e: Pick<Edge, 'from' | 'to' | 'line' | 'via'>) => [`${e.from}:${e.line}`, ...(e.via ?? []), e.to].join(' -> ');
 
-export interface FileFacts {
+export interface FileFacts extends Required<ParsedSource> {
   path: string;
   module: string;
   hash: string;
-  imports: ImportRef[];
-  /** Packages or namespaces the file declares (Java, C#); empty for most languages. */
-  declares: string[];
-  /** The file only re-exports: its importers are checked against what it re-exports as well. */
-  passThrough: boolean;
-  /** Names the file defines and exports itself (see `LanguagePlugin.exports`); empty when its plugin records none. */
-  exports: string[];
-  /** Of `exports`, the names that are only types (see `LanguagePlugin.types`). */
-  types: string[];
-  /** Of `exports`, the names the file uses itself (see `LanguagePlugin.localUses`). */
-  localUses: string[];
   edges: Edge[];
   /** Imports that did not resolve to a project file (packages, stdlib, or broken). */
   external: ImportRef[];
@@ -285,12 +274,7 @@ export class Project {
       path: rel,
       module: moduleOf(rel, this.config),
       hash,
-      imports: found.imports,
-      declares: found.declares,
-      passThrough: found.passThrough ?? false,
-      exports: found.exports ?? [],
-      types: found.types ?? [],
-      localUses: found.localUses ?? [],
+      ...normalizeParsedSource(found),
       edges: existing?.edges ?? [],
       external: existing?.external ?? [],
     });

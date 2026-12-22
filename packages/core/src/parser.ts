@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Language, Parser, Query } from 'web-tree-sitter';
-import type { ImportRef, LanguagePlugin } from './language.js';
-import { defaultToImports } from './language.js';
+import type { ImportRef, LanguagePlugin, ParsedSource } from './language.js';
+import { defaultToImports, sparseFileMetadata } from './language.js';
 
 let initPromise: Promise<void> | undefined;
 const languages = new Map<string, Promise<Language>>();
@@ -21,20 +21,7 @@ async function languageFor(path: string): Promise<Language> {
   return lang;
 }
 
-/** What parsing one file finds: its imports and the names it declares. */
-export interface ParsedSource {
-  imports: ImportRef[];
-  /** Packages or namespaces the file declares, from `@declares.name` captures, without duplicates. */
-  declares: string[];
-  /** The file only re-exports (see `LanguagePlugin.passThrough`). */
-  passThrough?: boolean;
-  /** Names the file defines and exports itself (see `LanguagePlugin.exports`); left out when there are none. */
-  exports?: string[];
-  /** Of `exports`, those that are only types (see `LanguagePlugin.types`); left out when there are none. */
-  types?: string[];
-  /** Of `exports`, those the file uses itself (see `LanguagePlugin.localUses`); left out when there are none. */
-  localUses?: string[];
-}
+export type { ParsedSource } from './language.js';
 
 /** Parses source text with the plugin's grammar and returns the imports and declarations it contains. */
 export async function parseSource(plugin: LanguagePlugin, extension: string, source: string): Promise<ParsedSource> {
@@ -62,13 +49,14 @@ export async function parseSource(plugin: LanguagePlugin, extension: string, sou
         }
         imports.push(...toImports(match, tree.rootNode));
       }
-      const exported = plugin.exports?.(tree.rootNode) ?? [];
-      const types = plugin.types?.(tree.rootNode) ?? [];
-      const localUses = plugin.localUses?.(tree.rootNode) ?? [];
-      const facts = {
-        ...(plugin.passThrough?.(tree.rootNode) ? { passThrough: true } : {}), ...(exported.length ? { exports: exported } : {}),
-        ...(types.length ? { types } : {}), ...(localUses.length ? { localUses } : {}),
+      const root = tree.rootNode;
+      const metadata = plugin.fileFacts ? plugin.fileFacts(root) : {
+        exports: plugin.exports?.(root),
+        types: plugin.types?.(root),
+        localUses: plugin.localUses?.(root),
+        passThrough: plugin.passThrough?.(root),
       };
+      const facts = sparseFileMetadata(metadata);
       if (!plugin.distinctImports) return { imports, declares: [...declares], ...facts };
       const seen = new Set<string>();
       const distinct = imports.filter((ref) => !seen.has(ref.specifier) && !!seen.add(ref.specifier));

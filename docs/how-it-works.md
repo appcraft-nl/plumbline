@@ -23,7 +23,12 @@ examples/           ts-shop, js-shop, python-shop, go-shop, java-shop, csharp-sh
 - **Language independence.** A language plugin supplies tree-sitter queries (`queries/imports.scm`), a resolver, test globs and a list of config files
   (`LanguagePlugin` in `packages/core/src/language.ts`). Where an import names a package or namespace rather than a
   file (Java, C#), the query also captures what each file declares, and the resolver looks the name up. The shared
-  engine runs in Node.js with WASM grammars.
+  engine runs in Node.js with WASM grammars. Plugins can supply `fileFacts(root)` to collect optional file metadata
+  in one call: pass-through status, own exports, type-only exports and exports used locally. When this hook is
+  present it takes precedence over the legacy `passThrough`, `exports`, `types` and `localUses` callbacks;
+  plugins that only implement the legacy hooks continue to work. Return plain serializable values because the
+  parser releases the syntax tree after collecting facts. The parser collects imports and declarations from
+  queries and stores the combined result in the parse cache.
 - **Matrix.** Columns depend on rows. Weighted cells count distinct import statements between sibling paths.
   Expand folders from either axis to reveal files and subfolders. The top level starts open, single-child folder
   chains expand together, and the browser remembers your folder choices per project. Siblings are ordered by layer,

@@ -35,6 +35,43 @@ export interface ImportRef {
   reexport?: boolean;
 }
 
+/** Optional, serializable facts about the file itself, supplied by a language plugin. */
+export interface FileMetadata {
+  /** The file only re-exports what other files export. */
+  passThrough?: boolean;
+  /** Names the file defines and exports itself. */
+  exports?: string[];
+  /** Of those exports, names that declare only a type. */
+  types?: string[];
+  /** Of those exports, names the file also uses itself. */
+  localUses?: string[];
+}
+
+/** What parsing one file finds, before resolving imports. */
+export interface ParsedSource extends FileMetadata {
+  imports: ImportRef[];
+  /** Packages or namespaces declared by the file, without duplicates. */
+  declares: string[];
+}
+
+/** Fill in omitted metadata for the live project. */
+export function normalizeParsedSource(parsed: ParsedSource): Required<ParsedSource> {
+  return {
+    ...parsed,
+    passThrough: parsed.passThrough ?? false,
+    exports: parsed.exports ?? [],
+    types: parsed.types ?? [],
+    localUses: parsed.localUses ?? [],
+  };
+}
+
+/** Keep optional metadata sparse, including when a custom cache caller supplies explicit defaults. */
+export function sparseFileMetadata(metadata: FileMetadata): FileMetadata {
+  return Object.fromEntries(Object.entries(metadata).filter(([, value]) =>
+    value !== undefined && value !== false && (!Array.isArray(value) || value.length > 0),
+  ));
+}
+
 /** What a resolver can see of the project. Paths are project-relative, POSIX style. */
 export interface ResolveContext {
   /** Absolute project root. */
@@ -66,6 +103,8 @@ export interface LanguagePlugin {
   importsQueryFiles(extension: string): string[];
   /** The name a `@declares.name` capture declares. Defaults to its text; C# prefixes the enclosing namespaces. */
   declaredName?(node: SyntaxNode): string;
+  /** Collect file metadata in one pass. When supplied, replaces all four legacy metadata callbacks below. */
+  fileFacts?(root: SyntaxNode): FileMetadata;
   /**
    * Whether a parsed file only forwards what other files export (a TypeScript file of `export … from` statements).
    * Its importers are then checked against what it re-exports too, so it cannot carry a dependency past a rule.

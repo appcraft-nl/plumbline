@@ -1,6 +1,6 @@
 // Which names a TypeScript or JavaScript file imports, exports again, and defines and exports itself. Statements are
 // read from the syntax tree, so only top-level `export` statements and CommonJS `exports.x =` assignments count.
-import { defaultToImports, type ImportRef, type LanguagePlugin } from '@plumbline/core';
+import { defaultToImports, type FileMetadata, type ImportRef, type LanguagePlugin } from '@plumbline/core';
 
 type ToImports = NonNullable<LanguagePlugin['toImports']>;
 type QueryMatch = Parameters<ToImports>[0];
@@ -28,23 +28,6 @@ const typeOnly = (node: SyntaxNode) => node.children.some((c) => c?.type === 'ty
 
 const sourceless = (stmt: SyntaxNode) => stmt.type === 'export_statement' && !stmt.childForFieldName('source');
 const isDefault = (stmt: SyntaxNode) => stmt.children.some((c) => c?.type === 'default');
-
-/** Local names a file exports with `export { … }` or `export default name`, each with the names it exports them as. */
-const localExportsByTree = new WeakMap<Tree, Map<string, string[]>>();
-function localExports(root: SyntaxNode): Map<string, string[]> {
-  let out = localExportsByTree.get(root.tree);
-  if (out) return out;
-  out = new Map();
-  const add = (local: string, exported: string) => out!.set(local, [...(out!.get(local) ?? []), exported]);
-  for (const stmt of children(root).filter(sourceless)) {
-    const clause = child(stmt, 'export_clause');
-    if (clause) for (const [exported, local] of clausePairs(clause)) add(local, exported);
-    const value = stmt.childForFieldName('value');
-    if (isDefault(stmt) && value?.type === 'identifier') add(value.text, 'default');
-  }
-  localExportsByTree.set(root.tree, out);
-  return out;
-}
 
 /** The names of a destructuring pattern, by property: `{ a, b: c, ...rest }` gives a, b and `*`. */
 function patternNames(pattern: SyntaxNode): [imported: string, local: string][] {
@@ -189,7 +172,7 @@ function forwarders(root: SyntaxNode): Map<string, [exported: string, member: st
   let out = forwardersByTree.get(root.tree);
   if (out) return out;
   out = new Map();
-  const exported = localExports(root);
+  const exported = exportFacts(root).localExports;
   for (const stmt of children(root)) {
     const inline = stmt.type === 'export_statement';
     const decl = inline ? (sourceless(stmt) && !isDefault(stmt) ? stmt.childForFieldName('declaration') : null) : stmt;
@@ -226,7 +209,7 @@ export function namedImports(match: QueryMatch, root: SyntaxNode): ImportRef[] {
       return { ...ref, names: pairs.map(([, local]) => local), reexportAs: pairs, ...(types.length ? { types } : {}) };
     }
     const bound = bindings(owner);
-    const exported = localExports(root);
+    const exported = exportFacts(root).localExports;
     const reexportAs = bound.flatMap(([imported, local]) => (exported.get(local) ?? []).map((as): [string, string] => [as, imported]));
     const names = bound.flatMap(([imported, local]) => (imported === '*' && local ? namespaceNames(root, local) : [imported]));
     const forwarded = forwarders(root);
@@ -305,29 +288,10 @@ function declaredKinds(root: SyntaxNode): { types: Set<string>; values: Set<stri
   return { types, values };
 }
 
-/** Exported names with the local names they export: `export { a as b }` gives b and a, `export const c` gives c and c. */
-function exportedLocals(root: SyntaxNode): [exported: string, local: string][] {
-  const out: [string, string][] = [];
-  for (const stmt of children(root).filter(sourceless)) {
-    const declaration = stmt.childForFieldName('declaration');
-    if (declaration) for (const name of declared(declaration)) out.push([name, name]);
-    const clause = child(stmt, 'export_clause');
-    if (clause) out.push(...clausePairs(clause));
-  }
-  return out;
-}
-
-/** Of the names the file defines and exports itself, those that are only types (an interface or a type alias). */
-export function ownTypes(root: SyntaxNode): string[] {
-  const { types, values } = declaredKinds(root);
-  const own = new Set(ownExports(root));
-  return [...new Set(exportedLocals(root).filter(([as, local]) => own.has(as) && types.has(local) && !values.has(local)).map(([as]) => as))];
-}
-
 const REFERENCES = ['identifier', 'type_identifier', 'shorthand_property_identifier'];
 
-/** Of the names the file defines and exports itself, those it also uses: in its code or its types, not only where it declares or exports them. */
-export function ownUses(root: SyntaxNode): string[] {
+/** Local names used in code or types besides their declaration and export. */
+function usedLocals(root: SyntaxNode): Set<string> {
   const used = new Set<string>();
   for (const node of root.descendantsOfType(REFERENCES)) {
     const parent = node?.parent;
@@ -335,27 +299,66 @@ export function ownUses(root: SyntaxNode): string[] {
     if (same(parent.childForFieldName('name'), node) && (DECLARATIONS.has(parent.type) || parent.type === 'variable_declarator')) continue;
     used.add(node.text);
   }
-  const own = new Set(ownExports(root));
-  return [...new Set(exportedLocals(root).filter(([as, local]) => own.has(as) && used.has(local)).map(([as]) => as))];
+  return used;
 }
 
-/** Names the file defines and exports itself, in order. */
-export function ownExports(root: SyntaxNode): string[] {
+interface ExportFacts {
+  exports: string[];
+  exportedLocals: [exported: string, local: string][];
+  localExports: Map<string, string[]>;
+}
+
+/** Discover own exports and local export aliases together, once per tree. All cached facts are plain values. */
+const exportsByTree = new WeakMap<Tree, ExportFacts>();
+function exportFacts(root: SyntaxNode): ExportFacts {
+  const cached = exportsByTree.get(root.tree);
+  if (cached) return cached;
   const imported = importedLocals(root);
-  const out: string[] = [];
+  const own = new Set<string>();
+  const exportedLocals: ExportFacts['exportedLocals'] = [];
+  const localExports = new Map<string, string[]>();
+  const addAlias = (local: string, exported: string) => {
+    localExports.set(local, [...(localExports.get(local) ?? []), exported]);
+  };
   for (const stmt of children(root)) {
     const name = commonJsExport(stmt);
-    if (name) out.push(name);
+    if (name) own.add(name);
     if (!sourceless(stmt)) continue;
+    const declaration = stmt.childForFieldName('declaration');
+    const names = declaration ? declared(declaration) : [];
+    const clause = child(stmt, 'export_clause');
+    const pairs = clause ? clausePairs(clause) : [];
+    for (const name of names) exportedLocals.push([name, name]);
+    exportedLocals.push(...pairs);
+    for (const [exported, local] of pairs) addAlias(local, exported);
     if (isDefault(stmt)) {
       const value = stmt.childForFieldName('value');
-      if (!(value?.type === 'identifier' && imported.has(value.text))) out.push('default');
+      if (value?.type === 'identifier') addAlias(value.text, 'default');
+      if (!(value?.type === 'identifier' && imported.has(value.text))) own.add('default');
       continue;
     }
-    const declaration = stmt.childForFieldName('declaration');
-    if (declaration) out.push(...declared(declaration));
-    const clause = child(stmt, 'export_clause');
-    if (clause) for (const [exported, local] of clausePairs(clause)) if (!imported.has(local)) out.push(exported);
+    for (const name of names) own.add(name);
+    for (const [exported, local] of pairs) if (!imported.has(local)) own.add(exported);
   }
-  return [...new Set(out)];
+  const facts = {
+    exports: [...own],
+    exportedLocals: exportedLocals.filter(([as]) => own.has(as)),
+    localExports,
+  };
+  exportsByTree.set(root.tree, facts);
+  return facts;
+}
+
+/** Related file metadata, sharing the same export discovery used by named imports. */
+export function fileFacts(root: SyntaxNode): FileMetadata {
+  const { exports, exportedLocals } = exportFacts(root);
+  const { types, values } = declaredKinds(root);
+  const used = usedLocals(root);
+  const statements = children(root).filter(n => n.type !== 'comment' && n.type !== 'hash_bang_line');
+  return {
+    exports,
+    types: [...new Set(exportedLocals.filter(([, local]) => types.has(local) && !values.has(local)).map(([as]) => as))],
+    localUses: [...new Set(exportedLocals.filter(([, local]) => used.has(local)).map(([as]) => as))],
+    passThrough: statements.length > 0 && statements.every(n => n.type === 'export_statement' && n.childForFieldName('source')),
+  };
 }
