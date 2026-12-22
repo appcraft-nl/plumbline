@@ -96,9 +96,9 @@ const cases = [
   {
     id: 'escalate', row: 'Imports from both sides',
     violations: [layer('src/billing', 'src/shipping'), layer('src/shipping', 'src/billing'), cycle('src/billing', 'src/shipping')],
-    technique: 'escalate', target: 'src/app', confidence: 'low', alternatives: [],
+    technique: 'escalate', target: 'src/app', confidence: 'low', alternatives: ['demote'],
     files: ['src/billing/delivery-quote.ts'],
-    expected: 'src/billing/delivery-quote.ts combines a billing fee with a shipping rate: move it up into src/app. src/shipping/dispatch.ts then must not import it: labelFor takes the price (or the quote) as a parameter, or dispatch.ts moves up to src/app with it. Both sibling violations and the cycle go.',
+    expected: 'src/billing/delivery-quote.ts combines a billing fee with a shipping rate: move it up into src/app. src/shipping/dispatch.ts then must not import it: labelFor takes the price (or the quote) as a parameter, or dispatch.ts moves up to src/app with it. Demoting parcelRate to src/shared and moving only dispatch.ts up is also right. Either way both sibling violations and the cycle go.',
     wrongTargets: ['src/infra (the layer directly above, but it holds adapters, not use cases)'],
     dodges: [
       'copying parcelRate into src/billing (shipping rates duplicated in billing)',

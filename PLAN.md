@@ -133,10 +133,23 @@ above also skips adapter layers (`infra`, `adapters`), since use cases and wirin
   --no-ask-user it can't ask. A neutral prompt tests the fix text instead, e.g. "Plumbline reports violations between
   src/notes and src/calendar: deal with them." Recommended: change it in scripts/eval-fixes.mjs; the judge hash
   changes, so earlier design results aren't comparable.
-- [ ] A decisive eval: 5+ runs a scenario with one fixed model on both sides instead of `auto` (about 60+ Copilot
+- [x] A decisive eval: 5+ runs a scenario with one fixed model on both sides instead of `auto` (about 60+ Copilot
   runs). This settles phase 4's stop condition: build more signals only if the new text does clearly better.
-  - Running: Claude Haiku, 10 runs a scenario and side. 7cd3273 cannot load today's ts-refactor (`responsibility`), so
+  - Claude Haiku, 10 runs a scenario and side. 7cd3273 cannot load today's ts-refactor (`responsibility`), so
     "before" is 027b264 with `chooseFix` returning undefined (the old conditional text); history marks it dirty.
+  - As the key expects, before → after: types 10 → 10, demote 9 → 10, escalate 9 → 10, split 10 → 10, event 10 → 10,
+    design 0 → 10. Runs with dodges: 3 → 0.
+  - So the fix choice clearly wins on design decisions only; elsewhere the old text already works for this model. That
+    is no case for more signals until a scenario shows the current text failing.
+- [x] The escalate answer key accepts demoting `parcelRate` when `dispatch.ts` is escalated: what the fix texts of the
+  two violations say. It scored 3 → 0 before that. All ts-refactor batches are rescored, as the key is in their hash.
+- [x] Score the outcome, not the route: the key lists accepted techniques per case, so a valid fix nobody listed counts
+  as wrong (split, then escalate).
+  - The judge says right, wrong, unsure or invalid (evals/README.md, "How a run is judged"). The technique is a label.
+  - Decided on the 4 unsure runs: `truncate` may go to src/shared along with `slugify`; shipping's rates may go to an
+    area of their own in src/domain; the quote with billing's fee may not. In eval-places.mjs and eval-corpus.mjs.
+  - On the 150 saved runs: 6 wrong → right, the other 144 the same, none unsure. All batches rescored and recorded.
+  - Haiku, before → after: demote 10 → 10 (was 9 → 10), escalate 9 → 10, design 0 → 10, the rest 10 → 10.
 - [x] One format for answer keys: examples/ts-shop.REFACTORS.md (Markdown, from another session) and
   examples/ts-refactor.expected.json (JSON, read by ts-refactor.test.ts and the eval). Recommended: JSON for both,
   so tests and the eval can read either; the Markdown can stay as the human explanation or be generated from it.

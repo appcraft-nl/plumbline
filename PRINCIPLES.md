@@ -41,8 +41,8 @@ in what the agent does next, and that should hold for weaker models as well as s
   it, and the composition root wires them together. Pure code can move.
 
 ### 6. Measure instead of guessing
-- `scripts/eval-fixes.mjs` runs real agents on copies of an example and scores what they changed: fixed, dodged (and
-  how), broken, or new violations. Each change to fix texts, the skill or the signals is checked against it, with
+- `scripts/eval-fixes.mjs` runs real agents on copies of an example and judges what they changed: right, wrong,
+  or unsure when a check cannot tell. Each change to fix texts, the skill or the signals is checked against it, with
   weak models as well as strong ones.
 - A change that doesn't move the eval's numbers gets revised, not built on.
 

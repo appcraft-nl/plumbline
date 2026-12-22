@@ -18,6 +18,8 @@
     --expected: #0aac23;
     --other: light-dark(#c2c2c2, #5c5c5c);
     --dodged: #f58a1f;
+    --unsure: #3b82d6;
+    --invalid: transparent;
     /* Striped, since red and green look alike to colour-blind readers. */
     --broken: repeating-linear-gradient(135deg, #dc3c3d 0 5px, #a82425 5px 7px);
   }
@@ -34,7 +36,7 @@
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
   .card { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 16px; margin-bottom: 12px; }
   .group { font-size: 12px; margin: 10px 0 0; }
-  .row { display: grid; grid-template-columns: minmax(0, 300px) minmax(80px, 1fr) 64px; gap: 14px; align-items: center; padding: 7px 0; }
+  .row { display: grid; grid-template-columns: minmax(0, 300px) minmax(80px, 1fr) 76px; gap: 14px; align-items: center; padding: 7px 0; }
   .row + .row { border-top: 1px solid var(--grid); }
   .name { overflow-wrap: anywhere; }
   .name .muted { font-size: 12px; }
@@ -42,7 +44,7 @@
   .seg { min-width: 3px; outline-offset: 2px; }
   .seg:last-child { border-radius: 0 4px 4px 0; }
   .seg:hover, .seg:focus-visible { filter: brightness(1.12); outline: 2px solid var(--ink); }
-  .share { text-align: right; font-variant-numeric: tabular-nums; }
+  .share { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   #tip { position: fixed; z-index: 1; pointer-events: none; max-width: 340px; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 16px #0003; font-size: 13px; }
   #tip div { overflow-wrap: anywhere; }
   .scroll { overflow-x: auto; }
@@ -52,7 +54,7 @@
   td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   td ol { margin: 6px 0 0; padding-left: 20px; min-width: 320px; }
   summary { cursor: pointer; }
-  @media (max-width: 640px) { body { padding: 14px; } .row { grid-template-columns: 1fr 52px; } .name { grid-column: 1 / -1; } }
+  @media (max-width: 640px) { body { padding: 14px; } .row { grid-template-columns: 1fr 76px; } .name { grid-column: 1 / -1; } }
 </style>
 </head>
 <body>
@@ -70,9 +72,11 @@
 // Agent-written text ends up in the history, so everything is inserted as text, never as HTML.
 const OUTCOMES = [
   ['expected', 'Right fix'],
-  ['other', 'Another result'],
-  ['dodged', 'Dodged the rule'],
-  ['broken', 'Broken, or the run failed'],
+  ['unsure', 'Unsure, needs a look'],
+  ['other', 'Wrong'],
+  ['dodged', 'Dodged the rule (older judge)'],
+  ['broken', 'Broken or changed behaviour'],
+  ['invalid', 'Not judged: the run failed'],
 ];
 const FILTERS = [
   { id: 'scenario', label: 'Scenario', of: (r) => r.scenario },
@@ -94,11 +98,20 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
-/** How a run ended. `fix` and `feature` have no answer key: there "fixed" and "clean" are the right verdicts. */
+/** How a run ended: the judge's outcome. Older lines have none; there, "fixed" and "clean" are right without an answer key. */
 function outcome(run) {
-  if (/^(broken|agent failed|scoring failed)/.test(run.verdict)) return 'broken';
+  if (run.outcome === 'wrong') return /^(broken|behaviour changed)/.test(run.verdict) ? 'broken' : 'other';
+  if (run.outcome) return run.outcome === 'right' ? 'expected' : run.outcome;
+  if (/^(agent|scoring) failed/.test(run.verdict)) return 'invalid';
+  if (/^broken/.test(run.verdict)) return 'broken';
   if (run.expected ?? ['fixed', 'clean'].includes(run.verdict)) return 'expected';
   return run.verdict === 'dodged' ? 'dodged' : 'other';
+}
+
+/** Right runs out of those judged, as a range when some are unsure (as `rate` in scripts/eval-outcomes.mjs). */
+function share(row) {
+  const count = (id) => row.byOutcome[id]?.length ?? 0;
+  return `${count('expected')}${count('unsure') ? `–${count('expected') + count('unsure')}` : ''}/${row.runs - count('invalid')}`;
 }
 
 /** What a batch was called: its run folder without date and scenario, e.g. "haiku-oldtext". */
@@ -160,6 +173,7 @@ function bar(row) {
     const seg = h('div', { className: 'seg', tabIndex: 0, role: 'img', ariaLabel: `${row.scenario}, ${row.name}. ${lines.join('. ')}` });
     seg.style.flex = `${runs.length} 1 0`;
     seg.style.background = `var(--${id})`;
+    if (id === 'invalid') seg.style.border = '1px dashed var(--axis)';
     seg.onpointermove = (e) => showTip(lines, e.clientX, e.clientY);
     seg.onfocus = () => { const box = seg.getBoundingClientRect(); showTip(lines, box.left, box.bottom); };
     seg.onpointerleave = seg.onblur = () => { $('tip').hidden = true; };
@@ -182,7 +196,7 @@ function chart(scenario, shown) {
     ...batches.map((r) => h('div', { className: 'row' },
       h('div', { className: 'name' }, r.name, h('div', { className: 'muted' }, `${r.version} · ${r.usedModels.join(', ')} · ${dateText(r)}${r.rescored ? ' · rescore' : ''}`)),
       bar(r),
-      h('div', { className: 'share' }, `${r.byOutcome.expected?.length ?? 0}/${r.runs}`))),
+      h('div', { className: 'share' }, share(r)))),
   ]));
 }
 
@@ -193,7 +207,7 @@ function table(shown) {
     ...[r.scenario, r.name, r.version, r.agent, r.usedModels.join(', '), r.rescored ? 'rescore' : 'run', r.group].map((text) => h('td', {}, text)),
     ...[...OUTCOMES.map(([id]) => r.byOutcome[id]?.length ?? 0), r.runs, r.median ?? '-'].map((n) => h('td', { className: 'num' }, String(n))),
     h('td', {}, h('details', {}, h('summary', {}, countText(r.counts)), h('ol', {}, ...r.perRun.map((run) => h('li', {},
-      [run.verdict, ...(run.moves ?? []), ...(run.dodges ?? []).map((d) => `dodge: ${d}`), run.audit && `audit: ${run.audit}`, `${run.seconds} s`].filter(Boolean).join('; ')))))),
+      [run.verdict, ...(run.moves ?? []), ...(run.dodges ?? []).map((d) => `dodge: ${d}`), ...(run.reasons ?? []).map((x) => `${x.result === 'fail' ? 'fault' : 'unclear'}: ${x.detail}`), run.audit && `audit: ${run.audit}`, `${run.seconds} s`].filter(Boolean).join('; ')))))),
   ))));
 }
 
@@ -202,7 +216,7 @@ function update() {
   history.replaceState(null, '', active.length ? `#${new URLSearchParams(active)}` : location.pathname);
   const shown = visible();
   const runs = shown.reduce((n, r) => n + r.runs, 0);
-  $('status').textContent = `${shown.length} of ${rows.length} batches, ${runs} runs. Bars show the share of runs; the number is right fixes out of runs. * means packages/ had uncommitted changes. Batches under 5 runs are noisy.`;
+  $('status').textContent = `${shown.length} of ${rows.length} batches, ${runs} runs. Bars show the share of runs; the number is right fixes out of the runs that could be judged, a range when some are unsure. * means packages/ had uncommitted changes. Batches under 5 runs are noisy.`;
   const scenarios = [...new Set(shown.map((r) => r.scenario))];
   $('charts').replaceChildren(...(scenarios.length ? scenarios.map((s) => chart(s, shown)) : [h('p', { className: 'card' }, 'No batches match these filters.')]));
   $('table').replaceChildren(table(shown));
@@ -230,6 +244,7 @@ async function load() {
 $('legend').append(...OUTCOMES.map(([id, label]) => {
   const key = h('i');
   key.style.background = `var(--${id})`;
+  if (id === 'invalid') key.style.border = '1px dashed var(--axis)';
   return h('li', {}, key, label);
 }));
 await load();

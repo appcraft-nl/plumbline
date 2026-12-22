@@ -4,13 +4,14 @@
 //
 //   node scripts/eval-history.mjs [scenario] [--all] [--history <file>]
 //
-// Rows are grouped by the judge (eval-fixes.mjs and eval-feature.mjs) and fixture (example and answer key) they were scored with: rows in
-// different groups are not comparable. By default each scenario shows only the group of its latest row; --all shows
+// Rows are grouped by the judge (the prompts and what eval-judge.mjs runs) and fixture (example and answer key) they were
+// scored with: rows in different groups are not comparable. By default each scenario shows only the group of its latest row; --all shows
 // every group.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { rate } from './eval-outcomes.mjs';
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
 const { values, positionals } = parseArgs({
@@ -44,17 +45,19 @@ for (const scenario of [...new Set(lines.map((l) => l.scenario))]) {
       l.agent ?? 'copilot',
       l.models.join(', ') || l.model,
       String(l.runs),
-      l.expected === undefined ? '-' : `${l.expected}/${l.runs}`,
+      l.outcomes ? rate(l.outcomes) : l.expected === undefined ? '-' : `${l.expected}/${l.runs}`, // no outcomes: an older judge
+      String(l.outcomes?.invalid ?? '-'),
       Object.entries(l.counts).map(([verdict, n]) => `${n} ${verdict}`).join(', '),
     ]));
   }
   console.log('');
 }
 console.log('* packages/ had uncommitted changes. 3 runs a scenario is noisy: compare 5 or more, with the same agent and model.');
+console.log('A range (8–9/10) has unsure runs in it: two batches differ only when their ranges do not overlap.');
 
 /** Prints rows as columns padded to their widest cell, under a header. */
 function table(rows) {
-  const all = [['date (UTC)', 'commit', 'kind', 'agent', 'models', 'runs', 'expected', 'verdicts'], ...rows];
+  const all = [['date (UTC)', 'commit', 'kind', 'agent', 'models', 'runs', 'right', 'not judged', 'verdicts'], ...rows];
   const widths = all[0].map((_, i) => Math.max(...all.map((r) => r[i].length)));
   for (const r of all) console.log(r.map((cell, i) => (i === r.length - 1 ? cell : cell.padEnd(widths[i]))).join('  '));
 }

@@ -13,14 +13,15 @@ Delete this file when every phase is done.
 
 ## Phase 1: split the harness (no Promptfoo yet)
 - [ ] Wait for the Haiku batch that is running now, and commit its history lines first.
-- [ ] Split `scripts/eval-fixes.mjs`: `eval-scenarios.mjs` (prompts, fixtures, keys), `eval-judge.mjs` (score and judge), `eval-record.mjs` (hashes, history). The CLI and its flags stay the same.
+- [x] Split `scripts/eval-fixes.mjs`: `eval-scenarios.mjs` (prompts, fixtures, keys), `eval-judge.mjs` (score and judge), `eval-record.mjs` (hashes, history). The CLI and its flags stay the same.
+  - Done without changing a verdict. The judge was then rewritten to score outcomes (see `evals/README.md`), which did change some.
 - [ ] Hash prompt and judge separately. History lines gain `prompt` and `variant`; `eval-history.mjs` groups by judge, fixture and prompt, and still reads old lines.
 - [ ] Make `runAgent` async (`spawnSync` blocks parallel runs) and read tokens and cost from transcripts; leave them empty where a CLI does not report them.
 - [ ] Failing tests first: a prompt edit keeps the judge hash; old history lines still load. Then rescore the saved runs and check that no verdict changes.
 
 ## Phase 2: pilot
 - [ ] `evals/promptfoo/provider.mjs`: copy the fixture, run the agent, save diff and transcript under `evals/runs/`, return the folder, cost and tokens. A crash or timeout is an error, not a wrong fix.
-- [ ] `evals/promptfoo/judge.mjs`: call `eval-judge.mjs` and return named scores: compliance, compiles, technique, no dodges.
+- [ ] `evals/promptfoo/judge.mjs`: call `eval-judge.mjs` and return its outcome, with a named score per check. Unsure is neither a pass nor a fail.
 - [ ] `promptfooconfig.yaml`: one test per scenario; each arm sets agent, model, variant and the Plumbline checkout to use. A worktree path gives "before" and "after" in one run, scored by one judge.
 - [ ] Always pass `--no-cache --no-share`, and turn telemetry off. Failed cases exit with code 100, so the wrapper script must not treat that as a crash.
 - [ ] A step after the run writes the results to `history.jsonl` in the existing format.
