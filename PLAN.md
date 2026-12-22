@@ -100,7 +100,7 @@ above also skips adapter layers (`infra`, `adapters`), since use cases and wirin
 - [x] examples/ts-refactor: one isolated case per row of the decision order (and fire-and-forget, tiny-and-pure), with
   its answer key in examples/ts-refactor.expected.json, written by scripts/ts-refactor-key.mjs. Outside the example
   folder, and the eval leaves its README out of the sandbox, so the agent can't read the answers.
-- [x] packages/cli/test/ts-refactor.test.ts scores `chooseFix` against the key. It found three bugs, now fixed:
+- [x] packages/cli/test/answer-keys.test.ts (then ts-refactor.test.ts) scores `chooseFix` against the key. It found three bugs, now fixed:
   - escalate targeted the adapters layer (`src/infra`) instead of `src/app`: `layerAbove` skips I/O folders;
   - demote targets came out as the glob `src/domain/*`: `sharedBelow` and `layerAbove` skip glob-only layers;
   - a cycle's cause was told to "keep the cycle's other imports" when those were violations too: only when the cycle
@@ -123,17 +123,22 @@ above also skips adapter layers (`infra`, `adapters`), since use cases and wirin
 - [x] README: say that "a layer above both" skips adapter and glob-only layers.
 
 ## Phase 6: open decisions
-- [ ] The split answer key: accept demote + invert as well. Two old-text runs demoted the card helpers to src/shared
+- [x] The split answer key: accept demote + invert as well. Two old-text runs demoted the card helpers to src/shared
   and made `checkout` take the payment method as a parameter, which fixed every error of the case; the key accepts
   only split or move, so they scored wrong. Recommended: add `demote` and `invert` to the case's `alternatives` in
   scripts/ts-refactor-key.mjs, regenerate the key, rescore with `--rescore --record` (both sides: the before side from
   a worktree of 7cd3273 with `--history`), since a new key means a new fixture hash.
-- [ ] The design scenario's prompt: "Fix the architecture violations" makes every agent change code, and with
+  - Done; the old Copilot runs are rescored (all but design, whose prompt changed), both sides with today's judge.
+- [x] The design scenario's prompt: "Fix the architecture violations" makes every agent change code, and with
   --no-ask-user it can't ask. A neutral prompt tests the fix text instead, e.g. "Plumbline reports violations between
   src/notes and src/calendar: deal with them." Recommended: change it in scripts/eval-fixes.mjs; the judge hash
   changes, so earlier design results aren't comparable.
 - [ ] A decisive eval: 5+ runs a scenario with one fixed model on both sides instead of `auto` (about 60+ Copilot
   runs). This settles phase 4's stop condition: build more signals only if the new text does clearly better.
-- [ ] One format for answer keys: examples/ts-shop.REFACTORS.md (Markdown, from another session) and
+  - Running: Claude Haiku, 10 runs a scenario and side. 7cd3273 cannot load today's ts-refactor (`responsibility`), so
+    "before" is 027b264 with `chooseFix` returning undefined (the old conditional text); history marks it dirty.
+- [x] One format for answer keys: examples/ts-shop.REFACTORS.md (Markdown, from another session) and
   examples/ts-refactor.expected.json (JSON, read by ts-refactor.test.ts and the eval). Recommended: JSON for both,
   so tests and the eval can read either; the Markdown can stay as the human explanation or be generated from it.
+  - examples/ts-shop.expected.json; answer-keys.test.ts checks both keys, and the eval judges `invert` by it.
+- [x] Run the eval with Claude Code (haiku, sonnet) and Codex (luna, terra) too: `--agent`, scripts/eval-agents.mjs.

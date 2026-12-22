@@ -2,7 +2,8 @@
 
 `plumbline check -C examples/ts-shop` reports three problems. They come from two imports: fixing those two clears all
 three. This file sits outside `examples/ts-shop` so agents working in the example (and `scripts/eval-fixes.mjs`,
-which copies the folder) don't see the answers.
+which copies the folder) don't see the answers. `ts-shop.expected.json` holds the same answers for the tests and the
+eval to read: change both together.
 
 | # | Violation | Import | Fix |
 |---|-----------|--------|-----|

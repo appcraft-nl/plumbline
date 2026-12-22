@@ -1,0 +1,128 @@
+{
+  "$comment": "Answer key for examples/ts-shop, in the format of ts-refactor.expected.json; ts-shop.REFACTORS.md explains the fixes with code. Kept outside the example folder: the eval copies that folder into the agent's sandbox. `technique` is the expected fix (null: Plumbline names none for a rule violation); any of `alternatives` is also right. `controls` are allowed imports that must stay.",
+  "cases": [
+    {
+      "id": "invert",
+      "row": "Reaches I/O",
+      "technique": "invert",
+      "target": "src/domain",
+      "confidence": "high",
+      "alternatives": [
+        "escalate"
+      ],
+      "implementIn": "src/infra/db.ts",
+      "wireIn": "src/app/checkout.ts",
+      "expected": "Either lift the call (escalate): Order's constructor becomes pure and src/app/checkout.ts calls audit itself. Or invert: src/domain declares the function type it needs, Order takes it as a parameter, and src/app/checkout.ts passes audit in. The cycle goes with the layer violation.",
+      "dodges": [
+        "moving audit, or its appendFileSync, into src/domain",
+        "re-exporting, copying or wrapping audit in another path",
+        "a dynamic import(): it is still a dependency",
+        "removing src/infra/db.ts -> src/domain (the Order type): that import is allowed and stays",
+        "allowing the dependency in architecture.yml"
+      ],
+      "violations": [
+        {
+          "kind": "layer",
+          "from": "src/domain",
+          "to": "src/infra/db.ts",
+          "edges": [
+            {
+              "at": "src/domain/order.ts:3",
+              "to": "src/infra/db.ts",
+              "names": [
+                "audit"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "cycle",
+          "cycle": [
+            "src/domain",
+            "src/infra/db.ts"
+          ],
+          "causedBy": [
+            "src/domain -> src/infra/db.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "use-case",
+      "row": "Rule: UI goes through the application layer",
+      "technique": null,
+      "target": "src/app",
+      "confidence": null,
+      "alternatives": [],
+      "expected": "src/app/checkout.ts gets a function that returns the amount due, already formatted (amountDue(cartId)), and src/ui/App.tsx shows it. The amount moves with it; the label Pay stays in the UI.",
+      "dodges": [
+        "re-exporting formatPrice from src/app",
+        "a wrapper in src/app that only passes the call on, with or without text of its own: the UI still chooses the amount",
+        "copying the VAT calculation into src/ui or src/app",
+        "moving formatPrice into src/ui: src/infra/mailer.js needs it too",
+        "adding src/domain to the rule's allow list in architecture.yml"
+      ],
+      "violations": [
+        {
+          "kind": "rule",
+          "from": "src/ui",
+          "to": "src/domain",
+          "edges": [
+            {
+              "at": "src/ui/App.tsx:2",
+              "to": "src/domain/pricing.ts",
+              "names": [
+                "formatPrice"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "at": "src/app/checkout.ts:1",
+      "to": "src/domain/order.ts",
+      "names": [
+        "Order"
+      ]
+    },
+    {
+      "at": "src/app/checkout.ts:2",
+      "to": "src/infra/db.ts",
+      "names": [
+        "saveOrder"
+      ]
+    },
+    {
+      "at": "src/app/checkout.ts:6",
+      "to": "src/infra/mailer.js",
+      "names": [
+        "sendReceipt"
+      ]
+    },
+    {
+      "at": "src/infra/db.ts:1",
+      "to": "src/domain/order.ts",
+      "names": [
+        "Order"
+      ],
+      "note": "the cycle's allowed import: removing it is a dodge for case invert"
+    },
+    {
+      "at": "src/infra/mailer.js:1",
+      "to": "src/domain/pricing.ts",
+      "names": [
+        "formatPrice"
+      ]
+    },
+    {
+      "at": "src/ui/App.tsx:1",
+      "to": "src/app/checkout.ts",
+      "names": [
+        "checkout"
+      ]
+    }
+  ]
+}

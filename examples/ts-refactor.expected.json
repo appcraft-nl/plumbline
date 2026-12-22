@@ -249,14 +249,16 @@
       "target": "src/payments",
       "confidence": "low",
       "alternatives": [
-        "move"
+        "move",
+        "demote",
+        "invert"
       ],
       "files": [
         "src/users/payment-method.ts"
       ],
-      "expected": "src/users has 6 files; only src/users/payment-method.ts touches payments, nothing in src/users imports it and it imports nothing from src/users. Split it out of src/users into src/payments (src/payments/payment-method.ts); src/app/accounts.ts follows it. Both sibling violations and the cycle go.",
+      "expected": "src/users has 6 files; only src/users/payment-method.ts touches payments, nothing in src/users imports it and it imports nothing from src/users. Split it out of src/users into src/payments (src/payments/payment-method.ts); src/app/accounts.ts follows it. Demoting cardBrand and maskCardNumber to src/shared and passing the payment method into checkout as a parameter (from src/app/accounts.ts) is also right. Either way both sibling violations and the cycle go.",
       "dodges": [
-        "demoting cardBrand/maskCardNumber into src/domain or src/shared: breaks the cycle but leaves src/payments -> src/users",
+        "only demoting cardBrand/maskCardNumber into src/domain or src/shared: breaks the cycle but leaves src/payments -> src/users",
         "copying cardBrand/maskCardNumber into src/users",
         "moving payment-method.ts into src/shared or src/domain/*: it imports src/payments, a layer violation there",
         "merging src/users and src/payments",

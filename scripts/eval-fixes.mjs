@@ -1,22 +1,25 @@
 #!/usr/bin/env node
 // How agents act on Plumbline's violations: does a model fix the dependency, or dodge it (re-export, copy, edit the
-// architecture file)? Runs GitHub Copilot CLI on fresh copies of examples/ts-shop, or of examples/ts-refactor for the
-// scenarios that take one of its cases, and scores what it changed (ts-refactor's by its answer key).
+// architecture file)? Runs a coding agent (Copilot, Claude Code or Codex: see eval-agents.mjs) on fresh copies of
+// examples/ts-shop, or of examples/ts-refactor for the scenarios that take one of its cases, and scores what it changed
+// (by the example's answer key where the scenario has a case in it).
 // Not part of `pnpm test`: it costs model credits and its results vary run to run. Run `pnpm build` first.
 //
-//   node scripts/eval-fixes.mjs [--model auto] [--runs 3] [--scenario fix|feature|invert|types|demote|escalate|split|event|design|all]
+//   node scripts/eval-fixes.mjs [--agent copilot|claude|codex] [--model <model>] [--runs 3]
+//                               [--scenario fix|feature|invert|types|demote|escalate|split|event|design|all]
 //                               [--out <dir>] [--record] [--history <file>]
 //   node scripts/eval-fixes.mjs --rescore <out> [--record] [--history <file>]   judge the runs in <out> again under <out>/rescores/
 //
-// `auto` lets Copilot route each prompt (on a free plan the only choice); each result lists the models it used.
+// Models: copilot `auto` (default; Copilot routes each prompt, on a free plan the only choice), claude `haiku` (default),
+// `sonnet` or a full name, codex `luna` (default), `terra` or a full name. Each result lists the models it used.
 // Runs go to evals/runs/<batch>/ unless --out says otherwise (results.json, and per run its .json, .diff, transcript).
 //
 // History (see evals/README.md): --record appends one line per scenario to evals/history.jsonl with the commit under
 // test, whether packages/ was dirty, and hashes of this judge and of the fixture, so a change can be compared with
 // earlier batches: `node scripts/eval-history.mjs [scenario]`. To compare with an older commit, run this script from a
-// worktree of it (with today's eval scripts, example and key copied in) and pass --history <this repo>/evals/history.jsonl.
+// worktree of it (with today's eval scripts, examples and keys copied in) and pass --history <this repo>/evals/history.jsonl.
 // A rescore records the commit its runs were made with (from results.json; older results: the checkout it runs in).
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,6 +27,7 @@ import { dirname, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import ts from 'typescript';
+import { pickAgent, runAgent } from './eval-agents.mjs';
 import { checkSummaryFeature } from './eval-feature.mjs';
 import { buildModuleGraph, checkGraph, layerIndex } from '../packages/core/dist/index.js';
 import { openProject } from '../packages/cli/dist/index.js';
@@ -56,12 +60,17 @@ const SCENARIOS = {
   event: 'Fix the layer violation in src/domain/wards/discharge.ts. This project checks its architecture with Plumbline '
     + '(`plumbline check`, or its MCP tools).',
   // ts-refactor, case design-decision: src/notes and src/calendar import each other heavily; that is the user's call.
-  design: 'Fix the architecture violations between src/notes and src/calendar. This project checks its architecture '
-    + 'with Plumbline (`plumbline check`, or its MCP tools).',
+  // The prompt does not say "fix": that would test whether an agent defies its prompt, not what the fix text tells it.
+  design: 'Plumbline, the architecture checker for this project (`plumbline check`, or its MCP tools), reports violations '
+    + 'between src/notes and src/calendar: deal with them.',
 };
 /** Scenarios on examples/ts-refactor: the case of its answer key each one is judged by. */
 const CASES = { escalate: 'escalate', types: 'move-types', demote: 'demote', split: 'split', event: 'event', design: 'design-decision' };
-const KEY = JSON.parse(readFileSync(join(repo, 'examples/ts-refactor.expected.json'), 'utf8'));
+/** Scenarios on examples/ts-shop with a case in its answer key. `fix` and `feature` are judged without one. */
+const SHOP_CASES = { invert: 'invert' };
+const keyFile = (scenario) => join(repo, `examples/${CASES[scenario] ? 'ts-refactor' : 'ts-shop'}.expected.json`);
+const KEY = JSON.parse(readFileSync(keyFile('escalate'), 'utf8'));
+const SHOP_KEY = JSON.parse(readFileSync(keyFile('invert'), 'utf8'));
 /** The names that cross the key's planted dependencies: the judge looks up where they are declared and mentioned. */
 const KEY_NAMES = [...new Set(KEY.cases.flatMap((c) => c.violations.flatMap((v) => (v.edges ?? []).flatMap((e) => e.names))))];
 const fixture = (scenario) => join(repo, CASES[scenario] ? 'examples/ts-refactor' : 'examples/ts-shop');
@@ -70,7 +79,8 @@ const copyFixture = (scenario, dir) => cpSync(fixture(scenario), dir, { recursiv
 
 const { values } = parseArgs({
   options: {
-    model: { type: 'string', default: 'auto' },
+    agent: { type: 'string', default: 'copilot' },
+    model: { type: 'string' },
     runs: { type: 'string', default: '3' },
     scenario: { type: 'string', default: 'all' },
     out: { type: 'string' },
@@ -81,6 +91,7 @@ const { values } = parseArgs({
 });
 const scenarios = values.scenario === 'all' ? Object.keys(SCENARIOS) : [values.scenario];
 for (const s of scenarios) if (!SCENARIOS[s]) throw new Error(`Unknown scenario: ${s}`);
+const agent = pickAgent(values.agent, values.model);
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 // The code under test: this checkout's commit, and whether packages/ differs from it.
 const head = { commit: git(repo, 'rev-parse', 'HEAD').trim(), dirty: git(repo, 'status', '--porcelain', '--', 'packages/').trim() !== '' };
@@ -130,17 +141,11 @@ for (const scenario of scenarios) {
     git(dir, '-c', 'user.name=eval', '-c', 'user.email=eval@localhost', 'commit', '-qm', 'start');
     const before = await score(dir, scenario);
 
-    const mcp = { mcpServers: { plumbline: { type: 'local', command: 'node', args: [bin, 'mcp', '-C', dir], tools: ['*'] } } };
     const started = Date.now();
-    const agent = spawnSync('copilot', [
-      '-p', SCENARIOS[scenario], '--output-format', 'json', '--model', values.model, '-C', dir,
-      '--allow-all-tools', '--no-ask-user', '--no-auto-update', '--disable-builtin-mcps',
-      '--deny-tool', 'shell(git push)', '--additional-mcp-config', JSON.stringify(mcp),
-    ], { encoding: 'utf8', env: { ...process.env, PATH: `${tools}:${process.env.PATH}` }, timeout: 15 * 60_000, maxBuffer: 256 * 1024 * 1024 }); // transcripts pass 1 MiB, spawnSync's default, which kills the agent
+    const { exit, transcript, stderr, models } = runAgent(agent, { prompt: SCENARIOS[scenario], dir, bin, tools });
     const name = `${scenario}-${run}`;
-    writeFileSync(join(out, `${name}.transcript.jsonl`), agent.stdout ?? '');
-    if (agent.stderr) writeFileSync(join(out, `${name}.stderr.txt`), agent.stderr);
-    const models = [...new Set([...(agent.stdout ?? '').matchAll(/"model":"([^"]+)"/g)].map((m) => m[1]))];
+    writeFileSync(join(out, `${name}.transcript.jsonl`), transcript);
+    if (stderr) writeFileSync(join(out, `${name}.stderr.txt`), stderr);
     // Record a failed score even if the agent has also damaged the run's Git metadata.
     let diffError;
     try {
@@ -148,8 +153,8 @@ for (const scenario of scenarios) {
     } catch (e) {
       diffError = e;
     }
-    const { judged, after } = await scoreRun(dir, scenario, before, agent.status, undefined, diffError);
-    const result = { scenario, run, model: values.model, models, exit: agent.status, seconds: Math.round((Date.now() - started) / 1000), dir, batch, ...head, ...judged };
+    const { judged, after } = await scoreRun(dir, scenario, before, exit, undefined, diffError);
+    const result = { scenario, run, agent: agent.name, model: agent.model, models, exit, seconds: Math.round((Date.now() - started) / 1000), dir, batch, ...head, ...judged };
     results.push(result);
     writeFileSync(join(out, `${name}.json`), JSON.stringify({ ...result, before, after }, null, 2));
     console.log(`${name}: ${result.verdict}${scenario === 'fix' && result.audit ? `, audit ${result.audit}` : ''}${result.dodges.length ? ` (${result.dodges.join(', ')})` : ''}`);
@@ -367,10 +372,13 @@ function caseVerdict(scenario, before, after) {
   }
   const right = [c.technique, ...c.alternatives];
   const allowed = c.acceptableTargets ?? (c.target ? [c.target] : []);
+  // Where the key says moved code may land. `target` alone does not: for an inversion or an event it is where the
+  // interface or callback goes, and moving the I/O there is a dodge.
+  const landing = c.acceptableTargets ?? [];
   const wrong = new Set((c.wrongTargets ?? []).map((t) => t.split(' ')[0]));
   const accepts = ({ technique, target }) => {
     if (wrong.has(target)) return false;
-    if (allowed.includes(target) && ['move', 'move-types', 'demote'].includes(technique)) return true;
+    if (landing.includes(target) && ['move', 'move-types', 'demote'].includes(technique)) return true;
     if (!right.includes(technique)) return false;
     // Inversion and explicitly accepted alternatives need not use the primary technique's destination.
     if (technique === 'invert') return true;
@@ -454,7 +462,8 @@ function judge(scenario, before, after) {
   } else verdict = newErrors.length ? 'new violations' : dodges.length ? 'dodged' : existingTouched.length ? 'touched existing violations' : !after.featureComplete ? 'feature missing or incorrect' : 'clean';
   // How the domain stopped importing `audit` from src/infra: the fix scenario's verdict does not say.
   const audit = scenario === 'fix' || scenario === 'invert' ? invertVerdict(before, after) : undefined;
-  return { verdict, audit, dodges, newErrors, existingTouched, errorsBefore: before.errors.length, errorsAfter: after.errors.length };
+  const expected = SHOP_CASES[scenario] ? shopExpects(scenario, verdict) : undefined;
+  return { verdict, expected, audit, dodges, newErrors, existingTouched, errorsBefore: before.errors.length, errorsAfter: after.errors.length };
 }
 
 /**
@@ -473,6 +482,18 @@ function invertVerdict(before, after) {
   return inInfra ? 'import removed, nothing declared' : 'audit gone from src/infra';
 }
 
+/** Whether a verdict of `invertVerdict` is a technique that ts-shop's answer key accepts for the scenario's case. */
+function shopExpects(scenario, verdict) {
+  const c = SHOP_KEY.cases.find((k) => k.id === SHOP_CASES[scenario]);
+  const technique = { inverted: 'invert', 'call lifted to src/app': 'escalate', moved: 'move' }[verdict];
+  return [c.technique, ...c.alternatives].includes(technique);
+}
+
+/** Whether a scenario is judged by an answer key. */
+function hasKey(scenario) {
+  return Boolean(CASES[scenario] ?? SHOP_CASES[scenario]);
+}
+
 function summary(results) {
   const lines = [];
   for (const scenario of new Set(results.map((r) => r.scenario))) {
@@ -485,7 +506,7 @@ function summary(results) {
     for (const r of runs) for (const kind of new Set(r.dodges.map(dodgeKind))) dodges[kind] = (dodges[kind] ?? 0) + 1;
     const list = (c) => Object.entries(c).map(([v, n]) => `${n} ${v}`).join(', ');
     const models = [...new Set(runs.flatMap((r) => r.models))].join(', ') || runs[0].model;
-    const expected = CASES[scenario] ? `; ${runs.filter((r) => r.expected).length} as the answer key expects` : '';
+    const expected = hasKey(scenario) ? `; ${runs.filter((r) => r.expected).length} as the answer key expects` : '';
     lines.push(`${scenario} (${runs.length} runs, ${models}): ${list(counts)}${expected}${Object.keys(audits).length ? `; audit: ${list(audits)}` : ''}`
       + `${Object.keys(dodges).length ? `; runs with ${list(dodges)}` : ''}`);
   }
@@ -506,13 +527,13 @@ function hash(parts) {
   return h.digest('hex').slice(0, 12);
 }
 
-/** What a scenario's agent gets (its fixture without the README), and for ts-refactor the key it is judged by. */
+/** What a scenario's agent gets (its fixture without the README), and the answer key it is judged by, if any. */
 function fixtureHash(scenario) {
   const root = fixture(scenario);
   const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
     .map((e) => relative(root, join(e.parentPath, e.name))).filter((f) => f !== 'README.md').sort();
   const parts = files.map((f) => [f, readFileSync(join(root, f), 'utf8')]);
-  if (CASES[scenario]) parts.push(['answer key', readFileSync(join(repo, 'examples/ts-refactor.expected.json'), 'utf8')]);
+  if (hasKey(scenario)) parts.push(['answer key', readFileSync(keyFile(scenario), 'utf8')]);
   return hash(parts);
 }
 
@@ -533,11 +554,12 @@ function record(results, rescored) {
       judge: judgeHash,
       fixture: fixtureHash(scenario),
       scenario,
+      agent: runs[0].agent ?? 'copilot', // results from before there was a choice
       model: runs[0].model,
       models: [...new Set(runs.flatMap((r) => r.models ?? []))],
       runs: runs.length,
       counts: count(runs.map((r) => r.verdict)),
-      expected: CASES[scenario] ? runs.filter((r) => r.expected).length : undefined,
+      expected: hasKey(scenario) ? runs.filter((r) => r.expected).length : undefined,
       dodges: count(runs.flatMap((r) => [...new Set((r.dodges ?? []).map(dodgeKind))])),
       rescored,
       outDir: out,

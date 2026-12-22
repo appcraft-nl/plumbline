@@ -84,7 +84,7 @@ and the MCP `check_rules` tool. The table and the exact rules are in the [archit
 The code is in `packages/core/src/signals.ts` (the signals) and `packages/core/src/fix-choice.ts` (the choice).
 
 `examples/ts-refactor` has one planted case per signal, with the expected fix in
-`examples/ts-refactor.expected.json`. `packages/cli/test/ts-refactor.test.ts` scores Plumbline against it, and
+`examples/ts-refactor.expected.json`. `packages/cli/test/answer-keys.test.ts` scores Plumbline against it, and
 `scripts/eval-fixes.mjs` scores what coding agents do with its fixes.
 
 ## Further reading

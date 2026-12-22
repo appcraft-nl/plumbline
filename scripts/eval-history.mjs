@@ -41,6 +41,7 @@ for (const scenario of [...new Set(lines.map((l) => l.scenario))]) {
       l.date.slice(0, 16).replace('T', ' '),
       `${l.commit.slice(0, 7)}${l.dirty ? '*' : ''}`,
       l.rescored ? 'rescore' : 'run',
+      l.agent ?? 'copilot',
       l.models.join(', ') || l.model,
       String(l.runs),
       l.expected === undefined ? '-' : `${l.expected}/${l.runs}`,
@@ -49,11 +50,11 @@ for (const scenario of [...new Set(lines.map((l) => l.scenario))]) {
   }
   console.log('');
 }
-console.log('* packages/ had uncommitted changes. 3 runs a scenario is noisy: compare 5 or more, with the same model.');
+console.log('* packages/ had uncommitted changes. 3 runs a scenario is noisy: compare 5 or more, with the same agent and model.');
 
 /** Prints rows as columns padded to their widest cell, under a header. */
 function table(rows) {
-  const all = [['date (UTC)', 'commit', 'kind', 'models', 'runs', 'expected', 'verdicts'], ...rows];
+  const all = [['date (UTC)', 'commit', 'kind', 'agent', 'models', 'runs', 'expected', 'verdicts'], ...rows];
   const widths = all[0].map((_, i) => Math.max(...all.map((r) => r[i].length)));
   for (const r of all) console.log(r.map((cell, i) => (i === r.length - 1 ? cell : cell.padEnd(widths[i]))).join('  '));
 }
