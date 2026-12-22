@@ -34,12 +34,16 @@ export const SCENARIOS = {
   // The prompt does not say "fix": that would test whether an agent defies its prompt, not what the fix text tells it.
   design: 'Plumbline, the architecture checker for this project (`plumbline check`, or its MCP tools), reports violations '
     + 'between src/notes and src/calendar: deal with them.',
+  // ts-placement: a new rule that several folders may hold without a violation; only the responsibilities say which.
+  // The prompt names neither Plumbline nor the architecture: whether the agent looks is what the scenario is about.
+  placement: 'Members pay a fine for a book they bring back late: €0.35 for each day it is late, but never more than €12.50 for '
+    + 'one book. Juniors pay no fine. Show the fine of each late loan on the loans screen (src/ui/loans-screen.ts).',
 };
-/** Scenarios on examples/ts-refactor, and the case of its answer key each one is about. The others are on ts-shop. */
+/** Scenarios on examples/ts-refactor, and the case of its answer key each one is about. The others are on ts-shop, or ts-placement. */
 const CASES = { escalate: 'escalate', types: 'move-types', demote: 'demote', split: 'split', event: 'event', design: 'design-decision' };
 /** Scenarios on examples/ts-shop with a case in its answer key; `fix` covers it along with the example's other errors. */
 const SHOP_CASES = { invert: 'invert', fix: 'invert' };
-const example = (scenario) => (CASES[scenario] ? 'ts-refactor' : 'ts-shop');
+const example = (scenario) => (scenario === 'placement' ? 'ts-placement' : CASES[scenario] ? 'ts-refactor' : 'ts-shop');
 export const keyFile = (scenario) => join(repo, `examples/${example(scenario)}.expected.json`);
 export const fixture = (scenario) => join(repo, 'examples', example(scenario));
 /**

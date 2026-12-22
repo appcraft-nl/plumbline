@@ -17,7 +17,7 @@ packages/
   vscode/           VS Code extension; live matrix, diagnostics, symbol references and MCP server
 skill/plumbline/    agent skill
 examples/           ts-shop, js-shop, python-shop, go-shop, java-shop, csharp-shop, rust-shop, php-shop,
-                    ruby-shop, rails-shop
+                    ruby-shop, rails-shop; ts-refactor and ts-placement for the evals
 ```
 
 - **Language independence.** A language plugin supplies tree-sitter queries (`queries/imports.scm`), a resolver, test globs and a list of config files

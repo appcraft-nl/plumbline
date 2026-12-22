@@ -81,6 +81,13 @@ describe('TypeScript example', () => {
   });
 });
 
+describe('the example for placing new code', () => {
+  it('has no violations, so that only its responsibilities say where the code belongs', async () => {
+    const p = await openProject(example('ts-placement'));
+    expect(checkGraph(buildModuleGraph(p), p.config)).toEqual([]);
+  });
+});
+
 describe('JavaScript example', () => {
   it('resolves .js, .jsx, .mjs and .cjs files with jsconfig.json aliases, require and import()', async () => {
     const p = await openProject(example('js-shop'));

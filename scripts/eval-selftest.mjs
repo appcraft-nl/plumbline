@@ -7,10 +7,11 @@ import { CORPUS } from './eval-corpus.mjs';
 import { judgeRun } from './eval-judge.mjs';
 import { copyFixture, fixture } from './eval-scenarios.mjs';
 
-/** A fresh copy of a scenario's example with its first commit, as an agent gets it. */
-export function freshCopy(scenario, prefix = `plumbline-eval-${scenario}-`) {
+/** A fresh copy of a scenario's example with its first commit, as an agent gets it, with `extra` files (path -> text) in it. */
+export function freshCopy(scenario, prefix = `plumbline-eval-${scenario}-`, extra = {}) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   copyFixture(scenario, dir);
+  for (const [path, text] of Object.entries(extra)) writeFileSync(join(dir, path), text);
   const git = (...args) => execFileSync('git', args, { cwd: dir });
   git('init', '-q');
   git('add', '-A');

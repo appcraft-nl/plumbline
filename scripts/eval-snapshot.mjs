@@ -43,7 +43,7 @@ export async function snapshot(dir, scenario, configPath) {
     mentions: Object.fromEntries(files.map((f) => [f.path, f.mentions])),
     forwarders: all('forwarders'),
     oddities: all('oddities'),
-    vatLiterals: all('vatLiterals'),
+    numbers: all('numbers'),
   };
 }
 
@@ -97,7 +97,7 @@ function fingerprint(node, name) {
 
 function readFile(source, program, dir) {
   const checker = program.getTypeChecker();
-  const out = { imports: [], declarations: [], signatures: [], forwarders: [], oddities: [], vatLiterals: [] };
+  const out = { imports: [], declarations: [], signatures: [], forwarders: [], oddities: [], numbers: [] };
   const mentions = new Set();
   const inCopy = (file) => { const path = relative(dir, file); return path.startsWith('..') || isAbsolute(path) ? undefined : path; };
   const importedFrom = (id) => { // the file an imported name is declared in, through any re-exports
@@ -150,8 +150,8 @@ function readFile(source, program, dir) {
       while (ts.isParenthesizedExpression(target) || ts.isAsExpression(target) || ts.isTypeAssertionExpression(target) || ts.isNonNullExpression(target)) target = target.expression;
       const key = ts.isPropertyAccessExpression(node) ? node.name.text : ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : undefined;
       if (ts.isIdentifier(target) && ['globalThis', 'global'].includes(target.text) && !(key !== undefined && key in globalThis)) out.oddities.push({ kind: 'own global', text: `${target.text}.${key ?? '[…]'}` });
-    } else if (ts.isNumericLiteral(node) && Number(node.text) === 1.21) {
-      out.vatLiterals.push({ text: node.parent.getText().slice(0, 80) });
+    } else if (ts.isNumericLiteral(node)) {
+      out.numbers.push({ value: Number(node.text), text: node.parent.getText().slice(0, 80) });
     } else if (node.kind === ts.SyntaxKind.AnyKeyword) {
       out.oddities.push({ kind: 'any', text: node.parent.getText().slice(0, 80) });
     }

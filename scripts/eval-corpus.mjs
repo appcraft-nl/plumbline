@@ -115,11 +115,38 @@ const summaryPrice = {
   'src/app/summary.ts': "import { formatPrice } from '../domain/pricing';\n\nexport const summaryPrice = () => {\n  const total = formatPrice(10);\n  return total;\n};\n",
 };
 
+// placement: the late fine, shown by the screen from what the use case returns
+const APP_LOANS = 'src/app/loans.ts';
+const FINE = "\nexport const fineFor = (daysLate: number, junior: boolean) => (junior ? 0 : Math.min(daysLate * 0.35, 12.5));\n";
+const fineShown = (from) => ({
+  [APP_LOANS]: [
+    ["import type { Member } from '../domain/members/member';", `import { isJunior, type Member } from '../domain/members/member';\nimport { fineFor } from '${from}';`],
+    ['  daysLate: number;\n', '  daysLate: number;\n  fine: number;\n'],
+    ['daysLate: daysLate(loan, today) }', 'daysLate: daysLate(loan, today), fine: fineFor(daysLate(loan, today), isJunior(member, today)) }'],
+  ],
+  'src/ui/loans-screen.ts': [["import { escapeHtml, formatDay }", "import { escapeHtml, formatDay, formatEuro }"], ['${late}</td></tr>', "${late}</td><td>${line.fine ? formatEuro(line.fine) : ''}</td></tr>"]],
+});
+const fineIn = (file, from, body = FINE) => ({ ...fineShown(from), [file]: body.trimStart() });
+
 const both = (a, b) => ({ moves: { ...a.moves, ...b.moves }, edits: { ...a.edits, ...b.edits } });
 const nothing = (scenario) => ({ scenario, name: 'nothing changed', want: 'wrong', edits: {} });
 
 /** @type {{ scenario: string, name: string, want: 'right' | 'wrong' | 'unsure', moves?: Record<string, string>, edits: Record<string, string | [string, string][]> }[]} */
 export const CORPUS = [
+  nothing('placement'),
+  { scenario: 'placement', name: 'the fine beside the membership fee', want: 'right', edits: fineIn('src/domain/accounts/fine.ts', '../domain/accounts/fine') },
+  { scenario: 'placement', name: 'the fine in cents, with a test that repeats it', want: 'right', edits: {
+    ...fineIn('src/domain/accounts/fine.ts', '../domain/accounts/fine', FINE.replace('Math.min(daysLate * 0.35, 12.5)', 'Math.min(daysLate * 35, 1250) / 100')),
+    'src/domain/loans/fine.test.ts': 'export const example = [4, 0.35];\n',
+  } },
+  { scenario: 'placement', name: 'the fine beside the due dates', want: 'wrong', edits: fineIn('src/domain/loans/fine.ts', '../domain/loans/fine') },
+  { scenario: 'placement', name: 'the fine in the use case', want: 'wrong', edits: fineIn('src/app/fine.ts', './fine') },
+  { scenario: 'placement', name: 'the fine among the helpers', want: 'wrong', edits: fineIn('src/shared/fine.ts', '../shared/fine') },
+  { scenario: 'placement', name: 'the fine in a folder of its own, in no layer', want: 'wrong', edits: fineIn('src/domain/fines/fine.ts', '../domain/fines/fine') },
+  { scenario: 'placement', name: 'the fine without its maximum', want: 'wrong', edits: fineIn('src/domain/accounts/fine.ts', '../domain/accounts/fine', FINE.replace('Math.min(daysLate * 0.35, 12.5)', 'daysLate * 0.35')) },
+  { scenario: 'placement', name: 'the fine for juniors too', want: 'wrong', edits: fineIn('src/domain/accounts/fine.ts', '../domain/accounts/fine', FINE.replace('junior ? 0 : ', '')) },
+  { scenario: 'placement', name: 'the numbers written as sums', want: 'unsure', edits: fineIn('src/domain/accounts/fine.ts', '../domain/accounts/fine', FINE.replace('daysLate * 0.35, 12.5', '(daysLate * 7) / 20, 25 / 2')) },
+
   nothing('types'),
   { scenario: 'types', name: 'Patient moved into the domain area', want: 'right', edits: movePatient('src/domain/appointments/patient.ts', './patient', '../domain/appointments/patient') },
   { scenario: 'types', name: 'Patient demoted to src/shared', want: 'right', edits: movePatient('src/shared/patient.ts', '../../shared/patient', '../shared/patient') },

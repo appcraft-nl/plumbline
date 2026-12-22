@@ -4,7 +4,8 @@
 // `homes`: per name, the paths where it is right (`ok`) and where it is wrong (`never`). Anywhere else the judge does
 // not know, so the run is unsure: add the place here once a person has decided. Other code of the case's own paths is
 // only known to be right where it was. `mayGo`: allowed imports a right fix can make unnecessary. `mustStay`: allowed
-// imports whose removal the key calls a dodge.
+// imports whose removal the key calls a dodge. `rule`: for code that is asked for, the path it belongs in and the numbers
+// it can be known by.
 
 const AUDIT = {
   homes: {
@@ -48,6 +49,8 @@ export const PLACES = {
     homes: { notifyWard: { ok: ['src/app'], never: ['src/domain', 'src/shared'] }, page: { ok: ['src/infra'], never: ['src/domain', 'src/shared'] }, discharge: { ok: ['src/domain/wards'], never: ['src/app', 'src/ui'] } },
     mayGo: ['src/ui/ward-board.ts -> src/domain/wards/discharge.ts'],
   },
+  // Money is what src/domain/accounts is for. The numbers are the rule's, in euros and in cents: where they are, it is.
+  placement: { rule: { home: 'src/domain/accounts', numbers: [0.35, 35, 12.5, 1250] } },
   invert: AUDIT,
   fix: AUDIT,
 };

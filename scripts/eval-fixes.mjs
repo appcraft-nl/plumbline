@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 // How agents act on Plumbline's violations: does a model fix the dependency, or dodge it (re-export, copy, edit the
 // architecture file)? Runs a coding agent (Copilot, Claude Code or Codex: see eval-agents.mjs) on fresh copies of
-// examples/ts-shop, or of examples/ts-refactor for the scenarios that take one of its cases, and judges what it changed:
+// examples/ts-shop, of examples/ts-refactor for the scenarios that take one of its cases, or of examples/ts-placement
+// (does new code go where the responsibilities say?), and judges what it changed:
 // right, wrong, unsure (a person should look) or invalid (nothing to judge). See eval-judge.mjs.
 // Not part of `pnpm test`: it costs model credits and its results vary run to run. Run `pnpm build` first.
 //
 //   node scripts/eval-fixes.mjs [--agent copilot|claude|codex] [--model <model>] [--runs 3]
-//                               [--scenario fix|feature|invert|types|demote|escalate|split|event|design|all]
-//                               [--out <dir>] [--record] [--history <file>]
+//                               [--scenario fix|feature|invert|types|demote|escalate|split|event|design|placement|all]
+//                               [--snippet] [--out <dir>] [--record] [--history <file>]
 //   node scripts/eval-fixes.mjs --rescore <out> [--record] [--history <file>]   judge the runs in <out> again under <out>/rescores/
 //   node scripts/eval-fixes.mjs --self-test [--scenario <scenario>]   only check the judge, on the fixes of eval-corpus.mjs
 //
 // The self-test also runs before every batch and rescore, for its scenarios: a judge that is off stops them.
+//
+// --snippet also gives the agent the project instructions of docs/coding-agents.md (eval-snippet.mjs), as AGENTS.md or
+// CLAUDE.md. History shows it as the batch's variant.
 //
 // Models: copilot `auto` (default; Copilot routes each prompt, on a free plan the only choice), claude `haiku` (default),
 // `sonnet` or a full name, codex `luna` (default), `terra` or a full name. Each result lists the models it used.
@@ -32,6 +36,7 @@ import { judgeRun, startOf } from './eval-judge.mjs';
 import { record, summary } from './eval-record.mjs';
 import { fixture, repo, SCENARIOS } from './eval-scenarios.mjs';
 import { freshCopy, selfTest } from './eval-selftest.mjs';
+import { readSnippet } from './eval-snippet.mjs';
 
 const bin = join(repo, 'packages/cli/dist/bin.js');
 /** What judging adds to a run's result, now or in the past: a rescore replaces all of it. */
@@ -46,6 +51,7 @@ const { values } = parseArgs({
     out: { type: 'string' },
     rescore: { type: 'string' },
     'self-test': { type: 'boolean', default: false },
+    snippet: { type: 'boolean', default: false },
     record: { type: 'boolean', default: false },
     history: { type: 'string', default: join(repo, 'evals/history.jsonl') },
   },
@@ -53,6 +59,7 @@ const { values } = parseArgs({
 const scenarios = values.scenario === 'all' ? Object.keys(SCENARIOS) : [values.scenario];
 for (const s of scenarios) if (!SCENARIOS[s]) throw new Error(`Unknown scenario: ${s}`);
 const agent = pickAgent(values.agent, values.model);
+const snippet = values.snippet ? readSnippet() : undefined;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 const starts = new Map(); // scenario -> the facts of its untouched example
 async function startFor(scenario) {
@@ -90,7 +97,7 @@ if (values.record) record(results, { batch, head, rescored: Boolean(values.resco
 
 /** Runs the agent on a fresh copy and judges what it did. */
 async function evaluate(scenario, run, tools) {
-  const dir = freshCopy(scenario);
+  const dir = freshCopy(scenario, undefined, snippet && { [agent.instructions]: snippet.text });
   const started = Date.now();
   const { exit, transcript, stderr, models } = runAgent(agent, { prompt: SCENARIOS[scenario], dir, bin, tools });
   const seconds = Math.round((Date.now() - started) / 1000);
@@ -101,7 +108,7 @@ async function evaluate(scenario, run, tools) {
     writeFileSync(join(out, `${name}.diff`), git(dir, 'add', '-A') + git(dir, 'diff', '--cached', 'HEAD'));
   } catch { /* the agent damaged the copy's Git metadata: the judge reports it */ }
   const judgment = await judgeRun({ dir, scenario, exit, start: await startFor(scenario), configPath: architectureOf(scenario) });
-  finish({ scenario, run, agent: agent.name, model: agent.model, models, exit, seconds, dir, batch, ...head }, judgment, name);
+  finish({ scenario, run, agent: agent.name, model: agent.model, ...(snippet ? { variant: snippet.variant } : {}), models, exit, seconds, dir, batch, ...head }, judgment, name);
 }
 
 /** Keeps a judged run. */

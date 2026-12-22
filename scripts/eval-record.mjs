@@ -54,6 +54,7 @@ export function record(results, { batch, head, rescored, outDir, history }) {
       fixture: fixtureHash(scenario),
       scenario,
       agent: runs[0].agent ?? 'copilot', // results from before there was a choice
+      ...(runs[0].variant ? { variant: runs[0].variant } : {}),
       model: runs[0].model,
       models: [...new Set(runs.flatMap((r) => r.models ?? []))],
       runs: runs.length,

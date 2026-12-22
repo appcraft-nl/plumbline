@@ -122,7 +122,8 @@ function batchName(row) {
 }
 
 function prepare(line) {
-  const agent = line.agent ?? 'copilot'; // lines from before there was a choice
+  // Lines from before there was a choice have no agent; a variant is what the agent was given besides the example.
+  const agent = [line.agent ?? 'copilot', line.variant].filter(Boolean).join(' + ');
   const seconds = line.perRun.map((r) => r.seconds).filter(Number.isFinite).sort((a, b) => a - b);
   const mid = seconds.length / 2;
   return {

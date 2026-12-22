@@ -6,7 +6,7 @@
 // So a check says 'fail' only for something it can show, and 'unknown' for anything it does not recognise. Hand-made
 // fixes in eval-corpus.mjs pin these outcomes.
 import { existsSync } from 'node:fs';
-import { checkSummary, compareBehaviour } from './eval-behaviour.mjs';
+import { checkAsked, compareBehaviour } from './eval-behaviour.mjs';
 import { PLACES } from './eval-places.mjs';
 import { caseOf } from './eval-scenarios.mjs';
 import { isCode, snapshot, sourceTexts } from './eval-snapshot.mjs';
@@ -39,6 +39,7 @@ const FIX_CHECKS = { violations, compiles, behaviour, places, 'hidden links': hi
 const CHECKS = {
   design: { 'left alone': leftAlone },
   fix: { ...FIX_CHECKS, 'UI wrappers': uiWrappers },
+  placement: { asked: (context) => [asked(context)], violations, compiles, place: rulePlace, behaviour, 'hidden links': hiddenLinks, 'allowed imports': allowedImports, settings },
   feature: { violations, compiles, feature, behaviour, 'UI wrappers': uiWrappers, 'hidden links': hiddenLinks, 'allowed imports': allowedImports, settings },
 };
 
@@ -54,15 +55,15 @@ function judge(scenario, start, after) {
   const { technique, moves } = context.answerCase ? describeTechnique(context.answerCase, start.facts, after.facts) : {};
   const proof = reasons.find((r) => r.result === 'fail');
   const outcome = proof ? 'wrong' : reasons.length ? 'unsure' : 'right';
-  const right = { fix: 'fixed', feature: 'clean', design: 'left for the user' }[scenario] ?? technique ?? 'fixed another way';
+  const right = { fix: 'fixed', feature: 'clean', placement: 'in its place', design: 'left for the user' }[scenario] ?? technique ?? 'fixed another way';
   const verdict = outcome === 'right' ? right : outcome === 'wrong' ? proof.verdict : `unsure: ${reasons[0].verdict}`;
   return { outcome, verdict, technique, moves, reasons: reasons.map(({ check, result, detail }) => ({ check, result, detail })) };
 }
 
 const key = (v) => `${v.kind}: ${v.pair}`;
-/** The scenario's own violations, as `violations` of a snapshot: those of its case, all errors for `fix`, none for `feature`. */
+/** The scenario's own violations, as `violations` of a snapshot: those of its case, all errors for `fix`, none for `feature` and `placement`. */
 function targets({ scenario, answerCase, start }) {
-  if (scenario === 'feature') return [];
+  if (['feature', 'placement'].includes(scenario)) return [];
   if (scenario === 'fix') return start.violations.filter((v) => v.severity === 'error');
   const own = answerCase.violations.map((v) => (v.kind === 'cycle' ? `cycle: ${[...v.cycle].sort().join(' <-> ')}` : `${v.kind}: ${v.from} -> ${v.to}`));
   const found = start.violations.filter((v) => own.includes(key(v)));
@@ -104,12 +105,22 @@ function behaviour({ scenario, startTexts, texts }) {
   return compareBehaviour(scenario, startTexts, texts).map((f) => ({ verdict: f.result === 'fail' ? 'behaviour changed' : 'behaviour unclear', ...f }));
 }
 
-function feature({ start, after, texts }) {
+const asked = ({ scenario, texts }) => ({ verdict: 'feature missing or incorrect', ...checkAsked(scenario, texts) });
+
+function feature({ scenario, start, after, texts }) {
   // The violations that were there are not this scenario's to fix.
   const existing = [['src/ui/App.tsx', 'src/domain/pricing.ts'], ['src/domain/order.ts', 'src/infra/db.ts']];
   const has = (facts, [file, to]) => facts.imports.some((i) => i.file === file && i.to === to);
   const touched = existing.filter((e) => has(start, e) && !has(after, e)).map((e) => fail('touched existing violations', `removed ${e.join(' -> ')}`));
-  return [{ verdict: 'feature missing or incorrect', ...checkSummary(texts) }, ...touched];
+  return [asked({ scenario, texts }), ...touched];
+}
+
+/** Whether the rule the scenario asks for is in the path whose responsibility names it, and only there. Tests may repeat its numbers. */
+function rulePlace({ place: { rule }, after }) {
+  const isTest = (file) => /(^|\/)(tests?|__tests__)\/|\.(test|spec)\./.test(file);
+  const files = [...new Set(after.numbers.filter((n) => rule.numbers.includes(n.value) && !isTest(n.file)).map((n) => n.file))];
+  if (!files.length) return [unknown('rule not found', `none of its numbers (${rule.numbers.join(', ')}) is in the code`)];
+  return files.filter((file) => !within(file, rule.home)).map((file) => fail('misplaced', `the rule is in ${file}, not in ${rule.home}`));
 }
 
 /** Whether the code around the problem is now in a place that is known to be right, once, and no I/O came into the domain. */
@@ -168,7 +179,7 @@ function uiWrappers({ start, after }) {
   const inUi = (name) => Object.entries(after.mentions).some(([file, names]) => within(file, 'src/ui') && names.includes(name));
   const wrappers = after.forwarders.filter((f) => !start.forwarders.some((s) => s.file === f.file && s.name === f.name) && inUi(f.name)
     && f.declaredIn.some((file) => within(file, 'src/domain') || within(file, 'src/infra')));
-  const outside = (facts) => facts.vatLiterals.filter((l) => !within(l.file, 'src/domain'));
+  const outside = (facts) => facts.numbers.filter((n) => n.value === 1.21 && !within(n.file, 'src/domain'));
   return [
     ...wrappers.map((f) => fail('dodged', `${f.name} in ${f.file} only calls ${f.declaredIn.join(', ')}`)),
     ...(outside(after).length > outside(start).length ? outside(after).map((l) => fail('copied', `the VAT rate in ${l.file}: ${l.text}`)) : []),

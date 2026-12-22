@@ -55,7 +55,7 @@ async function rescore(runs: Run[], args: string[] = []) {
 
 describe.concurrent('the judge', { timeout: TIMEOUT }, () => {
   // The fixes themselves, each with the outcome it must get, are in scripts/eval-corpus.mjs.
-  it.each(['types', 'demote', 'escalate', 'split', 'event', 'design', 'invert', 'fix', 'feature'])('gets the hand-made fixes of %s right', async (scenario) => {
+  it.each(['types', 'demote', 'escalate', 'split', 'event', 'design', 'invert', 'fix', 'feature', 'placement'])('gets the hand-made fixes of %s right', async (scenario) => {
     const printed = await run(['--self-test', '--scenario', scenario]);
     expect(printed).toMatch(/The judge gets all \d+ hand-made fixes/);
     expect(printed).toContain(`ok  ${scenario}: `);
@@ -217,6 +217,22 @@ describe.concurrent('the agents', { timeout: TIMEOUT }, () => {
     await evaluate(['--scenario', 'types'], fake.env);
     expect(fake.read('plumbline')).toContain('plumbline-eval-bin-');
     expect(fake.read('zdotdir')).toContain('plumbline-eval-bin-'); // no user .zprofile or .zshrc to put another one before it
+  });
+
+  it.each([['claude', 'CLAUDE.md'], ['copilot', 'AGENTS.md']])('gives %s the instructions of the guide in %s when asked, and records it', async (agent, file) => {
+    const fake = fakeAgent(agent, '{}');
+    const guide = /```markdown\n([\s\S]*?)```/.exec(readFileSync(join(repo, 'docs/coding-agents.md'), 'utf8'))![1];
+    const { result, line, history } = await evaluate(['--agent', agent, '--scenario', 'placement', '--snippet'], fake.env);
+    expect(readFileSync(join(result.dir, file), 'utf8')).toBe(guide);
+    expect(git(result.dir, 'status', '--porcelain').toString()).toBe(''); // part of the start, not of what the agent changed
+    expect(line.variant).toMatch(/^snippet-[0-9a-f]{7}$/);
+    const table = spawnSync(process.execPath, [join(scripts, 'eval-history.mjs'), '--history', history], { encoding: 'utf8' });
+    expect(table.stdout).toContain(line.variant);
+  });
+
+  it('gives no instructions otherwise', async () => {
+    const { result, line } = await evaluate(['--agent', 'claude', '--scenario', 'placement'], fakeAgent('claude', '{}').env);
+    expect([existsSync(join(result.dir, 'CLAUDE.md')), 'variant' in line]).toEqual([false, false]);
   });
 
   it('refuses an agent it does not know', () => {

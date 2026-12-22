@@ -1,11 +1,11 @@
 # Eval history
 
-`scripts/eval-fixes.mjs` runs a coding agent (GitHub Copilot CLI, Claude Code or Codex) on copies of `examples/ts-shop` or `examples/ts-refactor` and judges what the agent changed. With `--record` it appends one line per scenario to `evals/history.jsonl`, so a change to Plumbline can be checked against earlier results. Each line holds:
+`scripts/eval-fixes.mjs` runs a coding agent (GitHub Copilot CLI, Claude Code or Codex) on copies of `examples/ts-shop`, `examples/ts-refactor` or `examples/ts-placement` and judges what the agent changed. With `--record` it appends one line per scenario to `evals/history.jsonl`, so a change to Plumbline can be checked against earlier results. Each line holds:
 
 - `commit` and `dirty`: the code under test (git HEAD of the checkout the script ran in, and whether its `packages/` had uncommitted changes);
 - `judge`: a short sha256 of the prompts and everything the judge runs (`JUDGE_FILES` in `scripts/eval-record.mjs`; not `eval-agents.mjs`, how each agent is started);
 - `fixture`: a short sha256 of the files the agent gets (the example without its README) and the answer key that judges the scenario, if any;
-- `scenario`, `agent` (lines without it are Copilot's), `model` (requested), `models` (used), `runs`, `outcomes` (right, wrong, unsure, invalid: runs), `counts` (verdict: runs), `rescored`, `outDir`, and `perRun` (run, outcome, verdict, technique, moves, reasons, exit, seconds). Lines of the older judge have `expected` (runs the answer key accepts) and `dodges` instead of `outcomes`.
+- `scenario`, `agent` (lines without it are Copilot's), `variant` (what the agent got besides the example: `snippet-<hash>` for the project instructions), `model` (requested), `models` (used), `runs`, `outcomes` (right, wrong, unsure, invalid: runs), `counts` (verdict: runs), `rescored`, `outDir`, and `perRun` (run, outcome, verdict, technique, moves, reasons, exit, seconds). Lines of the older judge have `expected` (runs the answer key accepts) and `dodges` instead of `outcomes`.
 
 The runs themselves (results, diffs, transcripts of about 1 MiB each) go to `evals/runs/<batch>/`, which git ignores. `history.jsonl` is tracked: commit it with the change it measures.
 
@@ -41,11 +41,22 @@ The checks (`scripts/eval-judge.mjs`):
 - no dependency goes through a global, a module variable, a computed import or `any`;
 - the imports that were allowed are still there, and the settings files were left alone.
 
-`design` is right when no code changed. `feature` also renders the new component and looks for the price. The technique ("demoted + inverted") is only a label.
+`design` is right when no code changed. `feature` also renders the new component and looks for the price. `placement` asks for a rule about late fines that several folders may hold without a violation: it is right when the screen shows the right fines and the rule, known by its numbers, is only in the path whose responsibility names it. The technique ("demoted + inverted") is only a label.
 
 The behaviour check runs code the agent wrote. It does so in a separate Node process without access to files, child processes or workers, in a context without `process` and `fetch`, with recorders in place of `node:fs` and `node:net` (`eval-sandbox.mjs`). That contains careless code; it does not stop code that sets out to escape. What the sandbox does not support makes a run unsure, not wrong.
 
 `scripts/eval-corpus.mjs` holds hand-made fixes, each with the outcome it must get. Before a batch or a rescore the judge is tested on those of its scenarios, and nothing runs when it gets one wrong. To run only that test: `node scripts/eval-fixes.mjs --self-test`. When the judge gets a real run wrong, or you have decided on an unsure one, add it there first and then change the judge or `eval-places.mjs`.
+
+## With and without project instructions
+
+`--snippet` puts the instructions of [the agent guide](../docs/coding-agents.md) in the agent's copy, as `CLAUDE.md` for Claude Code and `AGENTS.md` for the others. To see whether they help, run the same scenario with and without:
+
+```sh
+node scripts/eval-fixes.mjs --agent claude --scenario placement --runs 10 --record
+node scripts/eval-fixes.mjs --agent claude --scenario placement --runs 10 --record --snippet
+```
+
+Both sides have Plumbline's MCP server, whose own instructions also say where new files go.
 
 ## Answer keys
 

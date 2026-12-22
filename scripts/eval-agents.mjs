@@ -7,10 +7,12 @@ import { spawnSync } from 'node:child_process';
 /** The models a transcript names: Copilot and Claude Code print them, Codex does not. */
 const modelsIn = (transcript) => [...new Set([...transcript.matchAll(/"model":"([^"]+)"/g)].map((m) => m[1]))];
 
+// `instructions` is the file each reads a project's instructions from.
 const AGENTS = {
   // `auto` lets Copilot route each prompt: on a free plan the only choice.
   copilot: {
     model: 'auto',
+    instructions: 'AGENTS.md',
     args: ({ prompt, model, dir, mcp }) => [
       '-p', prompt, '--output-format', 'json', '--model', model, '-C', dir,
       '--allow-all-tools', '--no-ask-user', '--no-auto-update', '--disable-builtin-mcps', '--deny-tool', 'shell(git push)',
@@ -21,6 +23,7 @@ const AGENTS = {
   // leaves out ~/.claude/CLAUDE.md, hooks and plugins; dontAsk denies every tool that is not allowed here.
   claude: {
     model: 'haiku',
+    instructions: 'CLAUDE.md',
     args: ({ prompt, model, mcp }) => [
       '-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', model, '--no-session-persistence',
       '--setting-sources', 'project', '--disable-slash-commands', '--strict-mcp-config',
@@ -32,6 +35,7 @@ const AGENTS = {
   // Codex still reads ~/.codex/AGENTS.md: it has no option against that (see evals/README.md).
   codex: {
     model: 'luna',
+    instructions: 'AGENTS.md',
     aliases: { luna: 'gpt-6-luna', terra: 'gpt-6.1-terra' },
     args: ({ prompt, model, dir, mcp }) => [
       'exec', prompt, '-m', model, '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-s', 'workspace-write', '-C', dir,
@@ -44,12 +48,12 @@ const AGENTS = {
   },
 };
 
-/** An agent by name, with its default model unless one is given, and the model's full name. */
+/** An agent by name, with its default model unless one is given, the model's full name and its instructions file. */
 export function pickAgent(name, model) {
   const agent = AGENTS[name];
   if (!agent) throw new Error(`Unknown agent: ${name} (known: ${Object.keys(AGENTS).join(', ')})`);
   const asked = model ?? agent.model;
-  return { name, model: agent.aliases?.[asked] ?? asked };
+  return { name, model: agent.aliases?.[asked] ?? asked, instructions: agent.instructions };
 }
 
 /**

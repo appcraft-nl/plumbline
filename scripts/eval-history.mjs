@@ -44,6 +44,7 @@ for (const scenario of [...new Set(lines.map((l) => l.scenario))]) {
       l.rescored ? 'rescore' : 'run',
       l.agent ?? 'copilot',
       l.models.join(', ') || l.model,
+      l.variant ?? '-',
       String(l.runs),
       l.outcomes ? rate(l.outcomes) : l.expected === undefined ? '-' : `${l.expected}/${l.runs}`, // no outcomes: an older judge
       String(l.outcomes?.invalid ?? '-'),
@@ -57,7 +58,7 @@ console.log('A range (8–9/10) has unsure runs in it: two batches differ only w
 
 /** Prints rows as columns padded to their widest cell, under a header. */
 function table(rows) {
-  const all = [['date (UTC)', 'commit', 'kind', 'agent', 'models', 'runs', 'right', 'not judged', 'verdicts'], ...rows];
+  const all = [['date (UTC)', 'commit', 'kind', 'agent', 'models', 'variant', 'runs', 'right', 'not judged', 'verdicts'], ...rows];
   const widths = all[0].map((_, i) => Math.max(...all.map((r) => r[i].length)));
   for (const r of all) console.log(r.map((cell, i) => (i === r.length - 1 ? cell : cell.padEnd(widths[i]))).join('  '));
 }

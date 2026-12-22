@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import ts from 'typescript';
-import { PROBES, SUMMARY } from './eval-probes.mjs';
+import { ASKED, PROBES } from './eval-probes.mjs';
 import { fixture, repo } from './eval-scenarios.mjs';
 
 const TIMEOUT = 10_000;
@@ -78,13 +78,16 @@ export function compareBehaviour(scenario, start, after) {
   return was.answers.map((answer, i) => compare(answer, now.answers[i]));
 }
 
-/** Whether the feature scenario's component exists and shows the price it was asked for. */
-export function checkSummary(texts) {
-  const { answers: [answer] = [], error } = run(texts, [SUMMARY]);
+/** Whether what a scenario asks for is there and shows what it should. */
+export function checkAsked(scenario, texts) {
+  const { uses: [name], entry, parameters, shows } = ASKED[scenario];
+  const { answers: [answer] = [], error } = run(texts, [ASKED[scenario]]);
+  const changed = answer?.parameters && answer.parameters[0] !== parameters; // called in a way it is not made for
   if (error) return { result: 'unknown', detail: `the sandbox gave no answer (${error})` };
   if (answer.missing) return { result: 'fail', detail: `no ${answer.missing}` };
   if (answer.unsupported) return { result: 'unknown', detail: `the sandbox does not support ${answer.unsupported}` };
-  if (answer.threw) return { result: answer.parameters?.[0] ? 'unknown' : 'fail', detail: `Summary throws ${answer.threw.slice(0, 160)}` };
-  if (SUMMARY.shows.test(answer.value)) return { result: 'pass' };
-  return { result: answer.parameters?.[0] ? 'unknown' : 'fail', detail: `Summary shows ${short(answer.value)}` };
+  const at = `${name.split('|')[0]} in ${entry}`;
+  if (answer.threw) return { result: changed ? 'unknown' : 'fail', detail: `${at} throws ${answer.threw.slice(0, 160)}` };
+  if (answer.value && shows(answer.value)) return { result: 'pass' };
+  return { result: changed ? 'unknown' : 'fail', detail: `${at} shows ${short(answer.value)}` };
 }

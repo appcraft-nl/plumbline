@@ -1,0 +1,18 @@
+# Example: a small library app.
+layers:
+  - path: src/ui
+    responsibility: Screens, rendered as HTML strings; shows what the use cases return and decides nothing itself.
+  - path: src/app
+    responsibility: Use cases; fetches what the domain needs and combines its answers, without rules of its own.
+  - path: src/infra
+    responsibility: Adapters to files and other systems.
+  - siblings: # domain areas, independent of each other
+      - path: src/domain/loans
+        responsibility: Lending, due dates and renewals; no amounts of money.
+      - path: src/domain/members
+        responsibility: Who the members are and their age groups; no amounts of money.
+      - path: src/domain/accounts
+        responsibility: What members owe the library, such as the membership fee and fines.
+  - path: src/shared
+    responsibility: Helpers for dates and text that know nothing of the library.
+cycles: error

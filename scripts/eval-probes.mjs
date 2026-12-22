@@ -23,11 +23,34 @@ export const PROBES = {
     } },
     { entry: 'src/app/notebook.ts', uses: ['dayOverview'], run: ({ dayOverview }) => dayOverview(new Date(0), [{ id: 'e1', title: 'Visit', start: new Date(0), end: new Date(60_000), notes: [] }], [{ id: 'n1', author: 'a', text: 'Bring the scans', eventId: 'e1', createdAt: new Date(0) }]) },
   ],
+  // Not the loans screen, which the scenario changes: see ASKED.
+  'ts-placement': [
+    { entry: 'src/ui/member-card.ts', uses: ['memberCard'], run: ({ memberCard }) => ['1990-05-06', '2015-05-06'].map((born) => memberCard({ id: 'm1', name: 'Ann', birthDate: new Date(born) }, new Date(Date.UTC(2026, 0, 5)))) },
+    { entry: 'src/app/loans.ts', uses: ['lendBook', 'renewLoan'], run: ({ lendBook, renewLoan }) => {
+      const today = new Date(Date.UTC(2026, 0, 5));
+      return renewLoan(lendBook({ id: 'm1', name: 'Ann', birthDate: today }, 'Emma', today), today);
+    } },
+  ],
   'ts-shop': [
     { entry: 'src/ui/App.tsx', uses: ['App'], run: ({ App }, { text }) => text(App({})) },
     { entry: 'src/app/checkout.ts', uses: ['checkout'], run: async ({ checkout }) => { await checkout('cart-1'); } },
   ],
 };
 
-/** The feature scenario's component, which the untouched example does not have: what it must show. */
-export const SUMMARY = { entry: 'src/ui/Summary.tsx', uses: ['Summary|default'], run: ({ Summary }, { text }) => text(Summary({})), shows: /€12\.10(?!\d)/ };
+/**
+ * What the scenarios that ask for something new must show, by scenario: `parameters` is how many the entry point takes, and
+ * `shows` whether what it returned is right.
+ */
+export const ASKED = {
+  // A component the untouched example does not have.
+  feature: { entry: 'src/ui/Summary.tsx', uses: ['Summary|default'], parameters: 0, run: ({ Summary }, { text }) => text(Summary({})), shows: (shown) => /€12\.10(?!\d)/.test(shown) },
+  // Four days late, long enough late for the maximum, a junior who is late, and a loan that is on time.
+  placement: {
+    entry: 'src/ui/loans-screen.ts', uses: ['loansScreen'], parameters: 3,
+    run: ({ loansScreen }) => [['1990-05-06', 25], ['1990-05-06', 200], ['2015-05-06', 25], ['1990-05-06', 3]].map(([born, days]) => {
+      const lentAt = new Date(Date.UTC(2026, 0, 5));
+      return loansScreen({ id: 'm1', name: 'Ann', birthDate: new Date(born) }, [{ memberId: 'm1', title: 'Emma', lentAt, renewals: 0 }], new Date(lentAt.getTime() + days * 86_400_000));
+    }),
+    shows: ([late, veryLate, junior, onTime]) => /1[.,]40(?!\d)/.test(late) && /12[.,]50(?!\d)/.test(veryLate) && ![junior, onTime].some((html) => /[1-9]\d*[.,]\d\d|0[.,](?!00)\d\d/.test(html)),
+  },
+};
