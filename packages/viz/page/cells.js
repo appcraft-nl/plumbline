@@ -78,4 +78,5 @@
   window.matrixCells = cellsInView;
   window.matrixImportTarget = importTarget;
   window.matrixEdgeKey = edgeKey;
+  window.matrixStatementKey = statementKey;
 })();

@@ -243,6 +243,46 @@ describe('renderHtml', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  describe('the diagonal', () => {
+    const file = (path: string): DsmNode => ({ path, kind: 'file', children: [], files: 1 });
+    const data: Dsm = {
+      ...dsm,
+      nodes: [{ path: 'src', kind: 'folder', files: 3, children: [file('src/a.ts'), file('src/b.ts'), file('src/c.ts')] }, file('main.ts')],
+      cells: [
+        { from: 'src/a.ts', to: 'src/b.ts', weight: 1, edges: [{ from: 'src/a.ts', to: 'src/b.ts', line: 1, specifier: './lib' }] },
+        // the same statement, resolved to a second file
+        { from: 'src/a.ts', to: 'src/c.ts', weight: 1, edges: [{ from: 'src/a.ts', to: 'src/c.ts', line: 1, specifier: './lib' }] },
+        { from: 'src/b.ts', to: 'src/c.ts', weight: 1, edges: [{ from: 'src/b.ts', to: 'src/c.ts', line: 2, specifier: './c' }] },
+        { from: 'main.ts', to: 'src', weight: 1, edges: [{ from: 'main.ts', to: 'src/a.ts', line: 1, specifier: './src/a' }] },
+      ],
+    };
+    const self = (index: number) => `#matrix tr[data-row="${index}"] td[data-col="${index}"] button[data-self]`;
+
+    it('selects a folder without collapsing it, and counts the import statements inside it', () => {
+      const { $, click, detail, matrix, has, column } = renderPage(data);
+      const rows = matrix.querySelectorAll('tbody tr').length;
+      expect($(self(0)).getAttribute('aria-label')).toBe('src: show dependencies');
+      expect($(self(0)).textContent).toBe('');
+      click('#tab-violations');
+      click(self(0));
+      expect($('#tab-overview').getAttribute('aria-selected')).toBe('true');
+      expect(matrix.querySelectorAll('tbody tr')).toHaveLength(rows);
+      expect(detail.textContent).toMatch(/^Dependencies\s*src2 imports inside this folder\.Imports.*Imported by.*main\.ts:1/s);
+      expect(has('tr[data-row="0"] td[data-col="0"]', 'sel')).toBe(true);
+      expect(has('tr[data-row="0"]', 'sel-row')).toBe(true);
+      expect(column(0, 'sel-col')).toBe(true);
+    });
+
+    it('selects a file and keeps it marked, with no count of imports inside', () => {
+      const { click, detail, has } = renderPage(data);
+      click(self(1));
+      click('#showWeights'); // a re-render
+      expect(detail.textContent).toMatch(/^Dependencies\s*src\/a\.ts/);
+      expect(detail.textContent).not.toContain('inside');
+      expect(has('tr[data-row="1"] td[data-col="1"]', 'sel')).toBe(true);
+    });
+  });
+
   it('shows what each declared path is responsible for: in the layers panel, the tooltips and the details', () => {
     const tree: Dsm = {
       ...dsm,
@@ -505,6 +545,39 @@ describe('renderHtml', () => {
     expect(detail.textContent).toContain('app/helper.ts:12');
     expect(column(0, 'sel-col')).toBe(true);
     expect(has('tr[data-row="0"]', 'sel-row')).toBe(true);
+  });
+
+  it('unfolds the folders around a file picked in the details, and marks it', () => {
+    const file = (path: string): DsmNode => ({ path, kind: 'file', children: [], files: 1 });
+    const { click, filter, matrix, detail, $ } = renderPage({
+      ...dsm,
+      nodes: [
+        { path: 'app', kind: 'folder', files: 2, children: [
+          { path: 'app/src', kind: 'folder', files: 1, children: [file('app/src/index.ts')] }, file('app/main.ts'),
+        ] },
+        file('lib.ts'),
+      ],
+      cells: [{ from: 'app', to: 'lib.ts', weight: 1, edges: [{ from: 'app/src/index.ts', to: 'lib.ts', line: 8 }] }],
+    });
+    const marked = () => matrix.querySelector('tr.sel-row th button')?.getAttribute('data-file');
+    const input = $('#filter') as HTMLInputElement;
+    click('#matrix tbody button[data-folder="0"]'); // collapse app
+    click('#matrix tbody button[data-file="lib.ts"]');
+    expect(matrix.querySelector('[data-file="app%2Fsrc%2Findex.ts"]')).toBeNull();
+    click('#detail button[data-file="app%2Fsrc%2Findex.ts"]');
+    expect(marked()).toBe('app%2Fsrc%2Findex.ts');
+    expect(detail.innerHTML).toContain('<b>app/src/index.ts</b>');
+
+    filter('app'); // hides lib.ts, so picking it clears the filter
+    click('#detail button[data-file="lib.ts"]');
+    expect(input.value).toBe('');
+    expect(marked()).toBe('lib.ts');
+
+    filter('s'); // index.ts is still in view: the filter stays
+    click('#matrix tbody button[data-file="app%2Fsrc%2Findex.ts"]');
+    click('#detail button[data-file="app%2Fsrc%2Findex.ts"]');
+    expect(input.value).toBe('s');
+    expect(marked()).toBe('app%2Fsrc%2Findex.ts');
   });
 
   it('promotes both endpoints to the nearest visible ancestor when collapsing nested folders', () => {

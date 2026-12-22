@@ -114,8 +114,11 @@
     /** @param {string} path */
     function path(path) {
       const isFolder = page.state().nodes.get(path)?.kind === 'folder';
-      const split = splitEdges(function (file) { return containsPath(path, file); });
+      const split = splitEdges(function (file) { return containsPath(path, file); }, function () { return isFolder; });
+      // Counted as a cell's weight is: a statement that resolves to several files is one import.
+      const internal = new Set(split.between.map(window.matrixStatementKey)).size;
       return '<h2 tabindex="-1">Dependencies</h2><p><b>' + esc(path) + '</b></p>' + responsibilityLine(path) +
+        (isFolder ? '<p class="muted">' + (internal || 'No') + (internal === 1 ? ' import' : ' imports') + ' inside this folder.</p>' : '') +
         dependencyLists(split, 'this ' + (isFolder ? 'folder' : 'file'));
     }
 

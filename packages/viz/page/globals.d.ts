@@ -38,6 +38,8 @@ declare global {
     matrixDetails(page: DetailsPage): Details;
     matrixImportTarget(edge: DsmEdge & { via?: string[] }): string;
     matrixEdgeKey(edge: DsmEdge): string;
+    /** The same for every edge of one import statement, which may resolve to several files. */
+    matrixStatementKey(edge: DsmEdge): string;
     matrixCells(dsm: Dsm, paths: string[], key: (from: string, to: string) => string): Map<string, DsmCell & { derived?: true }>;
     livePage?: {
       on<K extends keyof LiveEvents>(event: K, fn: (data: LiveEvents[K]) => void): void;

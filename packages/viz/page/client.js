@@ -228,7 +228,8 @@
         const attrs = ' data-col="' + j + '"';
         const band = column.open ? ' open-band' : '';
         if (i === j) {
-          h += '<td' + attrs + ' class="diag' + band + '"></td>';
+          const show = esc(node.path) + ': show dependencies';
+          h += '<td' + attrs + ' class="diag' + band + '"><button type="button" data-self="' + i + '" aria-label="' + show + '" title="' + show + '"></button></td>';
           return;
         }
         const outside = column.parent !== entry.parent;
@@ -540,7 +541,8 @@
     if (!button) return;
     if (button.dataset.folder !== undefined) toggle(Number(button.dataset.folder), button.closest('thead') !== null);
     if (button.dataset.file !== undefined) showPath(decodeURIComponent(button.dataset.file));
-    if (button.dataset.file !== undefined || button.dataset.pair !== undefined) openTab('overview');
+    if (button.dataset.self !== undefined) showPath(visible[Number(button.dataset.self)].node.path, true);
+    if (button.dataset.file !== undefined || button.dataset.self !== undefined || button.dataset.pair !== undefined) openTab('overview');
     if (button.dataset.pair !== undefined) {
       const row = closest(e, 'tr');
       showPair(visible[Number(button.dataset.pair)].node.path, visible[Number(row?.dataset.row)].node.path);
@@ -560,9 +562,12 @@
       matrix.querySelector('td.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       return;
     }
-    const path = closest(e, 'button[data-file]')?.dataset.file;
-    if (path === undefined) return;
-    showPath(decodeURIComponent(path));
+    const file = closest(e, 'button[data-file]')?.dataset.file;
+    if (file === undefined) return;
+    const path = decodeURIComponent(file);
+    if (visibleIndex(path) === -1) selectPath(path, true); // in a closed folder, or filtered out
+    else showPath(path, true);
+    matrix.querySelector('td.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     detail.querySelector('h2')?.focus();
   });
   $('layers').addEventListener('click', function (e) {
