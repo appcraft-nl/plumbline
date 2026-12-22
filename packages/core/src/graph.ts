@@ -282,11 +282,10 @@ export function orderPaths(graph: Adjacency, layerOf: (path: string) => number):
 /**
  * Dependencies to remove so that a cycle's paths no longer loop: first those that point against the layers
  * (to the same layer or one above), then those with the fewest imports. Greedy, so the set is small but not always minimal.
- * `layerOf` is as for `orderPaths`: Infinity for paths outside the layers.
+ * `against` says whether a dependency points against the layers.
  */
-export function cycleBreaks(graph: Adjacency, cycle: string[], layerOf: (path: string) => number): [string, string][] {
+export function cycleBreaks(graph: Adjacency, cycle: string[], against: (from: string, to: string) => boolean): [string, string][] {
   const members = new Set(cycle);
-  const against = (from: string, to: string) => layerOf(to) <= layerOf(from) && layerOf(from) !== Infinity;
   const candidates = cycle.flatMap((from) => [...(graph.deps.get(from) ?? [])]
     .filter(([to]) => members.has(to))
     .map(([to, edges]) => ({ from, to, edges, against: against(from, to), weight: weight(edges) })))

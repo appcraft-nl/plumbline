@@ -1,7 +1,7 @@
 // Which unit a file belongs to. The architecture file names folders (or files) by path in its layers and rules; each
 // named path is a unit, and a file belongs to the most specific one above it.
 import type { PlumblineConfig } from './config.js';
-import { covers, hasGlob, matchGlob } from './glob.js';
+import { containsPath, covers, matchGlob } from './glob.js';
 
 export const ROOT_MODULE = '.';
 
@@ -36,35 +36,48 @@ function unitFor(pattern: string, parts: string[]): [unit: string, depth: number
   return undefined;
 }
 
-/** What the architecture file says a path is responsible for: declared for the path itself, or for a glob it matches. */
+/** What the architecture file says a path is responsible for, when its layers declare that path itself. */
 export function responsibilityOf(config: PlumblineConfig, path: string): string | undefined {
-  if (Object.hasOwn(config.pathInfo, path)) return config.pathInfo[path]!.responsibility;
-  for (const [pattern, info] of Object.entries(config.pathInfo)) if (hasGlob(pattern) && matchGlob(pattern, path)) return info.responsibility;
-  return undefined;
+  return Object.hasOwn(config.pathInfo, path) ? config.pathInfo[path]!.responsibility : undefined;
 }
 
-/** A layer as people and agents read it: its number from the top, and its paths with their responsibilities. */
+/** A layer as people and agents read it: its number from the top (of its group), and its paths with their responsibilities. */
 export interface ArchitectureLayer {
+  /** The name of the group it belongs to, when the architecture file has groups. */
+  group?: string;
   layer: number;
-  paths: { path: string; responsibility?: string }[];
+  paths: { path: string; responsibility: string }[];
 }
 
-/** The layers of the architecture file, top to bottom, as it declares them (globs stay globs). */
+/** The layers of the architecture file, top to bottom, group by group. */
 export function architectureLayers(config: PlumblineConfig): ArchitectureLayer[] {
-  return config.layers.map((paths, i) => ({ layer: i + 1, paths: paths.map((path) => ({ path, ...config.pathInfo[path] })) }));
+  return config.layers.map((paths, i) => ({ ...layerPosition(config, i), paths: paths.map((path) => ({ path, ...config.pathInfo[path]! })) }));
 }
 
+/** The layers that are checked against each other with the layer at `index`: those of its group (`end` excluded), or all. */
+export function layerGroup(config: PlumblineConfig, index: number): { name?: string; start: number; end: number } {
+  let start = 0;
+  for (const { name, size } of config.groups) {
+    if (index < start + size) return { name, start, end: start + size };
+    start += size;
+  }
+  return { start: 0, end: config.layers.length };
+}
+
+/** Where the layer at `index` sits, for people: its number from the top of its group, and the group. */
+export function layerPosition(config: PlumblineConfig, index: number): { group?: string; layer: number } {
+  const { name, start } = layerGroup(config, index);
+  return { ...(name === undefined ? {} : { group: name }), layer: index - start + 1 };
+}
+
+/** The index of the layer whose most specific path covers `path`, or -1. */
 export function layerIndex(config: PlumblineConfig, path: string): number {
-  const parts = path.split('/');
   let best = -1;
   let depth = -1;
   for (const [index, layer] of config.layers.entries()) {
-    for (const pattern of layer) {
-      const match = unitFor(pattern, parts);
-      if (match && match[1] > depth) {
-        best = index;
-        depth = match[1];
-      }
+    for (const declared of layer) {
+      const at = declared === ROOT_MODULE ? 0 : declared.split('/').length;
+      if (at > depth && containsPath(declared, path)) [best, depth] = [index, at];
     }
   }
   return best;

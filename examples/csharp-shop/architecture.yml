@@ -1,7 +1,11 @@
 # Example: a C# service, one project per layer.
 layers:
   - path: src/Shop.Web
+    responsibility: Controllers and the JSON they return.
   - path: src/Shop.Services
+    responsibility: Use cases; places orders and stores them.
   - path: src/Shop.Data
+    responsibility: Repositories and SQL queries.
   - path: src/Shop.Domain
+    responsibility: Orders and money; no storage or web code.
 cycles: warn

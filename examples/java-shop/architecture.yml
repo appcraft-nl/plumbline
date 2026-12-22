@@ -1,7 +1,11 @@
 # Example: a Java service in a Maven layout.
 layers:
   - path: src/main/java/com/acme/shop/web
+    responsibility: Controllers and the JSON they return.
   - path: src/main/java/com/acme/shop/service
+    responsibility: Use cases; places orders and stores them.
   - path: src/main/java/com/acme/shop/store
+    responsibility: Order storage.
   - path: src/main/java/com/acme/shop/model
+    responsibility: Orders and money; no storage or web code.
 cycles: warn

@@ -10,8 +10,11 @@ import { example, expectImportParity, tempDir, writeProjectFiles } from './helpe
 const ARCHITECTURE = `
 layers:
   - path: src/ui
+    responsibility: Screens.
   - path: src/app
+    responsibility: Use cases.
   - path: src/domain
+    responsibility: Business rules.
 rules:
   - name: UI goes through the application layer
     from: src/ui
@@ -61,7 +64,7 @@ describe('pass-through files', () => {
     expect(v).toMatchObject({ kind: 'rule', from: 'src/ui', to: 'src/domain' });
     expect(v!.edges.map(formatEdge)).toEqual(['src/ui/App.tsx:1 -> src/app/pricing.ts -> src/domain/pricing.ts']);
     expect(v!.fix).toBe('src/ui uses `price` from src/domain/pricing.ts: call it from code in src/app that does what src/ui needs, '
-      + 'or move it to src/ui if only src/ui needs it. Ensure a good layer-boundary fit by refactoring the logic that is now inside "src/ui" towards "src/app". src/app/pricing.ts only passes it on: importing it there counts as importing src/domain.');
+      + 'or move it to src/ui if only src/ui needs it. Ensure a good layer-boundary fit by refactoring the logic that is now inside "Screens" towards "Use cases". src/app/pricing.ts only passes it on: importing it there counts as importing src/domain.');
   });
 
   it('follow chains of re-exports and stop at re-export cycles', async () => {

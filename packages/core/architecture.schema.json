@@ -22,21 +22,23 @@
       ]
     },
     "layers": {
-      "description": "Top to bottom: code may depend only on layers below it. Each layer is a mapping with a \"path\", or with \"siblings\" that must not depend on each other.",
+      "description": "Top to bottom: code may depend only on layers below it. Each layer is a mapping with a \"path\" and its \"responsibility\", or with \"siblings\" that must not depend on each other.",
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
           "path": {
             "type": "string",
-            "description": "A folder or file path, or a glob over paths (packages/lang-*); covers everything below it."
+            "pattern": "^[^*?]*$",
+            "description": "A folder or file path; covers everything below it. Not a glob: each path has its own responsibility."
           },
           "responsibility": {
-            "description": "What the path is responsible for: what belongs in it, for people and coding agents.",
-            "type": "string"
+            "type": "string",
+            "pattern": "\\S",
+            "description": "What the path is responsible for: what belongs in it, for people and coding agents."
           },
           "siblings": {
-            "description": "Paths in this layer that must not depend on each other, each a mapping with \"path\".",
+            "description": "Paths in this layer that must not depend on each other, each a mapping with \"path\" and \"responsibility\".",
             "minItems": 1,
             "type": "array",
             "items": {
@@ -44,15 +46,18 @@
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "A folder or file path, or a glob over paths (packages/lang-*); covers everything below it."
+                  "pattern": "^[^*?]*$",
+                  "description": "A folder or file path; covers everything below it. Not a glob: each path has its own responsibility."
                 },
                 "responsibility": {
-                  "description": "What the path is responsible for: what belongs in it, for people and coding agents.",
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "\\S",
+                  "description": "What the path is responsible for: what belongs in it, for people and coding agents."
                 }
               },
               "required": [
-                "path"
+                "path",
+                "responsibility"
               ],
               "additionalProperties": false
             }
@@ -62,20 +67,131 @@
         "oneOf": [
           {
             "required": [
-              "path"
-            ]
+              "path",
+              "responsibility"
+            ],
+            "not": {
+              "required": [
+                "siblings"
+              ]
+            }
           },
           {
             "required": [
               "siblings"
             ],
             "not": {
-              "required": [
-                "responsibility"
+              "anyOf": [
+                {
+                  "required": [
+                    "path"
+                  ]
+                },
+                {
+                  "required": [
+                    "responsibility"
+                  ]
+                }
               ]
             }
           }
         ]
+      }
+    },
+    "groups": {
+      "description": "Instead of \"layers\": parts of the project side by side, each with a \"name\" and its own \"layers\". Imports between groups are limited only by rules and the cycle check.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "What the group is, shown in reports and above its layers."
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "pattern": "^[^*?]*$",
+                  "description": "A folder or file path; covers everything below it. Not a glob: each path has its own responsibility."
+                },
+                "responsibility": {
+                  "type": "string",
+                  "pattern": "\\S",
+                  "description": "What the path is responsible for: what belongs in it, for people and coding agents."
+                },
+                "siblings": {
+                  "description": "Paths in this layer that must not depend on each other, each a mapping with \"path\" and \"responsibility\".",
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "pattern": "^[^*?]*$",
+                        "description": "A folder or file path; covers everything below it. Not a glob: each path has its own responsibility."
+                      },
+                      "responsibility": {
+                        "type": "string",
+                        "pattern": "\\S",
+                        "description": "What the path is responsible for: what belongs in it, for people and coding agents."
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "responsibility"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "path",
+                    "responsibility"
+                  ],
+                  "not": {
+                    "required": [
+                      "siblings"
+                    ]
+                  }
+                },
+                {
+                  "required": [
+                    "siblings"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "path"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "responsibility"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "description": "The layers of this group, top to bottom, checked among themselves."
+          }
+        },
+        "required": [
+          "name",
+          "layers"
+        ],
+        "additionalProperties": false
       }
     },
     "rules": {
@@ -176,6 +292,12 @@
     }
   },
   "additionalProperties": false,
+  "not": {
+    "required": [
+      "layers",
+      "groups"
+    ]
+  },
   "title": "Plumbline architecture file",
   "$id": "https://raw.githubusercontent.com/appcraft-nl/plumbline/main/packages/core/architecture.schema.json"
 }

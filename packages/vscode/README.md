@@ -21,8 +21,11 @@ See your codebase's dependencies, catch architecture violations as you edit, and
    # yaml-language-server: $schema=https://raw.githubusercontent.com/appcraft-nl/plumbline/main/packages/core/architecture.schema.json
    layers:
      - path: src/ui
+       responsibility: Screens and user interaction.
      - path: src/app
+       responsibility: Application use cases.
      - path: src/domain
+       responsibility: Pure business rules.
    rules:
      - name: UI goes through the application layer
        from: src/ui

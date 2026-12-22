@@ -14,8 +14,11 @@ import { bin, expectImportParity, tempDir, writeProjectFiles } from './helpers.j
 const ARCHITECTURE = `
 layers:
   - path: src/ui
+    responsibility: Screens.
   - path: src/app
+    responsibility: Use cases.
   - path: src/domain
+    responsibility: Business rules.
 rules:
   - name: UI goes through the application layer
     from: src/ui

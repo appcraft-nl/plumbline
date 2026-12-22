@@ -9,10 +9,14 @@ import { example, tempDir, writeProjectFiles } from './helpers.js';
 const ARCHITECTURE = `
 layers:
   - path: src/app
+    responsibility: Use cases.
   - siblings:
       - path: src/orders
+        responsibility: Orders.
       - path: src/stock
+        responsibility: Stock.
   - path: src/domain
+    responsibility: Business rules.
 `;
 
 let dir: string;
@@ -192,5 +196,20 @@ describe('the TypeScript example', () => {
     const layer = checkGraph(buildModuleGraph(p), p.config).find((v) => v.kind === 'layer')!;
     expect(layer).toMatchObject({ technique: 'invert', confidence: 'high' });
     expect(layer.fix).toMatch(/^Keep src\/domain independent of src\/infra\/db\.ts\. Invert the dependency on `audit` from src\/infra\/db\.ts, which does I\/O \(src\/infra\/db\.ts imports node:fs\)/);
+  });
+
+  it('demotes shared code to a layer of one path, past siblings that split the layer below', async () => {
+    const architecture = (lowest: string) => ['  - siblings:', '      - {path: src/orders, responsibility: Orders.}', '      - {path: src/stock, responsibility: Stock.}',
+      '  - siblings:', '      - {path: src/domain/rooms, responsibility: Rooms.}', '      - {path: src/domain/rota, responsibility: Rota.}', lowest].join('\n');
+    const files = {
+      'src/stock/sku.ts': 'export const sku = (id: string) => id.toUpperCase();\n',
+      'src/stock/level.ts': "import { sku } from './sku';\nexport const level = (id: string) => sku(id).length;\n",
+      'src/orders/place.ts': "import { sku } from '../stock/sku';\nexport const place = (id: string) => sku(id);\n",
+    };
+    const shared = await choose(files, 'src/orders', 'src/stock', `layers:\n${architecture('  - {path: src/shared, responsibility: Helpers.}')}\n`);
+    expect(shared.choice).toMatchObject({ technique: 'demote', target: 'src/shared' });
+    rmSync(dir, { recursive: true, force: true });
+    const siblingsOnly = await choose(files, 'src/orders', 'src/stock', `layers:\n${architecture('')}\n`);
+    expect(siblingsOnly.choice).toMatchObject({ technique: 'demote', target: 'src/domain/rooms or src/domain/rota' });
   });
 });

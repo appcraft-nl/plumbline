@@ -29,8 +29,7 @@ describe('renderHtml', () => {
     expect(html).not.toMatch(/<script[^>]*src=/);
     const page = renderPage(dsm, false, { host });
     const matcher = (page.window as unknown as { pathMatch: typeof import('@plumbline/core/glob') }).pathMatch;
-    expect(matcher.matchGlob('**/a', 'a')).toBe(true);
-    expect(matcher.covers('.', 'src/a')).toBe(true);
+    expect(matcher.containsPath('.', 'src/a')).toBe(true);
     expect(page.fetch).not.toHaveBeenCalled();
   });
 
@@ -251,11 +250,12 @@ describe('renderHtml', () => {
         { path: 'ui', kind: 'folder', files: 1, layer: 1, responsibility: 'Screens <and> input.', children: [
           { path: 'ui/App.tsx', kind: 'file', children: [], files: 1, layer: 1 },
         ] },
-        { path: 'domain.ts', kind: 'file', children: [], files: 1, layer: 2 },
+        { path: 'domain.ts', kind: 'file', children: [], files: 1, layer: 2, responsibility: 'Business rules.' },
+        { path: 'other.ts', kind: 'file', children: [], files: 1 },
       ],
       layers: [
         { layer: 1, paths: [{ path: 'ui', responsibility: 'Screens <and> input.' }] },
-        { layer: 2, paths: [{ path: 'domain.ts' }, { path: 'rules' }] },
+        { layer: 2, paths: [{ path: 'domain.ts', responsibility: 'Business rules.' }, { path: 'rules', responsibility: 'Policies.' }] },
       ],
     };
     const { $, matrix, click, detail } = renderPage(tree);
@@ -264,7 +264,7 @@ describe('renderHtml', () => {
     expect(matrix.querySelector('thead th[title^="ui"]')!.getAttribute('title')).toBe('ui: Screens <and> input.');
     click('#matrix tbody button[data-file="ui%2FApp.tsx"]');
     expect(detail.querySelector('.responsibility')!.textContent).toBe('In ui: Screens <and> input.');
-    click('#matrix tbody button[data-file="domain.ts"]');
+    click('#matrix tbody button[data-file="other.ts"]'); // outside the layers
     expect(detail.querySelector('.responsibility')).toBeNull();
   });
 
@@ -277,7 +277,7 @@ describe('renderHtml', () => {
       violations: [{ kind: 'rule', severity: 'error', from: 'b.ts', to: 'a.ts', message: 'b.ts breaks a rule', fix: 'Fix it.', avoid: [],
         edges: [{ from: 'b.ts', to: 'a.ts', line: 2, specifier: './a' }] }],
       stats: { ...dsm.stats, errors: 1 },
-      layers: [{ layer: 1, paths: [{ path: 'a.ts' }] }],
+      layers: [{ layer: 1, paths: [{ path: 'a.ts', responsibility: 'Everything.' }] }],
     };
     const tab = (page: ReturnType<typeof renderPage>, id: string) => page.$(`#tab-${id}`);
     const open = (page: ReturnType<typeof renderPage>) => ['overview', 'violations'].filter((id) => tab(page, id).getAttribute('aria-selected') === 'true');

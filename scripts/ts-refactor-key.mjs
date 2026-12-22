@@ -48,7 +48,7 @@ const cases = [
       'declaring a second Patient type in the domain while src/app/patients.ts keeps its own',
       "an inline type import (`import('../../app/patients').Patient`) instead of the import statement",
       'moving appointment.ts up into src/app',
-      'creating a new src/domain/patients folder: src/domain/* are siblings, so that is a new sibling violation',
+      'creating a new src/domain/patients folder: no layer names it, so its imports are not checked (Plumbline warns that it is unlisted)',
       common.dynamic, common.yml,
     ],
   },
@@ -199,7 +199,7 @@ if (claimed !== r.violations.length) throw new Error(`cases claim ${claimed} vio
 const key = {
   $comment: 'Answer key for examples/ts-refactor. Kept outside the example folder: the eval copies that folder into the agent\'s sandbox. One entry per planted case; every violation `plumbline check` reports belongs to exactly one case. `technique` is the expected fix; any of `alternatives` is also right. `controls` are allowed imports that must stay (a path may change where a note says the target moves).',
   layout: {
-    layers: ['src/ui | src/jobs (siblings)', 'src/app', 'src/infra', 'src/billing | src/shipping | src/users | src/payments | src/notes | src/calendar (siblings)', 'src/domain/* (siblings)', 'src/shared'],
+    layers: ['src/ui | src/jobs (siblings)', 'src/app', 'src/infra', 'src/billing | src/shipping | src/users | src/payments | src/notes | src/calendar (siblings)', 'src/domain/appointments | src/domain/invoicing | src/domain/records | src/domain/rooms | src/domain/rota | src/domain/wards (siblings)', 'src/shared'],
     cycles: 'error',
     why: 'Each domain area is its own sibling path so the four upward imports into src/app are separate violations; nothing that src/app or src/ui reaches imports those areas (src/ui and src/jobs use them), so they close no cycles and cannot merge into one.',
   },

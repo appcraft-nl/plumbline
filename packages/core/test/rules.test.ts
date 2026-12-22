@@ -4,10 +4,14 @@ import { checkGraph, checkPair, parseConfig, type Violation } from '../src/index
 const config = parseConfig(`
 layers:
   - path: src/ui
+    responsibility: Screens.
   - siblings:
       - path: src/app
+        responsibility: Use cases.
       - path: src/jobs
+        responsibility: Scheduled work.
   - path: src/domain
+    responsibility: Business rules.
 rules:
   - from: src/ui
     deny: src/app/internal
@@ -52,7 +56,7 @@ describe('violation fixes', () => {
   it('names the allowed paths for an allow-list rule', () => {
     expect(fixes('src/jobs', 'src/app/internal')).toContain(
       'Have code in src/domain or src/app/api do what src/jobs needs from src/app/internal, instead of importing src/app/internal from src/jobs directly. '
-      + 'Ensure a good layer-boundary fit by refactoring the logic that is now inside "src/jobs" towards "src/domain" or "src/app/api".',
+      + 'Ensure a good layer-boundary fit by refactoring the logic that is now inside "Scheduled work" towards "Business rules" or "src/app/api".',
     );
   });
 });
@@ -73,7 +77,7 @@ describe('violation fixes with the imports behind them', () => {
     const v = rule(checkPair(config, 'src/jobs', 'src/app/internal', [edge('src/jobs/run.ts', 'src/app/internal/queue.ts', ['enqueue', 'drain'])]));
     expect(v!.fix).toBe('src/jobs uses `enqueue`, `drain` from src/app/internal/queue.ts: call them from code in src/domain or src/app/api '
       + 'that does what src/jobs needs, or move them to src/jobs if only src/jobs needs them. Ensure a good layer-boundary fit by '
-      + 'refactoring the logic that is now inside "src/jobs" towards "src/domain" or "src/app/api".');
+      + 'refactoring the logic that is now inside "Scheduled work" towards "Business rules" or "src/app/api".');
   });
 
   it('leave a deny rule without it: the rule names no path to move towards', () => {
@@ -133,7 +137,7 @@ describe('a cycle caused by errors', () => {
   };
   const cycleOf = (text: string, ...pairs: [string, string, number?][]) =>
     checkGraph(graphOf(...pairs), parseConfig(text)).find((v) => v.kind === 'cycle')!;
-  const layered = 'layers:\n  - path: src/app\n  - path: src/domain\ncycles: warn\n';
+  const layered = 'layers:\n  - path: src/app\n    responsibility: Use cases.\n  - path: src/domain\n    responsibility: Business rules.\ncycles: warn\n';
 
   it('names a rule error that closes the cycle', () => {
     const cycle = cycleOf('rules:\n  - from: src/b\n    deny: [src/a]\ncycles: warn\n', ['src/a', 'src/b', 2], ['src/b', 'src/a']);
@@ -156,8 +160,7 @@ describe('a cycle caused by errors', () => {
   });
 
   it('describes each path of the cycle once', () => {
-    const described = 'layers:\n  - path: src/app\n    responsibility: Use cases.\n  - path: src/domain\n    responsibility: Business rules.\ncycles: warn\n';
-    const cycle = cycleOf(described, ['src/app', 'src/domain', 2], ['src/domain', 'src/app']);
+    const cycle = cycleOf(layered, ['src/app', 'src/domain', 2], ['src/domain', 'src/app']);
     expect(cycle.message).toBe('dependency cycle between src/app (Use cases.), src/domain (Business rules.), '
       + 'caused by the layer violation src/domain → src/app: fixing that breaks it');
   });
@@ -172,6 +175,7 @@ layers:
       - path: src/app
         responsibility: Use cases.
       - path: src/jobs
+        responsibility: Scheduled work.
   - path: src/domain
     responsibility: Business rules.
 rules:
@@ -187,19 +191,13 @@ rules:
     ]);
   });
 
-  it('follows each sibling that has one', () => {
-    expect(messages('src/app', 'src/jobs')).toEqual(['src/app (Use cases.) and src/jobs are siblings in layer 2 and must not depend on each other']);
+  it('follows each sibling', () => {
+    expect(messages('src/app', 'src/jobs')).toEqual(['src/app (Use cases.) and src/jobs (Scheduled work.) are siblings in layer 2 and must not depend on each other']);
   });
 
   it('names the responsibilities to move logic between, where the paths describe them', () => {
     expect(checkPair(described, 'src/ui', 'src/domain')[0]!.fix).toContain('Ensure a good layer-boundary fit by refactoring the logic '
       + 'that is now inside "Screens and user interaction" towards "Use cases".');
-  });
-
-  it('finds the responsibility of a path a glob declares', () => {
-    const globbed = parseConfig('layers:\n  - path: src/app\n  - path: src/features/*\n    responsibility: One feature each.\n');
-    expect(checkPair(globbed, 'src/features/cart', 'src/app')[0]!.message)
-      .toBe('src/features/cart (layer 2: One feature each.) depends on src/app (layer 1), but layers may only depend on layers below them');
   });
 
   it('follows each path in a rule violation', () => {

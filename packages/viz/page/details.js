@@ -1,5 +1,5 @@
 // @ts-check
-// What the Details panel says about a selection: a file or folder, a cell, a glob from the layers or a violation.
+// What the Details panel says about a selection: a file or folder, a cell or a violation.
 // Each builds the panel's HTML from the matrix as it is now; client.js keeps what is selected, marks it in the matrix
 // and puts the HTML in the page.
 /** @import { DsmCell, Violation } from '@plumbline/core' */
@@ -152,36 +152,12 @@
       return { html: h + edgeList(edges), hasImports: true };
     }
 
-    /**
-     * What a glob from the layers is for and matches, each match a link to its own dependencies; the violations in its
-     * matches, errors first, each a link to its own details; and the imports of all its matches. Null when the layers
-     * do not declare it. @param {string} pattern @param {string[]} matches @param {Violation[]} violations
-     */
-    function glob(pattern, matches, violations) {
-      const declared = page.state().dsm.layers.flatMap(function (l) { return l.paths; }).find(function (p) { return p.path === pattern; });
-      if (!declared) return null;
-      const links = matches.map(function (path) {
-        return '<button type="button" class="file-link" data-file="' + esc(encodeURIComponent(path)) + '" title="Show dependencies for ' +
-          esc(path) + '">' + esc(path) + '</button>';
-      });
-      const split = splitEdges(function (file) {
-        return matches.some(function (path) { return containsPath(path, file); });
-      }, function (source, target) {
-        return matches.some(function (path) { return containsPath(path, source) && !containsPath(path, target); });
-      });
-      return '<h2>Details</h2><p><b>' + esc(pattern) + '</b></p>' +
-        (declared.responsibility ? '<p class="responsibility">' + esc(declared.responsibility) + '</p>' : '') +
-        '<p>' + (links.length ? 'Matches ' + links.join(', ') : 'Matches no paths yet.') + '</p>' +
-        (links.length ? violationLinks(violations) + dependencyLists(split, 'these paths') +
-          (split.between.length ? '<h3>Between matches</h3>' + edgeList(split.between) : '') : '');
-    }
-
     /** @param {Violation} v */
     function violation(v) {
       return '<h2>Details</h2><p>' + violationLabel(v) + '</p>' +
         (v.reason ? '<p class="reason">' + esc(v.reason) + '</p>' : '') + '<p class="fix">' + esc(v.fix) + '</p>' + edgeList(v.edges);
     }
 
-    return { path: path, pair: pair, glob: glob, violation: violation, violationLabel: violationLabel, errorsFirst: errorsFirst };
+    return { path: path, pair: pair, violation: violation, violationLabel: violationLabel, errorsFirst: errorsFirst };
   };
 })();

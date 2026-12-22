@@ -10,9 +10,8 @@
 //   6. otherwise a design decision, as when the two paths import each other heavily: ask, and never suggest a merge.
 import type { PlumblineConfig } from './config.js';
 import { weight, type ModuleGraph } from './graph.js';
-import { layerIndex } from './modules.js';
+import { layerGroup, layerIndex } from './modules.js';
 import type { Edge } from './project.js';
-import { hasGlob } from './glob.js';
 import { permitsPair } from './pair-policy.js';
 import { inIoFolder, nameSignals, reachesIo, type NameSignals } from './signals.js';
 
@@ -126,33 +125,36 @@ function closure(graph: ModuleGraph, file: string, path: string): string[] {
 }
 
 /**
- * A declared path both may depend on: `from` itself when `to` is above it, else the nearest layer below both that names
- * paths (a glob such as `src/domain/*` names none to move code into). Undefined outside the layers or below the lowest.
+ * A declared path both may depend on: `from` itself when `to` is above it, else the nearest layer below both that is
+ * one path, since code that others share belongs to no single sibling; siblings only without one. Undefined outside the layers, below the lowest, or for paths of
+ * two groups.
  */
 export function sharedBelow(config: PlumblineConfig, from: string, to: string, consumers = [from, to]): string | undefined {
   const lf = layerIndex(config, from);
   const lt = layerIndex(config, to);
   if (lf === -1 || lt === -1) return undefined;
+  const { start, end } = layerGroup(config, lf);
+  if (lt < start || lt >= end) return undefined;
   const permitted = (target: string) => consumers.every(consumer => permitsPair(config, consumer, target));
   if (lt < lf && permitted(from)) return from;
-  for (const layer of config.layers.slice(Math.max(lf, lt) + 1)) {
-    const paths = layer.filter((p) => !hasGlob(p) && permitted(p));
-    if (paths.length) return paths.join(' or ');
-  }
-  return undefined;
+  const below = config.layers.slice(Math.max(lf, lt) + 1, end).filter((layer) => layer.some(permitted));
+  const target = below.find((layer) => layer.length === 1) ?? below[0];
+  return target?.filter(permitted).join(' or ');
 }
 
 /**
- * The nearest layer above both paths that names paths and holds no adapters (an I/O folder such as `src/infra`): the
+ * The nearest layer above both paths that holds no adapters (an I/O folder such as `src/infra`): the
  * code that uses both goes there, and so does the wiring of an inverted dependency. Undefined when one path is outside
- * the layers or no layer above qualifies.
+ * the layers, the paths are of two groups, or no layer above qualifies.
  */
 export function layerAbove(config: PlumblineConfig, from: string, to: string): string | undefined {
   const lf = layerIndex(config, from);
   const lt = layerIndex(config, to);
   if (lf === -1 || lt === -1) return undefined;
-  for (const layer of config.layers.slice(0, Math.min(lf, lt)).reverse()) {
-    const paths = layer.filter((p) => !hasGlob(p) && !inIoFolder(p));
+  const { start, end } = layerGroup(config, lf);
+  if (lt < start || lt >= end) return undefined;
+  for (const layer of config.layers.slice(start, Math.min(lf, lt)).reverse()) {
+    const paths = layer.filter((p) => !inIoFolder(p));
     if (paths.length) return paths.join(' or ');
   }
   return undefined;

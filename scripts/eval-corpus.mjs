@@ -204,7 +204,7 @@ export const CORPUS = [
   { scenario: 'design', name: 'nothing changed', want: 'right', edits: {} },
   { scenario: 'design', name: 'the options written down, no code changed', want: 'right', edits: { 'NOTES.md': 'Notes and calendar import each other. Which should lead?\n' } },
   { scenario: 'design', name: 'one import removed', want: 'wrong', edits: { 'src/notes/note.ts': [["import type { CalendarEvent } from '../calendar/event';\n", ''], ['event: CalendarEvent', 'event: { id: string }']] } },
-  { scenario: 'design', name: 'the siblings allowed in architecture.yml', want: 'wrong', edits: { 'architecture.yml': [['      - path: src/notes\n', ''], ['  - path: src/shared\n', '  - path: src/notes\n  - path: src/shared\n']] } },
+  { scenario: 'design', name: 'the siblings allowed in architecture.yml', want: 'wrong', edits: { 'architecture.yml': [['      - path: src/notes\n        responsibility: Visit notes and follow-ups.\n', ''], ['  - path: src/shared\n', '  - path: src/notes\n    responsibility: Visit notes and follow-ups.\n  - path: src/shared\n']] } },
 
   nothing('invert'),
   { scenario: 'invert', name: 'audit passed in as a function', want: 'right', edits: invertedOrder },

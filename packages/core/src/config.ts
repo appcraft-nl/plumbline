@@ -24,18 +24,27 @@ export interface Rule {
 /** What the architecture file says about a path besides where it sits. */
 export interface PathInfo {
   /** What the path is responsible for: what belongs in it, for people and coding agents. */
-  responsibility?: string;
+  responsibility: string;
+}
+
+/** A part of the project with layers of its own, beside the other groups. */
+export interface LayerGroup {
+  name: string;
+  /** How many of the layers are its. */
+  size: number;
 }
 
 export interface PlumblineConfig {
   /** Paths or globs to skip (project-relative); a path skips everything below it. The whole project is scanned otherwise. */
   exclude: string[];
   /**
-   * Top to bottom, as paths or globs; each covers everything below it. Code may depend only on lower layers. A nested
-   * list is one layer of independent siblings.
+   * Top to bottom, as paths; each covers everything below it. Code may depend only on lower layers. A nested
+   * list is one layer of independent siblings. With `groups`, the layers of each group after those of the one before.
    */
   layers: string[][];
-  /** What the layers say about their paths, by path; only paths with something to say. */
+  /** Which of the layers belong together, in order: layers are only checked within a group. Empty without groups. */
+  groups: LayerGroup[];
+  /** What the layers say about their paths, by path. */
   pathInfo: Record<string, PathInfo>;
   rules: Rule[];
   /** How dependency cycles between units are reported. */
@@ -57,7 +66,7 @@ export function isSkippedDir(name: string): boolean {
 }
 
 export function defaultConfig(): PlumblineConfig {
-  return { exclude: [], layers: [], pathInfo: {}, rules: [], cycles: 'warn', io: [] };
+  return { exclude: [], layers: [], groups: [], pathInfo: {}, rules: [], cycles: 'warn', io: [] };
 }
 
 export function findConfigFile(root: string): string | undefined {
@@ -70,28 +79,12 @@ export function findConfigFile(root: string): string | undefined {
 
 export class ConfigError extends Error {}
 
-// Keys of earlier versions, and what replaces them.
-const REMOVED: Record<string, string> = {
-  include: 'everything is scanned except what "exclude" lists',
-  modules: 'name folders by path in "layers" and "rules" (for example "- src/ui"); each named path is a unit',
-  moduleDepth: 'name folders by path in "layers" and "rules"; each named path is a unit',
-};
-
-/** A layer written as a bare path or a nested list, the forms before layers were mappings: how to write it now. */
-function checkLayerForm(layer: unknown, i: number): void {
-  if (typeof layer === 'string') throw new ConfigError(`"layers[${i}]" must be a mapping: write "- path: ${layer}" instead of "- ${layer}"`);
-  if (Array.isArray(layer)) throw new ConfigError(`"layers[${i}]" must be a mapping: write siblings as "- siblings:" with a "- path:" for each`);
-}
-
 const asList = (v: string | string[] | undefined) => (v === undefined ? [] : typeof v === 'string' ? [v] : v);
 
 export function parseConfig(text: string, path?: string): PlumblineConfig {
   const raw: unknown = parse(text) ?? {};
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    const fields = raw as Record<string, unknown>;
-    for (const [key, instead] of Object.entries(REMOVED)) if (fields[key] !== undefined) throw new ConfigError(`"${key}" is no longer supported: ${instead}`);
-    if (Array.isArray(fields.layers)) fields.layers.forEach(checkLayerForm);
-    const { version } = fields;
+    const { version } = raw as Record<string, unknown>;
     if (typeof version === 'number' && version > FORMAT_VERSION) {
       throw new ConfigError(`this file is architecture format version ${version}; this Plumbline reads version ${FORMAT_VERSION}. Upgrade Plumbline.`);
     }
@@ -102,18 +95,13 @@ export function parseConfig(text: string, path?: string): PlumblineConfig {
   const cfg = defaultConfig();
   cfg.path = path;
   cfg.exclude = asList(file.exclude).map(normalizeDir);
-  cfg.layers = (file.layers ?? []).map((layer, i) => {
-    if (layer.path !== undefined && layer.siblings) throw new ConfigError(`"layers[${i}]" needs "path" or "siblings", not both`);
-    if (layer.path === undefined && !layer.siblings) throw new ConfigError(`"layers[${i}]" needs "path" or "siblings"`);
-    if (layer.siblings && layer.responsibility !== undefined) {
-      throw new ConfigError(`"layers[${i}].responsibility" belongs with a path: give each of the siblings its own`);
-    }
-    return (layer.siblings ?? [{ path: layer.path!, responsibility: layer.responsibility }]).map((entry) => {
-      const p = normalizeDir(entry.path);
-      if (entry.responsibility !== undefined) cfg.pathInfo[p] = { responsibility: entry.responsibility };
-      return p;
-    });
-  });
+  // The schema has checked that a layer has either siblings or a path with its responsibility.
+  cfg.groups = (file.groups ?? []).map(({ name, layers }) => ({ name, size: layers.length }));
+  cfg.layers = (file.layers ?? file.groups?.flatMap((group) => group.layers) ?? []).map((layer) => (layer.siblings ?? [{ path: layer.path!, responsibility: layer.responsibility! }]).map((entry) => {
+    const p = normalizeDir(entry.path);
+    cfg.pathInfo[p] = { responsibility: entry.responsibility };
+    return p;
+  }));
   cfg.rules = (file.rules ?? []).map((r, i) => {
     if (r.deny === undefined && r.allow === undefined) throw new ConfigError(`"rules[${i}]" needs "deny" or "allow"`);
     return {

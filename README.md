@@ -74,9 +74,9 @@ rules:
 cycles: warn
 ```
 
-Each layer may depend on the layers below it. The additional rule limits UI imports to `src/app`, so a UI component importing directly from `src/domain` triggers a violation. Plumbline also supports independent sibling modules, glob patterns, exclusions, warnings and errors.
+Each layer may depend on the layers below it. The additional rule limits UI imports to `src/app`, so a UI component importing directly from `src/domain` triggers a violation. Plumbline also supports independent sibling modules, exclusions, glob patterns (in rules and exclusions), warnings and errors.
 
-Architecture rules describe intent as well as constraints. Responsibilities help developers and agents determine where new code belongs, and reasons explain why a dependency is forbidden. When Plumbline finds an unwanted dependency, it uses evidence from the code to suggest a fix, such as moving a type or inverting a dependency.
+Architecture rules describe intent as well as constraints. Every path in `layers` states its `responsibility`, siblings included. Responsibilities help developers and agents determine where new code belongs, and reasons explain why a dependency is forbidden. When Plumbline finds an unwanted dependency, it uses evidence from the code to suggest a fix, such as moving a type or inverting a dependency.
 
 See the [architecture configuration reference](docs/architecture.md) and [Plumbline's own architecture](architecture.yml).
 

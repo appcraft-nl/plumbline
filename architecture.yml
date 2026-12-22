@@ -8,13 +8,27 @@ layers:
     responsibility: The VS Code extension; hosts the CLI's project.
   - path: packages/cli
     responsibility: Wires everything together.
-  - siblings: # independent adapters and plugins: a new language must be addable without touching anything but its own plugin
+  - siblings: # independent adapters and plugins: a new language touches only its own plugin, and gets an entry here
       - path: packages/mcp
         responsibility: The MCP server for coding agents.
       - path: packages/viz
         responsibility: The dependency matrix page.
-      - path: packages/lang-*
-        responsibility: One language plugin each.
+      - path: packages/lang-csharp
+        responsibility: 'The C# language plugin.'
+      - path: packages/lang-go
+        responsibility: 'The Go language plugin.'
+      - path: packages/lang-java
+        responsibility: 'The Java language plugin.'
+      - path: packages/lang-php
+        responsibility: 'The PHP language plugin.'
+      - path: packages/lang-python
+        responsibility: 'The Python language plugin.'
+      - path: packages/lang-ruby
+        responsibility: 'The Ruby language plugin.'
+      - path: packages/lang-rust
+        responsibility: 'The Rust language plugin.'
+      - path: packages/lang-typescript
+        responsibility: 'The TypeScript and JavaScript language plugin.'
   - path: packages/core
     responsibility: The language-independent engine.
 

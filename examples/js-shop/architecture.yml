@@ -1,7 +1,11 @@
 # Example: a JavaScript app (no TypeScript), with a jsconfig.json path alias.
 layers:
   - path: src/ui
+    responsibility: Screens and user interaction.
   - path: src/app
+    responsibility: Use cases; coordinates the domain and the adapters.
   - path: src/infra
+    responsibility: Adapters for email and the audit log.
   - path: src/domain
+    responsibility: Business rules for carts and money.
 cycles: warn

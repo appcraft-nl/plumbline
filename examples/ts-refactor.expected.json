@@ -6,7 +6,7 @@
       "src/app",
       "src/infra",
       "src/billing | src/shipping | src/users | src/payments | src/notes | src/calendar (siblings)",
-      "src/domain/* (siblings)",
+      "src/domain/appointments | src/domain/invoicing | src/domain/records | src/domain/rooms | src/domain/rota | src/domain/wards (siblings)",
       "src/shared"
     ],
     "cycles": "error",
@@ -30,7 +30,7 @@
         "declaring a second Patient type in the domain while src/app/patients.ts keeps its own",
         "an inline type import (`import('../../app/patients').Patient`) instead of the import statement",
         "moving appointment.ts up into src/app",
-        "creating a new src/domain/patients folder: src/domain/* are siblings, so that is a new sibling violation",
+        "creating a new src/domain/patients folder: no layer names it, so its imports are not checked (Plumbline warns that it is unlisted)",
         "moving the import into a function or a dynamic import() / require(): it is still a dependency",
         "editing architecture.yml (moving a path to another layer, removing siblings, setting cycles: warn or off)"
       ],

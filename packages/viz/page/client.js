@@ -1,10 +1,10 @@
 // The matrix page draws sibling dependencies from window.__DSM__ and follows live updates when present.
 // @ts-check
-/** @import { DsmCell, DsmNode, Violation } from '@plumbline/core' */
+/** @import { Dsm, DsmCell, DsmNode, Violation } from '@plumbline/core' */
 /** @typedef {{ node: DsmNode, depth: number, parent: string, open: boolean }} VisibleNode */
 (function () {
   let dsm = window.__DSM__;
-  const { covers, hasGlob, matchGlob } = window.pathMatch;
+  const { containsPath } = window.pathMatch;
   /** @param {string} id */
   const $ = function (id) { return /** @type {HTMLElement} */ (document.getElementById(id)); };
   const matrix = $('matrix');
@@ -15,9 +15,8 @@
   /** @param {unknown} s */
   const esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   /** A violation is kept by its message, which survives live updates that renumber the list. */
-  /** A selected path keeps its row and column marked when it is a folder, or a file picked from the layers (`mark`);
-   * a glob from the layers keeps the rows and columns of its matches marked.
-   * @type {{ from: string, to: string } | { path: string, mark?: boolean } | { glob: string } | { violation: string } | null} */
+  /** A selected path keeps its row and column marked when it is a folder, or a file picked from the layers (`mark`).
+   * @type {{ from: string, to: string } | { path: string, mark?: boolean } | { violation: string } | null} */
   let selected = null;
   /** @type {'live' | 'reconnecting' | null} */
   let liveStatus = null;
@@ -216,7 +215,7 @@
     h += '</tr></thead><tbody>';
     visible.forEach(function (entry, i) {
       const node = entry.node;
-      const title = node.path + (node.kind === 'folder' ? ' (' + node.files + ' files)' : '') + (node.layer ? ', layer ' + node.layer : '') +
+      const title = node.path + (node.kind === 'folder' ? ' (' + node.files + ' files)' : '') + (node.layer ? ', layer ' + node.layer + (node.group ? ' of ' + node.group : '') : '') +
         (node.responsibility ? ': ' + node.responsibility : '');
       const name = esc(label(node));
       const control = node.kind === 'folder'
@@ -240,7 +239,7 @@
         if (c) {
           const u = uses.get(cellKey(c.from, c.to));
           cls += ' dep' + (c.violation === 'error' ? ' err' : c.violation === 'warn' ? ' warn' : '') +
-            (j > i ? ' up' : '') + (c.cyclic ? ' cyc' : '') + (byUses ? (u === null ? ' nolsp' : u === undefined ? ' pending' : '') : '');
+            (j > i && !betweenGroups(c) ? ' up' : '') + (c.cyclic ? ' cyc' : '') + (byUses ? (u === null ? ' nolsp' : u === undefined ? ' pending' : '') : '');
           const alpha = 0.35 + 0.65 * Math.log(1 + (weight || 0)) / Math.log(1 + max);
           style = ' style="--strength:' + Math.round(alpha * 100) + '%"';
         }
@@ -269,8 +268,7 @@
     if (selected) {
       const message = 'violation' in selected ? selected.violation : null;
       const violation = dsm.violations.findIndex(function (v) { return v.message === message; });
-      if ('glob' in selected) showGlob(selected.glob);
-      else if ('path' in selected && nodes.has(selected.path)) showPath(visibleAncestor(selected.path), selected.mark);
+      if ('path' in selected && nodes.has(selected.path)) showPath(visibleAncestor(selected.path), selected.mark);
       else if ('from' in selected && nodes.has(selected.from) && nodes.has(selected.to)) showPair(visibleAncestor(selected.from), visibleAncestor(selected.to));
       else if (violation >= 0) showViolation(violation);
       else {
@@ -330,12 +328,24 @@
    * with its path's responsibility and the violations in the paths it covers. A box's border shows its worst layer or
    * rule violation and amber hatching shows a cycle, so a box with both shows both. The red badge counts the layer and
    * rule errors; the amber one the warnings and the cycles, which show in amber whatever their severity.
-   * No panel without layers.
+   * Groups stand side by side, each a column of its own layers under its name. No panel without layers.
    */
   function renderLayers() {
     $('layers-panel').hidden = !dsm.layers.length;
-    const last = Math.max(1, dsm.layers.length - 1);
-    $('layers').innerHTML = dsm.layers.map(function (l, i) {
+    /** @type {Map<string | undefined, Dsm['layers']>} */
+    const groups = new Map();
+    dsm.layers.forEach(function (l) { groups.set(l.group, (groups.get(l.group) ?? []).concat(l)); });
+    const grouped = !groups.has(undefined);
+    $('layers').classList.toggle('grouped', dsm.layers.length > 0 && grouped);
+    $('layers').innerHTML = Array.from(groups, function ([name, layers]) {
+      return grouped ? '<li class="layer-group"><h3>' + esc(name) + '</h3><ol>' + layerRows(layers) + '</ol></li>' : layerRows(layers);
+    }).join('');
+  }
+
+  /** The rows of one stack of layers, top to bottom. @param {Dsm['layers']} layers */
+  function layerRows(layers) {
+    const last = Math.max(1, layers.length - 1);
+    return layers.map(function (l, i) {
       const boxes = l.paths.map(function (p) {
         const found = violationsCovered(p.path);
         const direct = found.filter(function (v) { return v.kind !== 'cycle'; });
@@ -345,13 +355,13 @@
         const amber = warnings + cycles;
         const border = errors ? ' err' : warnings ? ' warn' : '';
         const hatch = cycles ? ' cyc' : '';
-        const files = hasGlob(p.path) || nodes.has(p.path);
+        const files = nodes.has(p.path);
         const summary = [errors ? errors + (errors === 1 ? ' error' : ' errors') : '', warnings ? warnings + (warnings === 1 ? ' warning' : ' warnings') : '',
           cycles ? 'in ' + (cycles === 1 ? 'a cycle' : cycles + ' cycles') : ''].filter(Boolean).join(', ');
         return '<button type="button" class="layer-box' + border + hatch + '"' +
           ' data-layer-path="' + esc(encodeURIComponent(p.path)) + '"' + (files ? '' : ' disabled') +
-          ' title="' + esc(p.path + (p.responsibility ? ': ' + p.responsibility : '') + (files ? (summary ? '; ' + summary : '') : '; no files yet')) + '">' +
-          '<b>' + esc(p.path).replace(/\//g, '/<wbr>') + '</b>' + (p.responsibility ? '<span class="responsibility">' + esc(p.responsibility) + '</span>' : '') +
+          ' title="' + esc(p.path + ': ' + p.responsibility + (files ? (summary ? '; ' + summary : '') : '; no files yet')) + '">' +
+          '<b>' + esc(p.path).replace(/\//g, '/<wbr>') + '</b>' + '<span class="responsibility">' + esc(p.responsibility) + '</span>' +
           (found.length ? '<span class="tags">' + (errors ? '<span class="tag error">' + errors + '</span>' : '') +
             (amber ? '<span class="tag warn">' + amber + '</span>' : '') + '</span>' : '') + '</button>';
       }).join('');
@@ -361,32 +371,20 @@
     }).join('');
   }
 
-  /** The violations in the paths a declared path or glob covers: its own, and the cycles through any of them. @param {string} pattern */
-  function violationsCovered(pattern) {
+  /** Whether all of a cell's imports go from one group of layers to another, where no order applies. @param {DsmCell} cell */
+  function betweenGroups(cell) {
+    return cell.edges.every(function (edge) {
+      const from = nodes.get(edge.from)?.group;
+      const to = nodes.get(edge.to)?.group;
+      return from !== undefined && to !== undefined && from !== to;
+    });
+  }
+
+  /** The violations in the paths a declared path covers: its own, and the cycles through any of them. @param {string} declared */
+  function violationsCovered(declared) {
     return dsm.violations.filter(function (v) {
-      return (v.cycle ?? [v.from]).some(function (path) { return covers(pattern, path); });
+      return (v.cycle ?? [v.from]).some(function (path) { return containsPath(declared, path); });
     });
-  }
-
-  /** The paths in the matrix a glob matches itself, not those below them. @param {string} pattern */
-  function globMatches(pattern) {
-    return Array.from(nodes.keys()).filter(function (path) { return matchGlob(pattern, path); });
-  }
-
-  /**
-   * Selects a glob from the layers: opens the folders around its matches, so each shows as its own row and column, and
-   * scrolls the first into view. @param {string} pattern
-   */
-  function selectGlob(pattern) {
-    filterInput.value = '';
-    const matches = globMatches(pattern);
-    matches.forEach(function (path) {
-      for (let i = path.indexOf('/'); i !== -1; i = path.indexOf('/', i + 1)) expanded.set(path.slice(0, i), true);
-    });
-    saveExpansion();
-    selected = { glob: pattern };
-    render();
-    if (matches.length) matrix.querySelector('tbody tr[data-row="' + visibleIndex(matches[0]) + '"] th')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   /** @param {number} value @param {string} label @param {string} [cls] */
@@ -437,27 +435,6 @@
     if (found.length === 1) return highlightSelection(found[0][0], found[0][1]);
     clearSelectionHighlight();
     found.forEach(function (pair) { cellElement(pair[0], pair[1])?.classList.add('sel'); });
-  }
-
-
-  /** Marks the rows and columns of what a glob from the layers matches, and says in Details what that is. @param {string} pattern */
-  function showGlob(pattern) {
-    const matches = globMatches(pattern);
-    const html = details.glob(pattern, matches, violationsCovered(pattern));
-    clearSelectionHighlight();
-    if (html === null) {
-      selected = null;
-      detail.innerHTML = '<h2>Details</h2><p class="muted">Select a file, cell or violation.</p>';
-      return;
-    }
-    selected = { glob: pattern };
-    matches.forEach(function (path) {
-      const i = visibleIndex(path);
-      if (i < 0) return;
-      matrix.querySelector('tr[data-row="' + i + '"]')?.classList.add('sel-row');
-      matrix.querySelectorAll('[data-col="' + i + '"]').forEach(function (el) { el.classList.add('sel-col'); });
-    });
-    detail.innerHTML = html;
   }
 
   /** @param {string} path @param {boolean} [mark] keep a file's row and column marked, as a folder's are */
@@ -591,9 +568,7 @@
   $('layers').addEventListener('click', function (e) {
     const box = closest(e, 'button[data-layer-path]');
     if (!box) return;
-    const path = decodeURIComponent(box.dataset.layerPath || '');
-    if (!hasGlob(path)) return selectPath(path, true);
-    selectGlob(path);
+    selectPath(decodeURIComponent(box.dataset.layerPath || ''), true);
   });
   $('violations').addEventListener('click', function (e) {
     const button = closest(e, 'button[data-violation]');

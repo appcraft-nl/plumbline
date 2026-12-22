@@ -5,12 +5,15 @@
 version: 1                           # optional, defaults to 1
 exclude: [examples]                   # additional paths or globs to skip
 layers:                              # top to bottom, by path: depend only on layers below
-  - path: src/ui
+  - path: src/ui                     # a folder or file, not a glob
+    responsibility: Screens and user interaction.   # required: what belongs in the path
   - path: src/app
-    responsibility: Use cases; wires infrastructure to the domain.   # optional: what belongs in the path
+    responsibility: Use cases; wires infrastructure to the domain.
   - siblings:                        # one layer of paths that must not depend on each other
       - path: src/billing
+        responsibility: Invoices and payments.
       - path: src/shipping
+        responsibility: Parcels and delivery.
   - path: src/domain
     responsibility: Pure business rules, no I/O.
 rules:
@@ -24,11 +27,36 @@ io: ['@acme/*', kafkajs]             # optional: packages that do I/O, besides t
 ```
 
 Plumbline checks dependencies between architecture paths. A path covers everything below it, and each file belongs
-to the most specific path named in `layers` or `rules`. Globs resolve to concrete paths, so `packages/lang-*` names
+to the most specific path named in `layers` or `rules`. Every path in `layers`, siblings included, needs a
+`responsibility`, so layers take no globs: list each path with its own. `check` and MCP `check_rules` warn about a source
+folder in no layer (`unlisted`), since only cycles are checked there: list it, or add it to `exclude`. Files beside the
+declared paths, and folders a rule applies to, are not reported. Globs work in `exclude` and `rules`, where they resolve to concrete paths: `packages/lang-*` in a rule names
 each plugin separately. Patterns use `*` for any number of non-slash characters, `?` for one non-slash
 character, and `**` across directories. A `**/` prefix also matches zero directory segments. Brackets, braces and
-other regex metacharacters are literal. Selecting a glob in the matrix highlights its exact matches, while its
-violation count includes paths below those matches. Other files are grouped by their first two folders. Root files without a declaration are grouped under `.`.
+other regex metacharacters are literal. Other files are grouped by their first two folders. Root files without a declaration are grouped under `.`.
+
+When parts of a project stand beside each other instead of in one stack, use `groups` in place of `layers`:
+
+```yaml
+groups:
+  - name: Application                # each group has a name and its own layers
+    layers:
+      - path: src/Http
+        responsibility: Controllers.
+      - path: src/Domain
+        responsibility: Business rules.
+  - name: Around the application
+    layers:
+      - siblings:
+          - path: lib
+            responsibility: Mail and other libraries.
+          - path: config
+            responsibility: Settings.
+```
+
+Layers are checked within a group and numbered from its top (`layer 2 of Application`). Imports between groups are
+allowed in both directions; `rules` can forbid some of them, and cycles through several groups are still reported. The
+matrix page draws the groups side by side.
 
 Build output, dot folders and common test files are skipped by default. Each language supplies its own patterns,
 such as `*.test.ts`, `*_test.go`, `test_*.py`, `*Test.java`, `*_spec.rb`, and files under `test/`, `tests/` and
@@ -66,10 +94,10 @@ The first technique that fits wins:
 | `split` | its file needs a few files of its path (at most half of it) that do no I/O | move those files out of the path into one both may depend on |
 | `design-decision` | none of these, or the two paths import each other heavily (5 imports or more each way) | no fix: ask the user how the two should depend on each other, and never merge them |
 
-"A layer above both" is the nearest layer above the two paths that names folders and holds no adapters: layers of only
-globs (`src/domain/*`) and `infra` or `adapters` folders are skipped, since use cases and wiring don't belong there.
+"A layer above both" is the nearest layer above the two paths that holds no adapters:
+`infra` and `adapters` folders are skipped, since use cases and wiring don't belong there.
 "A path both may depend on" is the importer when the imported path is above it, else the nearest layer below both that
-names folders.
+is a single path. Shared code belongs to no one sibling, so siblings are named only when there is no such layer.
 
 For the techniques themselves, what only hides a dependency, and how to choose, see
 [Breaking dependency cycles and unwanted dependencies](breaking-dependencies.md).

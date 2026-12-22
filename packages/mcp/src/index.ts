@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   architectureLayers, buildDsm, buildModuleGraph, checkGraph, checkImport, containsPath, dependencies, explainCycle, findCycles, findLookalikes, formatEdge, normalizeTarget,
-  describePassedOn, markOrigin, originAdvice, ruleHints, type Changes, type Project, type Violation,
+  describePassedOn, markOrigin, originAdvice, ruleHints, unlistedFolders, type Changes, type Project, type Violation,
 } from '@plumbline/core';
 import { z } from 'zod';
 
@@ -69,7 +69,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       return text({
         configFile: c.path ?? null,
         layers: architectureLayers(c),
-        layerRule: c.layers.length ? 'A path covers everything below it. Dependencies between layered paths must point to a lower layer.' : undefined,
+        layerRule: c.layers.length ? 'A path covers everything below it. Dependencies between layered paths must point to a lower layer' + (c.groups.length ? ' of the same group; between groups only the rules and the cycle check apply.' : '.') : undefined,
         rules: c.rules,
         cycles: c.cycles,
         exclude: c.exclude,
@@ -110,6 +110,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       title: 'Check the codebase against the architecture',
       description: 'Lists every layer, rule and cycle violation in the current code, with the imports (file:line) that cause each, '
         + 'and lookalikes: names imported from a file that a file the importer may not use exports too (perhaps a copy). '
+        + 'unlisted names the source folders in no layer, whose dependencies are not checked: ask the user where they belong. '
         + 'A cycle with causedBy is closed by those errors: fixing them breaks it, and its other imports stay. '
         + 'In a Git work tree each is marked origin "introduced" (uncommitted changes added it: fix it) or "existing" (report it, do not fix it unasked).',
       inputSchema: { onlyPath: z.string().optional().describe('Only report violations involving this file or folder path') },
@@ -119,15 +120,17 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       const changes = options.changes?.();
       let vs = checkGraph(buildModuleGraph(project), project.config).map((v) => markOrigin(v, changes));
       let lookalikes = findLookalikes(project, changes);
+      let unlisted = unlistedFolders(project.files.keys(), project.config);
       if (onlyPath) {
         const path = normalizeTarget(project, onlyPath);
         const involves = (e: { from: string; to: string }) => containsPath(path, e.from) || containsPath(path, e.to);
         vs = vs.filter((v) => v.edges.some(involves));
         lookalikes = lookalikes.filter((l) => containsPath(path, l.original) || l.edges.some(involves));
+        unlisted = unlisted.filter((folder) => containsPath(path, folder) || containsPath(folder, path));
       }
       return text({
         errors: vs.filter((v) => v.severity === 'error').length,
-        warnings: vs.filter((v) => v.severity === 'warn').length + lookalikes.length,
+        warnings: vs.filter((v) => v.severity === 'warn').length + lookalikes.length + unlisted.length,
         ...(originAdvice([...vs, ...lookalikes]) ? { advice: originAdvice([...vs, ...lookalikes]) } : {}),
         violations: vs.map(describeViolation),
         ...(lookalikes.length ? {
@@ -135,6 +138,7 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
             ...l, imports: edges.slice(0, 20).map(formatEdge), ...(introducedEdges?.length ? { introducedImports: introducedEdges.map(formatEdge) } : {}),
           })),
         } : {}),
+        ...(unlisted.length ? { unlisted } : {}),
       });
     },
   );

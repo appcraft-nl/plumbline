@@ -46,6 +46,7 @@ or coupling.
    unasked, however easy. Without a mark (no Git history to compare with), fix only what your own edits added.
    A violation with a `technique` says how to fix it: do what its `fix` says, with that technique. A `design-decision`
    is the user's to make: ask instead of changing code.
+   When `unlisted` names a folder you created, ask the user which layer it belongs in: `architecture.yml` is theirs.
    Treat `lookalikes` from your change like violations: call the original from code in an allowed path, don't copy it.
 
 Both Codex and Claude Code can run the built-in `plumbline hook` command as a `PostToolUse` hook with an

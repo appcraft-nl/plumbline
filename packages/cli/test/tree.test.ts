@@ -36,9 +36,24 @@ describe('scan defaults', () => {
     expect((await project.update(skipped)).parsed).toEqual([]);
   });
 
+  it('warns about a source folder in no layer, and fails on it with --strict', async () => {
+    const layers = 'layers: [{path: src/ui, responsibility: Screens.}]\n';
+    const project = await fixture({ 'architecture.yml': layers, 'src/ui/a.ts': '', 'src/new/b.ts': '' });
+    const message = 'src/new is in no layer, so its dependencies are not checked: add it to "layers" with its responsibility, or to "exclude"';
+    const text = cli(project.root, 'check');
+    expect(text.status).toBe(0);
+    expect(text.stdout).toContain(`warning ${message}`);
+    expect(text.stdout).toContain('0 error(s), 1 warning(s)');
+    expect(JSON.parse(cli(project.root, 'check', '--json').stdout)).toMatchObject({ unlisted: ['src/new'], stats: { errors: 0, warnings: 1 } });
+    expect(cli(project.root, 'check', '--format', 'github').stdout).toContain(`::warning title=Plumbline unlisted folder::${message}`);
+    expect(cli(project.root, 'check', '--strict').status).toBe(1);
+    writeProjectFiles(project.root, { 'architecture.yml': `${layers}exclude: src/new\n` });
+    expect(cli(project.root, 'check', '--strict').status).toBe(0);
+  });
+
   it('hints at redundant rules even without an offending import', async () => {
     const project = await fixture({
-      'architecture.yml': 'layers: [{path: ui}, {path: domain}]\nrules:\n  - name: domain is independent\n    from: domain\n    deny: ui\n  - from: ui\n    deny: domain\n',
+      'architecture.yml': 'layers: [{path: ui, responsibility: Screens.}, {path: domain, responsibility: Business rules.}]\nrules:\n  - name: domain is independent\n    from: domain\n    deny: ui\n  - from: ui\n    deny: domain\n',
       'ui/index.ts': '', 'domain/index.ts': '',
     });
     const dsm = buildDsm(project);
@@ -52,7 +67,7 @@ describe('scan defaults', () => {
 
   it('prints how to fix each violation in every check format', async () => {
     const project = await fixture({
-      'architecture.yml': 'layers: [{path: ui}, {path: domain}]\n',
+      'architecture.yml': 'layers: [{path: ui, responsibility: Screens.}, {path: domain, responsibility: Business rules.}]\n',
       'ui/index.ts': '', 'domain/index.ts': "import '../ui/index';\n",
     });
     const fix = 'Keep domain independent of ui. Move ui/index.ts into domain: only domain uses it, it does no I/O, and its file '
@@ -73,7 +88,7 @@ describe('scan defaults', () => {
 describe('folder tree', () => {
   it('aggregates dependencies at their shared parent and marks sibling cycles', async () => {
     const project = await fixture({
-      'architecture.yml': 'layers: [{path: src/ui}, {path: src/domain}]\n',
+      'architecture.yml': 'layers: [{path: src/ui, responsibility: Screens.}, {path: src/domain, responsibility: Business rules.}]\n',
       'src/domain/a.ts': "import './b';\nimport '../ui/screen';\n",
       'src/domain/b.ts': "import './a';\nimport '../ui/screen';\n",
       'src/ui/screen.ts': "import '../domain/b';\n",
@@ -139,7 +154,7 @@ describe('folder tree', () => {
     expect(text).toContain(`\nversion: ${FORMAT_VERSION}\n`);
     const architecture = parseConfig(text);
     expect(architecture.layers.flat()).toEqual(['src/c', 'src/z', 'src/a']);
-    expect(text).toContain('\nlayers:\n  - path: "src/c"\n');
+    expect(text).toContain('\nlayers:\n  - path: "src/c"\n    responsibility: "TODO: describe what belongs here"\n');
     expect(architecture.exclude).toEqual([]);
     expect(architecture.cycles).toBe('warn');
   });

@@ -1,7 +1,13 @@
 # Example: a Rails app. No file requires another; Zeitwerk loads constants by name.
 layers:
   - path: app/controllers
+    responsibility: HTTP requests and responses.
   - path: app/services
+    responsibility: Use cases that span several models.
   - path: app/models
+    responsibility: Records and their business rules.
   - path: lib
+    responsibility: Code that does not depend on the app, such as the payment gateway.
+  - path: config
+    responsibility: Boots Rails and configures the app; uses none of its code.
 cycles: warn

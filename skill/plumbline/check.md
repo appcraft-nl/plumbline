@@ -27,6 +27,7 @@ A path after `check` limits the report to violations involving that file or fold
    A cycle with `causedBy` gets no section or fix of its own: report it in the section of the error it names, as
    something fixing that error also breaks, and keep the cycle's other imports, which its `fix` names as allowed.
    Report `lookalikes` as warnings in the same way: the copy, the original, and the imports of the copy.
-4. End with any redundant-rule `hints`, then offer to apply the fixes. Do not edit code or `architecture.yml` in this mode.
+4. End with the `unlisted` folders (in no layer, so not checked; suggest a layer and a responsibility for each) and any
+   redundant-rule `hints`, then offer to apply the fixes. Do not edit code or `architecture.yml` in this mode.
 
 Write it so a person can review it and another agent can act on it as is.

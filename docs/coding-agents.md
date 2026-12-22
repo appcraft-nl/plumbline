@@ -28,7 +28,7 @@ violation with its evidence and a concrete fix, without changing files; add a pa
 
 1. Open a coding agent in the root of your project and run `$plumbline:plumbline init` (Codex) or
    `/plumbline:plumbline init` (Claude Code). The agent examines the code, proposes intentional layers and rules,
-   and validates them against real imports before writing `architecture.yml`. If the file already exists, the agent
+   writes down what each path is responsible for, and validates them against real imports before writing `architecture.yml`. If the file already exists, the agent
    reviews it and proposes changes for approval.
 2. Review the configuration and the initial violations. Existing dependencies that break the intended architecture
    can be addressed during subsequent work.
@@ -38,7 +38,7 @@ For a CLI-only setup, run the following from the project root. Skip `init` if yo
 
 ```sh
 plumbline scan                 # works before architecture.yml exists
-plumbline init                 # heuristic starter (alternative to agent-driven init)
+plumbline init                 # heuristic starter (alternative to agent-driven init); replace each TODO
 plumbline check
 plumbline watch --detach
 ```

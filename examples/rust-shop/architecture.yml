@@ -1,8 +1,13 @@
 # Example: a Rust workspace, with modules in folders and a shared crate.
 layers:
   - path: crates/shop/src/main.rs
+    responsibility: The program; starts the API.
   - path: crates/shop/src/api
+    responsibility: Routes and serving.
   - path: crates/shop/src/store
+    responsibility: Order storage.
   - path: crates/shop/src/domain
+    responsibility: Orders and their lines.
   - path: crates/money
+    responsibility: The money type, shared between crates.
 cycles: warn

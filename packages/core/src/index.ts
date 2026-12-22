@@ -13,6 +13,7 @@ export * from './fix-choice.js';
 export * from './dsm.js';
 export * from './paths.js';
 export * from './lookalikes.js';
+export * from './unlisted.js';
 export * from './changes.js';
 export * from './posix.js';
 export * from './watch.js';

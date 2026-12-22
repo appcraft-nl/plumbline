@@ -1,7 +1,11 @@
 # Example: a Go service.
 layers:
   - path: cmd/server
+    responsibility: The program; wires the store into the handlers and serves HTTP.
   - path: internal/handlers
+    responsibility: HTTP handlers.
   - path: internal/store
+    responsibility: Order storage.
   - path: internal/model
+    responsibility: Domain types.
 cycles: error

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
-  buildDsm, checkImport, dependencies, describePassedOn, findConfigFile, findLookalikes, formatEdge, markOrigin, originAdvice, watchProject, type DsmCell, type DsmNode,
+  buildDsm, checkImport, dependencies, describePassedOn, describeUnlisted, findConfigFile, findLookalikes, formatEdge, markOrigin, originAdvice, unlistedFolders, watchProject, type DsmCell, type DsmNode,
 } from '@plumbline/core';
 import { gitChanges } from './git.js';
 import { openProject } from './index.js';
@@ -127,10 +127,12 @@ async function main(argv: string[]): Promise<number> {
       const changes = gitChanges(root);
       const violations = dsm.violations.map((v) => markOrigin(v, changes));
       const lookalikes = findLookalikes(project, changes);
-      const failing = [...violations, ...lookalikes].filter((v) => v.severity === 'error' || values.strict);
+      const unlisted = unlistedFolders(project.files.keys(), project.config);
+      const warnings = dsm.stats.warnings + lookalikes.length + unlisted.length;
+      const failed = dsm.stats.errors > 0 || (values.strict && warnings > 0);
       if (format === 'json') {
         const advice = originAdvice([...violations, ...lookalikes]);
-        console.log(JSON.stringify({ stats: { ...dsm.stats, warnings: dsm.stats.warnings + lookalikes.length }, ...(advice ? { advice } : {}), violations, lookalikes, hints: dsm.hints }, null, 2));
+        console.log(JSON.stringify({ stats: { ...dsm.stats, warnings }, ...(advice ? { advice } : {}), violations, lookalikes, unlisted, hints: dsm.hints }, null, 2));
       } else if (format === 'github') {
         for (const v of violations) {
           const level = v.severity === 'error' ? 'error' : 'warning';
@@ -143,19 +145,20 @@ async function main(argv: string[]): Promise<number> {
           const e = l.edges[0]!;
           console.log(`::warning file=${escapeProperty(e.from)},line=${e.line},title=Plumbline look-alike::${escapeAnnotation(`${l.message}. Fix: ${l.fix}`)}`);
         }
+        for (const folder of unlisted) console.log(`::warning title=Plumbline unlisted folder::${escapeAnnotation(describeUnlisted(folder))}`);
         for (const hint of dsm.hints) console.log(`::notice title=Plumbline rule::${escapeAnnotation(hint)}`);
       } else {
         if (!project.config.path) console.log(dim('No architecture.yml found: only cycles are checked. Run `plumbline init` to create one.'));
         for (const v of violations) printViolation(v);
         for (const l of lookalikes) printLookalike(l);
+        for (const folder of unlisted) console.log(`${yellow('warning')} ${describeUnlisted(folder)}`);
         for (const hint of dsm.hints) console.log(dim(`hint: ${hint}`));
         const errors = dsm.stats.errors;
-        const warnings = dsm.stats.warnings + lookalikes.length;
         console.log(errors || warnings ? `\n${errors} error(s), ${warnings} warning(s) in ${dsm.stats.files} files` : `No violations in ${dsm.stats.files} files.`);
         const advice = originAdvice([...violations, ...lookalikes]);
         if (advice) console.log(advice.replace('the imports in introducedImports', 'the imports the change added'));
       }
-      return failing.length ? 1 : 0;
+      return failed ? 1 : 0;
     }
     case 'report': {
       const out = resolve(values.output ?? 'plumbline-report.html');
@@ -209,7 +212,7 @@ async function main(argv: string[]): Promise<number> {
       // One layer gives all starting folders equal priority for topological ordering.
       await project.setConfig({ ...project.config, layers: [startingFolders(project)] });
       writeFileSync(path, starterConfig(project));
-      console.log(`Wrote ${path}. Edit the layers to match the architecture you intend, then run \`plumbline check\`.`);
+      console.log(`Wrote ${path}. Replace each TODO with what belongs in that path, edit the layers to match the architecture you intend, then run \`plumbline check\`.`);
       return 0;
     }
     case 'mcp': {

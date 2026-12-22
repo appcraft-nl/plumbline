@@ -1,9 +1,9 @@
 import type { PlumblineConfig, Rule } from './config.js';
-import { covers, layerIndex } from './modules.js';
+import { covers, layerGroup, layerIndex } from './modules.js';
 
-/** Whether a dependency crosses upward or between siblings in declared layers. */
-export function violatesLayer(fromLayer: number, toLayer: number): boolean {
-  return fromLayer !== -1 && toLayer !== -1 && toLayer <= fromLayer;
+/** Whether a dependency between two layers (by index) crosses upward or between siblings. Never between groups. */
+export function violatesLayer(config: PlumblineConfig, fromLayer: number, toLayer: number): boolean {
+  return fromLayer !== -1 && toLayer !== -1 && toLayer <= fromLayer && toLayer >= layerGroup(config, fromLayer).start;
 }
 
 export function denies(rule: Rule, to: string): boolean {
@@ -20,5 +20,5 @@ export function forbiddenRules(config: PlumblineConfig, from: string, to: string
 
 /** Whether a proposed dependency avoids every layer and explicit rule violation. */
 export function permitsPair(config: PlumblineConfig, from: string, to: string): boolean {
-  return from === to || (!violatesLayer(layerIndex(config, from), layerIndex(config, to)) && !forbiddenRules(config, from, to).length);
+  return from === to || (!violatesLayer(config, layerIndex(config, from), layerIndex(config, to)) && !forbiddenRules(config, from, to).length);
 }

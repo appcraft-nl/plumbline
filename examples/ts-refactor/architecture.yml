@@ -11,13 +11,30 @@ layers:
     responsibility: Adapters to files, the network and other systems.
   - siblings: # features, independent of each other
       - path: src/billing
+        responsibility: Invoice lines, tariffs and delivery quotes.
       - path: src/shipping
+        responsibility: Parcels, their rates and dispatch.
       - path: src/users
+        responsibility: Accounts, profiles, roles and preferences.
       - path: src/payments
+        responsibility: Card payments and receipts.
       - path: src/notes
+        responsibility: Visit notes and follow-ups.
       - path: src/calendar
+        responsibility: Events, free slots and reminders.
   - siblings: # domain areas, independent of each other
-      - path: src/domain/*
+      - path: src/domain/appointments
+        responsibility: Scheduling appointments.
+      - path: src/domain/invoicing
+        responsibility: Invoices and their totals.
+      - path: src/domain/records
+        responsibility: Medical records.
+      - path: src/domain/rooms
+        responsibility: Room reservations.
+      - path: src/domain/rota
+        responsibility: On-call shifts and their pay.
+      - path: src/domain/wards
+        responsibility: Stays and discharges.
   - path: src/shared
     responsibility: Small helpers any layer may use.
 cycles: error

@@ -108,6 +108,10 @@ caption{text-align:left;color:var(--muted);padding:12px 0}
   #layers-panel .layers{flex:1 1 auto;min-block-size:0;max-block-size:none}
   #detail{flex:none}
 }
+/* Groups: columns side by side, each a stack of layers; they wrap when the sidebar is too narrow for two */
+.layers.grouped{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.layer-group{flex:1 1 120px;min-inline-size:0}.layer-group ol{list-style:none;margin:0;padding:0}
+.layer-group h3{margin:0 0 10px;font-size:13px;text-align:center}
 .layer-row{display:flex;gap:10px;align-items:stretch}
 .layer-row+.layer-row{margin-top:26px;position:relative}
 .layer-row+.layer-row::before{content:"";position:absolute;top:-23px;left:calc(50% - 10px);inline-size:20px;block-size:20px;

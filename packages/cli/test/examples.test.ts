@@ -258,7 +258,7 @@ describe('Ruby examples', () => {
     expect(vs.filter((v) => v.severity === 'error').map((v) => v.from)).toEqual(['app/models']);
     // The model reaching up into a controller closes the loop; the downward imports may stay.
     const cycle = vs.find((v) => v.kind === 'cycle')!;
-    expect(cycle.message).toBe('dependency cycle between app/controllers, app/models, app/services, caused by the layer violation app/models → app/controllers: fixing that breaks it');
+    expect(cycle.message).toBe('dependency cycle between app/controllers (HTTP requests and responses.), app/models (Records and their business rules.), app/services (Use cases that span several models.), caused by the layer violation app/models → app/controllers: fixing that breaks it');
     expect(cycle.loop).toEqual(['app/models', 'app/controllers', 'app/models']);
     expect(cycle.breakAt?.map((b) => b.edges.map(formatEdge))).toEqual([['app/models/order.rb:8 -> app/controllers/orders_controller.rb']]);
     const cells = buildDsm(p).cells;

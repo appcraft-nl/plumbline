@@ -31,12 +31,12 @@ describe('MCP server', () => {
 
   it('gives each layer path with its responsibility', async () => {
     const project = await openProject(shop);
-    await project.setConfig(parseConfig('layers:\n  - path: src/ui\n  - siblings:\n      - path: src/app\n      - path: src/domain\n'
+    await project.setConfig(parseConfig('layers:\n  - path: src/ui\n    responsibility: Screens.\n  - siblings:\n      - path: src/app\n        responsibility: Use cases.\n      - path: src/domain\n'
       + '        responsibility: Pure business rules, no I/O.\n'));
     const { call } = await connect(project);
     expect((await call('get_architecture')).layers).toEqual([
-      { layer: 1, paths: [{ path: 'src/ui' }] },
-      { layer: 2, paths: [{ path: 'src/app' }, { path: 'src/domain', responsibility: 'Pure business rules, no I/O.' }] },
+      { layer: 1, paths: [{ path: 'src/ui', responsibility: 'Screens.' }] },
+      { layer: 2, paths: [{ path: 'src/app', responsibility: 'Use cases.' }, { path: 'src/domain', responsibility: 'Pure business rules, no I/O.' }] },
     ]);
   });
 
@@ -94,5 +94,14 @@ describe('MCP server', () => {
     });
     const { call } = await connect(project);
     expect((await call('get_architecture')).hints).toEqual([expect.stringContaining('domain stays below infra')]);
+  });
+
+  it('names the source folders in no layer, within the path asked about', async () => {
+    const project = await openProject(shop);
+    expect(await (await connect(project)).call('check_rules')).not.toHaveProperty('unlisted');
+    await project.setConfig(parseConfig('layers:\n  - path: src/ui\n    responsibility: Screens.\n'));
+    const { call } = await connect(project);
+    expect((await call('check_rules')).unlisted).toEqual(['src/app', 'src/domain', 'src/infra']);
+    expect((await call('check_rules', { onlyPath: 'src/app/checkout.ts' })).unlisted).toEqual(['src/app']);
   });
 });

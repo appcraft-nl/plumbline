@@ -1,7 +1,7 @@
 import type { PlumblineConfig, Severity } from './config.js';
 import { chooseFix, combine, layerAbove, TECHNIQUES, type Confidence, type FixChoice, type NameFix, type Technique } from './fix-choice.js';
 import { cycleBreaks, findCycles, type ModuleGraph } from './graph.js';
-import { containsPath, covers, layerIndex, responsibilityOf } from './modules.js';
+import { containsPath, covers, layerGroup, layerIndex, layerPosition, responsibilityOf } from './modules.js';
 import type { Origin } from './changes.js';
 import type { Edge } from './project.js';
 import { denies, forbids, forbiddenRules, violatesLayer } from './pair-policy.js';
@@ -69,7 +69,7 @@ export function ruleHints(graph: ModuleGraph, config: PlumblineConfig): string[]
     for (const from of sources) {
       for (const to of targets) {
         if (from.path === to.path) continue;
-        if (!violatesLayer(from.layer, to.layer)) return [];
+        if (!violatesLayer(config, from.layer, to.layer)) return [];
         redundant = true;
       }
     }
@@ -191,7 +191,7 @@ function describeChoice(config: PlumblineConfig, from: string, to: string, choic
     return `How they depend on each other is a design decision: they import each other heavily (${choice.heavy[0]} imports one way, `
       + `${choice.heavy[1]} the other). ${ask}`;
   }
-  const lowerToo = layerIndex(config, from) < config.layers.length - 1;
+  const lowerToo = hasLowerLayer(config, from);
   const into = (target?: string) => (!target ? 'a path both may depend on' : target === from && lowerToo ? `${from} or a lower layer` : target);
   const above = layerAbove(config, from, to);
   const onlyTypes = choice.names.every((n) => n.technique === 'move-types' && n.signals.declaredAs !== 'value');
@@ -248,13 +248,25 @@ function describeChoice(config: PlumblineConfig, from: string, to: string, choic
   return sentences.join(' ');
 }
 
+/** Whether the layers that `path` is checked with go on below its own. */
+function hasLowerLayer(config: PlumblineConfig, path: string): boolean {
+  const index = layerIndex(config, path);
+  return index < layerGroup(config, index).end - 1;
+}
+
+/** The layer at `index` as messages name it: `layer 2`, or `layer 2 of Application` in a group. */
+function layerLabel(config: PlumblineConfig, index: number): string {
+  const { group, layer } = layerPosition(config, index);
+  return `layer ${layer}${group === undefined ? '' : ` of ${group}`}`;
+}
+
 /**
- * A path as a message first names it: followed by its layer number when given, and by its responsibility from the
+ * A path as a message first names it: followed by its layer when given (by index), and by its responsibility from the
  * architecture file when it has one, so whoever reads the message knows what belongs there.
  */
 function mention(config: PlumblineConfig, path: string, layer?: number): string {
   const responsibility = responsibilityOf(config, path);
-  const notes = [layer === undefined ? undefined : `layer ${layer}`, responsibility].filter(Boolean).join(': ');
+  const notes = [layer === undefined ? undefined : layerLabel(config, layer), responsibility].filter(Boolean).join(': ');
   return notes ? `${path} (${notes})` : path;
 }
 
@@ -269,14 +281,14 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
   const it = use?.plural ? 'them' : 'it';
   const lf = layerIndex(config, from);
   const lt = layerIndex(config, to);
-  if (violatesLayer(lf, lt)) {
-    const lower = lf < config.layers.length - 1;
+  if (violatesLayer(config, lf, lt)) {
+    const lower = hasLowerLayer(config, from);
     const choice = graph && chooseFix(graph, config, { from, to, edges });
     const chosen = choice ? { technique: choice.technique, confidence: choice.confidence } : {};
     if (lt < lf) {
       out.push({
         kind: 'layer', severity: 'error', from, to, edges,
-        message: `${mention(config, from, lf + 1)} depends on ${mention(config, to, lt + 1)}, but layers may only depend on layers below them`,
+        message: `${mention(config, from, lf)} depends on ${mention(config, to, lt)}, but layers may only depend on layers below them`,
         fix: `Keep ${from} independent of ${to}. `
           + moveOrInvert(config, from, to, edges, `${from}${lower ? ' or a lower layer' : ''}`, 'invert the dependency', choice),
         ...chosen,
@@ -285,7 +297,7 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
     } else {
       out.push({
         kind: 'layer', severity: 'error', from, to, edges,
-        message: `${mention(config, from)} and ${mention(config, to)} are siblings in layer ${lf + 1} and must not depend on each other`,
+        message: `${mention(config, from)} and ${mention(config, to)} are siblings in ${layerLabel(config, lf)} and must not depend on each other`,
         fix: choice
           ? `Keep ${from} and ${to} independent. ${describeChoice(config, from, to, choice)}`
           : `Keep ${from} and ${to} independent: move ${use?.text ?? `what ${from} uses from ${to}`} into ${lower ? 'a lower layer' : 'a new layer below them'}, `
@@ -321,10 +333,8 @@ function checkLayersAndRules(config: PlumblineConfig, from: string, to: string, 
 
 /** Where to break a cycle of architecture paths, and a loop through the first break that shows why it is one. */
 export function explainCycle(graph: ModuleGraph, config: PlumblineConfig, cycle: string[]): { loop: string[]; breakAt: CycleBreak[] } {
-  const breakAt = cycleBreaks(graph, cycle, (path) => {
-    const index = layerIndex(config, path);
-    return index === -1 ? Infinity : index;
-  }).map(([from, to]) => ({ from, to, edges: graph.deps.get(from)!.get(to)! }));
+  const against = (from: string, to: string) => violatesLayer(config, layerIndex(config, from), layerIndex(config, to));
+  const breakAt = cycleBreaks(graph, cycle, against).map(([from, to]) => ({ from, to, edges: graph.deps.get(from)!.get(to)! }));
   const first = breakAt[0]!;
   return { loop: [first.from, ...findPath(graph, first.to, first.from)!], breakAt };
 }

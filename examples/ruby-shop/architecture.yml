@@ -1,6 +1,9 @@
 # Example: a plain Ruby gem that loads its files with require.
 layers:
   - path: lib/shop.rb
+    responsibility: The gem's entry point; loads its parts.
   - path: lib/shop/cart.rb
+    responsibility: The cart and its total.
   - path: lib/shop/pricing.rb
+    responsibility: Price calculations.
 cycles: error

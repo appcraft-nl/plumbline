@@ -23,7 +23,7 @@ const plugin: LanguagePlugin = {
   id: 'fake', extensions: ['.a'], grammarPath: () => '', importsQueryFiles: () => [],
   resolve: (r, _, ctx) => ctx.files.has(r.specifier) ? [r.specifier] : [...ctx.declaredBy(r.specifier)],
 };
-const config = 'layers:\n  - path: upper\n  - path: middle\n  - path: lower\n';
+const config = ['upper', 'middle', 'lower'].reduce((text, path) => `${text}  - path: ${path}\n    responsibility: The ${path} layer.\n`, 'layers:\n');
 async function project(files: Record<string, ParsedSource>, plugins = [plugin], architecture = config) {
   const root = temp();
   put(root, 'architecture.yml', architecture);

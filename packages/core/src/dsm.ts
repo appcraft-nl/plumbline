@@ -1,7 +1,8 @@
 import type { Severity } from './config.js';
 import { buildModuleGraph, cycleBreaks, findCycles, orderPaths, weight, type ModuleGraph } from './graph.js';
-import { architectureLayers, layerIndex, responsibilityOf, type ArchitectureLayer } from './modules.js';
+import { architectureLayers, layerIndex, layerPosition, responsibilityOf, type ArchitectureLayer } from './modules.js';
 import type { Edge, Project } from './project.js';
+import { violatesLayer } from './pair-policy.js';
 import { checkGraph, findPath, ruleHints, type Violation } from './rules.js';
 
 export interface DsmNode {
@@ -9,7 +10,9 @@ export interface DsmNode {
   kind: 'folder' | 'file';
   files: number;
   children: DsmNode[];
+  /** Its layer's number from the top, of the `group` it belongs to when the architecture file has groups. */
   layer?: number;
+  group?: string;
   /** What the architecture file says this path is responsible for, when it declares the path with one. */
   responsibility?: string;
   cyclic?: boolean;
@@ -65,7 +68,7 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
       if (!node) {
         const index = layerIndex(project.config, path);
         node = { path, kind: i === parts.length - 1 ? 'file' : 'folder', files: 0, children: [] };
-        if (index >= 0) node.layer = index + 1;
+        if (index >= 0) Object.assign(node, layerPosition(project.config, index));
         const responsibility = responsibilityOf(project.config, path);
         if (responsibility !== undefined) node.responsibility = responsibility;
         nodes.set(path, node);
@@ -107,7 +110,8 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
 
   const cells: DsmCell[] = [];
   function orderChildren(parent: DsmNode): number {
-    let layer = parent.layer ?? Infinity;
+    const index = layerIndex(project.config, parent.path);
+    let layer = index === -1 ? Infinity : index;
     if (!parent.children.length) return layer;
     const ranks = new Map<string, number>();
     const siblingGraph = { modules: parent.children.map((node) => node.path), deps: new Map<string, Map<string, Edge[]>>() };
@@ -119,6 +123,8 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
       if (row) siblingGraph.deps.set(child.path, row);
     }
     parent.children = orderPaths(siblingGraph, (path) => ranks.get(path)!).map((path) => nodes.get(path)!);
+    const layerOf = (path: string) => (ranks.get(path) === Infinity ? -1 : ranks.get(path)!);
+    const against = (from: string, to: string) => violatesLayer(project.config, layerOf(from), layerOf(to));
     const cycleOf = new Map<string, number>();
     const breaks = new Set<string>();
     findCycles(siblingGraph).forEach((group, i) => {
@@ -126,7 +132,7 @@ export function buildDsm(project: Project, graph: ModuleGraph = buildModuleGraph
         cycleOf.set(path, i);
         nodes.get(path)!.cyclic = true;
       }
-      for (const pair of cycleBreaks(siblingGraph, group, (path) => ranks.get(path)!)) breaks.add(JSON.stringify(pair));
+      for (const pair of cycleBreaks(siblingGraph, group, against)) breaks.add(JSON.stringify(pair));
     });
     for (const child of parent.children) {
       for (const [to, edges] of siblingGraph.deps.get(child.path) ?? []) {

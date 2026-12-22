@@ -1,7 +1,11 @@
 # Example: a Python service in a src/ layout.
 layers:
   - path: src/shop/api
+    responsibility: Routes; parses requests and calls the services.
   - path: src/shop/services
+    responsibility: Use cases; places orders and stores them.
   - path: src/shop/db
+    responsibility: Database sessions and storage.
   - path: src/shop/models
+    responsibility: Domain models; no storage or web code.
 cycles: warn

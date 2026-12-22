@@ -9,8 +9,11 @@ import { tempDir, writeProjectFiles } from './helpers.js';
 const ARCHITECTURE = `
 layers:
   - path: src/app
+    responsibility: Use cases.
   - path: src/infra
+    responsibility: Adapters.
   - path: src/domain
+    responsibility: Business rules.
 `;
 
 let dir: string;

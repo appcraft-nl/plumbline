@@ -1,8 +1,24 @@
-# Example: a PHP application with Composer PSR-4 autoloading.
-layers:
-  - path: src/Http
-  - path: src/Services
-  - path: src/Persistence
-  - path: src/Domain
-  - path: src/Support
+# Example: a PHP application with Composer PSR-4 autoloading, beside the code around it.
+groups:
+  - name: Application
+    layers:
+      - path: src/Http
+        responsibility: Controllers and the JSON they return.
+      - path: src/Services
+        responsibility: Use cases; places orders and stores them.
+      - path: src/Persistence
+        responsibility: Repositories.
+      - path: src/Domain
+        responsibility: Orders and money; no storage or web code.
+      - path: src/Support
+        responsibility: Helper functions any layer may use.
+  - name: Around the application
+    layers:
+      - siblings: # independent of each other
+          - path: lib
+            responsibility: Email; loaded through the Composer classmap.
+          - path: legacy
+            responsibility: Old scripts that run on their own; no new code.
+          - path: config
+            responsibility: Settings, such as the database connection; no logic.
 cycles: warn

@@ -1,7 +1,7 @@
 // What the page scripts find on window: the matrix renderHtml() inlines, and the host's client (live.js or vscode.js)
 // when it has one. In a VS Code webview, also acquireVsCodeApi.
 import type { Dsm, DsmCell, DsmEdge, DsmNode, Violation } from '@plumbline/core';
-import type { containsPath, covers, hasGlob, matchGlob } from '@plumbline/core/glob';
+import type { containsPath } from '@plumbline/core/glob';
 import type { LiveEvents } from '../src/events.js';
 
 declare global {
@@ -24,8 +24,6 @@ declare global {
     path(path: string): string;
     /** `hasImports`: the pair has imports, so its uses are worth counting. */
     pair(from: string, to: string): { html: string; hasImports: boolean };
-    /** Null when the layers do not declare the glob. */
-    glob(pattern: string, matches: string[], violations: Violation[]): string | null;
     violation(v: Violation): string;
     violationLabel(v: Violation): string;
     errorsFirst(list: Violation[]): Violation[];
@@ -34,7 +32,7 @@ declare global {
   function acquireVsCodeApi(): { getState(): unknown; setState(state: unknown): void; postMessage(message: unknown): void };
   interface Window {
     __DSM__: Dsm;
-    pathMatch: { containsPath: typeof containsPath; covers: typeof covers; hasGlob: typeof hasGlob; matchGlob: typeof matchGlob };
+    pathMatch: { containsPath: typeof containsPath };
     /** The matrix's cells for the paths in view, keyed by `key` (page/cells.js). */
     /** The Details panel's HTML, for the page it describes (page/details.js). */
     matrixDetails(page: DetailsPage): Details;
