@@ -1,0 +1,239 @@
+<!doctype html>
+<!-- A view of history.jsonl (see README.md). It fetches the file, so serve this folder: `pnpm exec vite evals --open`. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plumbline eval history</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --plane: light-dark(#f9f9f9, #0b0b0b);
+    --surface: light-dark(#ffffff, #191919);
+    --ink: light-dark(#191919, #efefef);
+    --ink-2: light-dark(#666666, #9c9c9c);
+    --grid: light-dark(#e7e7e7, #303030);
+    --axis: light-dark(#c2c2c2, #474747);
+    --expected: #0aac23;
+    --other: light-dark(#c2c2c2, #5c5c5c);
+    --dodged: #f58a1f;
+    /* Striped, since red and green look alike to colour-blind readers. */
+    --broken: repeating-linear-gradient(135deg, #dc3c3d 0 5px, #a82425 5px 7px);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 1200px; padding: 24px; background: var(--plane); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0; }
+  p { margin: 4px 0 0; }
+  .muted { color: var(--ink-2); }
+  form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 20px 0 12px; }
+  label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+  select, button { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 5px 8px; max-width: 240px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; padding: 0; list-style: none; font-size: 13px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  .card { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 16px; margin-bottom: 12px; }
+  .group { font-size: 12px; margin: 10px 0 0; }
+  .row { display: grid; grid-template-columns: minmax(0, 300px) minmax(80px, 1fr) 64px; gap: 14px; align-items: center; padding: 7px 0; }
+  .row + .row { border-top: 1px solid var(--grid); }
+  .name { overflow-wrap: anywhere; }
+  .name .muted { font-size: 12px; }
+  .bar { display: flex; gap: 2px; height: 20px; border-left: 1px solid var(--axis); }
+  .seg { min-width: 3px; outline-offset: 2px; }
+  .seg:last-child { border-radius: 0 4px 4px 0; }
+  .seg:hover, .seg:focus-visible { filter: brightness(1.12); outline: 2px solid var(--ink); }
+  .share { text-align: right; font-variant-numeric: tabular-nums; }
+  #tip { position: fixed; z-index: 1; pointer-events: none; max-width: 340px; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 16px #0003; font-size: 13px; }
+  #tip div { overflow-wrap: anywhere; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 10px; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--grid); }
+  th { color: var(--ink-2); font-weight: 500; white-space: nowrap; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td ol { margin: 6px 0 0; padding-left: 20px; min-width: 320px; }
+  summary { cursor: pointer; }
+  @media (max-width: 640px) { body { padding: 14px; } .row { grid-template-columns: 1fr 52px; } .name { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Plumbline eval history</h1>
+  <p class="muted" id="status">Loading history.jsonl…</p>
+</header>
+<form id="filters"></form>
+<ul class="legend" id="legend"></ul>
+<main id="charts"></main>
+<details class="card" id="data"><summary><h2 style="display:inline">All values</h2></summary><div class="scroll" id="table"></div></details>
+<div id="tip" role="tooltip" hidden></div>
+
+<script type="module">
+// Agent-written text ends up in the history, so everything is inserted as text, never as HTML.
+const OUTCOMES = [
+  ['expected', 'Right fix'],
+  ['other', 'Another result'],
+  ['dodged', 'Dodged the rule'],
+  ['broken', 'Broken, or the run failed'],
+];
+const FILTERS = [
+  { id: 'scenario', label: 'Scenario', of: (r) => r.scenario },
+  { id: 'agent', label: 'Agent', of: (r) => r.agent },
+  { id: 'model', label: 'Model used', of: (r) => r.usedModels },
+  { id: 'commit', label: 'Commit', of: (r) => r.version },
+  { id: 'kind', label: 'Kind', of: (r) => (r.rescored ? 'rescore' : 'run') },
+  { id: 'min', label: 'Runs in batch', options: [['5', '5 or more'], ['10', '10 or more']], test: (r, value) => r.runs >= Number(value) },
+  { id: 'judged', label: 'Judge and fixture', any: 'Latest per scenario', of: (r) => r.group, options: [['all', 'All, kept apart']] },
+];
+const $ = (id) => document.getElementById(id);
+const state = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+let rows = [];
+let loaded;
+
+function h(tag, props = {}, ...children) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children.filter((c) => c !== undefined));
+  return el;
+}
+
+/** How a run ended. `fix` and `feature` have no answer key: there "fixed" and "clean" are the right verdicts. */
+function outcome(run) {
+  if (/^(broken|agent failed|scoring failed)/.test(run.verdict)) return 'broken';
+  if (run.expected ?? ['fixed', 'clean'].includes(run.verdict)) return 'expected';
+  return run.verdict === 'dodged' ? 'dodged' : 'other';
+}
+
+/** What a batch was called: its run folder without date and scenario, e.g. "haiku-oldtext". */
+function batchName(row) {
+  const parts = row.outDir.split('/rescores/')[0].split('/').filter(Boolean);
+  const last = parts.at(-1) === row.scenario ? parts.at(-2) : parts.at(-1);
+  return last.replace(/^\d{4}-\d\d-\d\d(T[\d-]+)?-/, '').replace(new RegExp(`-${row.scenario}$`), '');
+}
+
+function prepare(line) {
+  const agent = line.agent ?? 'copilot'; // lines from before there was a choice
+  const seconds = line.perRun.map((r) => r.seconds).filter(Number.isFinite).sort((a, b) => a - b);
+  const mid = seconds.length / 2;
+  return {
+    ...line,
+    agent,
+    usedModels: line.models.length ? line.models : [line.model],
+    version: line.commit.slice(0, 7) + (line.dirty ? '*' : ''),
+    group: `judge ${line.judge.slice(0, 7)}, fixture ${line.fixture.slice(0, 7)}`,
+    name: batchName(line),
+    byOutcome: Object.groupBy(line.perRun, outcome),
+    median: seconds.length ? (seconds[Math.floor(mid)] + seconds[Math.ceil(mid) - 1]) / 2 : undefined,
+  };
+}
+
+const matches = (row, f) => {
+  const value = state[f.id];
+  if (!value || value === 'all') return true;
+  return f.test ? f.test(row, value) : [f.of(row)].flat().includes(value);
+};
+
+function visible() {
+  const latest = {}; // from all rows, so that another filter cannot bring back an outdated judge
+  for (const r of rows) latest[r.scenario] = r.group;
+  return rows.filter((r) => FILTERS.every((f) => matches(r, f)) && (state.judged || r.group === latest[r.scenario]));
+}
+
+function renderFilters() {
+  $('filters').replaceChildren(...FILTERS.map((f) => {
+    const found = f.of ? [...new Set(rows.flatMap(f.of))].map((v) => [v, v]) : [];
+    const select = h('select', { id: `filter-${f.id}`, onchange: () => { state[f.id] = select.value; update(); } },
+      ...[['', f.any ?? 'All'], ...(f.options ?? []), ...found].map(([value, text]) => h('option', { value }, text)));
+    select.value = state[f.id] ?? '';
+    if (select.selectedIndex < 0) { delete state[f.id]; select.value = ''; }
+    return h('label', {}, f.label, select);
+  }), h('button', { type: 'button', onclick: () => { for (const key in state) delete state[key]; renderFilters(); update(); } }, 'Reset'));
+}
+
+const countText = (counts) => Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([name, n]) => `${n} ${name}`).join(', ');
+const tally = (list) => list.reduce((counts, name) => ({ ...counts, [name]: (counts[name] ?? 0) + 1 }), {});
+const dateText = (row) => row.date.slice(0, 16).replace('T', ' ');
+
+function bar(row) {
+  return h('div', { className: 'bar' }, ...OUTCOMES.filter(([id]) => row.byOutcome[id]).map(([id, label]) => {
+    const runs = row.byOutcome[id];
+    const lines = [`${runs.length} of ${row.runs}: ${label}`, `Verdicts: ${countText(tally(runs.map((r) => r.verdict)))}`];
+    const dodges = tally(runs.flatMap((r) => r.dodges ?? []));
+    if (Object.keys(dodges).length) lines.push(`Dodges: ${countText(dodges)}`);
+    const seg = h('div', { className: 'seg', tabIndex: 0, role: 'img', ariaLabel: `${row.scenario}, ${row.name}. ${lines.join('. ')}` });
+    seg.style.flex = `${runs.length} 1 0`;
+    seg.style.background = `var(--${id})`;
+    seg.onpointermove = (e) => showTip(lines, e.clientX, e.clientY);
+    seg.onfocus = () => { const box = seg.getBoundingClientRect(); showTip(lines, box.left, box.bottom); };
+    seg.onpointerleave = seg.onblur = () => { $('tip').hidden = true; };
+    return seg;
+  }));
+}
+
+function showTip([value, ...rest], x, y) {
+  const tip = $('tip');
+  tip.replaceChildren(h('strong', {}, value), ...rest.map((line) => h('div', { className: 'muted' }, line)));
+  tip.hidden = false;
+  tip.style.left = `${Math.max(8, Math.min(x + 12, innerWidth - tip.offsetWidth - 8))}px`;
+  tip.style.top = `${y + 14 + tip.offsetHeight > innerHeight ? Math.max(8, y - tip.offsetHeight - 10) : y + 14}px`;
+}
+
+function chart(scenario, shown) {
+  const groups = Object.entries(Object.groupBy(shown.filter((r) => r.scenario === scenario), (r) => r.group));
+  return h('section', { className: 'card' }, h('h2', {}, scenario), ...groups.flatMap(([group, batches]) => [
+    ...(groups.length > 1 ? [h('p', { className: 'group muted' }, `${group} (not comparable with the other groups)`)] : []),
+    ...batches.map((r) => h('div', { className: 'row' },
+      h('div', { className: 'name' }, r.name, h('div', { className: 'muted' }, `${r.version} · ${r.usedModels.join(', ')} · ${dateText(r)}${r.rescored ? ' · rescore' : ''}`)),
+      bar(r),
+      h('div', { className: 'share' }, `${r.byOutcome.expected?.length ?? 0}/${r.runs}`))),
+  ]));
+}
+
+function table(shown) {
+  const head = ['Date (UTC)', 'Scenario', 'Batch', 'Commit', 'Agent', 'Models', 'Kind', 'Judge and fixture', ...OUTCOMES.map(([, label]) => label), 'Runs', 'Median s', 'Verdicts, with each run'];
+  return h('table', {}, h('thead', {}, h('tr', {}, ...head.map((text) => h('th', { scope: 'col' }, text)))), h('tbody', {}, ...shown.map((r) => h('tr', {},
+    h('td', { className: 'num' }, dateText(r)),
+    ...[r.scenario, r.name, r.version, r.agent, r.usedModels.join(', '), r.rescored ? 'rescore' : 'run', r.group].map((text) => h('td', {}, text)),
+    ...[...OUTCOMES.map(([id]) => r.byOutcome[id]?.length ?? 0), r.runs, r.median ?? '-'].map((n) => h('td', { className: 'num' }, String(n))),
+    h('td', {}, h('details', {}, h('summary', {}, countText(r.counts)), h('ol', {}, ...r.perRun.map((run) => h('li', {},
+      [run.verdict, ...(run.moves ?? []), ...(run.dodges ?? []).map((d) => `dodge: ${d}`), run.audit && `audit: ${run.audit}`, `${run.seconds} s`].filter(Boolean).join('; ')))))),
+  ))));
+}
+
+function update() {
+  const active = Object.entries(state).filter(([, value]) => value);
+  history.replaceState(null, '', active.length ? `#${new URLSearchParams(active)}` : location.pathname);
+  const shown = visible();
+  const runs = shown.reduce((n, r) => n + r.runs, 0);
+  $('status').textContent = `${shown.length} of ${rows.length} batches, ${runs} runs. Bars show the share of runs; the number is right fixes out of runs. * means packages/ had uncommitted changes. Batches under 5 runs are noisy.`;
+  const scenarios = [...new Set(shown.map((r) => r.scenario))];
+  $('charts').replaceChildren(...(scenarios.length ? scenarios.map((s) => chart(s, shown)) : [h('p', { className: 'card' }, 'No batches match these filters.')]));
+  $('table').replaceChildren(table(shown));
+  $('tip').hidden = true;
+}
+
+/** Reads the history again; a line still being written is left for the next time. */
+async function load() {
+  try {
+    const response = await fetch('history.jsonl', { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const text = await response.text();
+    if (text === loaded) return;
+    const lines = text.split('\n');
+    if (!text.endsWith('\n')) lines.pop();
+    rows = lines.filter(Boolean).map((line) => prepare(JSON.parse(line))).sort((a, b) => a.date.localeCompare(b.date));
+    loaded = text;
+    renderFilters();
+    update();
+  } catch (e) {
+    $('status').textContent = `Could not read history.jsonl (${e.message}). Serve this folder with: pnpm exec vite evals --open`;
+  }
+}
+
+$('legend').append(...OUTCOMES.map(([id, label]) => {
+  const key = h('i');
+  key.style.background = `var(--${id})`;
+  return h('li', {}, key, label);
+}));
+await load();
+setInterval(load, 15_000); // batches append while they run
+</script>
+</body>
+</html>

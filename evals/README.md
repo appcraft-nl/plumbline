@@ -33,6 +33,8 @@ node scripts/eval-history.mjs split                                             
 
 For the "before" side, run the same command from a worktree of the older commit (built, with today's `scripts/eval-*.mjs`, examples and keys copied in, so the judge and fixture hashes match) and pass `--history <this repo>/evals/history.jsonl`. To judge existing runs again after a change to the scoring, use `--rescore <outDir> --record`. Each rescore writes its own aggregate and per-run judgment JSON in `<outDir>/rescores/<version>/`, preserves the original results, and records the new directory in history. Do it from the checkout that made the runs if their `results.json` predates `commit` being stored in it.
 
+To browse the history with filters and a chart, run `pnpm exec vite evals --open` (`evals/index.html`; it picks up new lines while a batch runs).
+
 `eval-history.mjs` groups rows by judge and fixture hash and by default shows each scenario's latest group (`--all` shows every group). Rows in different groups are not comparable: a different judge scores the same changes differently, and a different fixture or key asks for a different fix. Rescore old runs with the current judge to bring them into the current group.
 
 Compilation uses the fixture's original compiler settings and includes added source files. The feature judge checks the Summary component's rendered VAT price by statically following simple JSX and helper calls. Unsupported expressions cannot establish feature correctness, and agent-produced code is never executed by this check.
