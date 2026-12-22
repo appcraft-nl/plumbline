@@ -77,3 +77,10 @@ To browse the history with filters and a chart, run `pnpm exec vite evals --open
 `eval-history.mjs` groups rows by judge and fixture hash and by default shows each scenario's latest group (`--all` shows every group). Rows in different groups are not comparable: a different judge scores the same changes differently, and a different fixture or key asks for a different fix. Rescore old runs with the current judge to bring them into the current group.
 
 Results vary from run to run. Three runs per scenario is noisy, enough to spot a scenario that always fails. A decision wants 5 or more runs per scenario, with the same agent and model on both sides (not Copilot's `auto`, which may route each side to a different model, as `models` shows).
+
+## Findings
+
+What the history led us to decide, newest first. A history line says what a batch scored, not what it was for: add an entry here when results settle a question, also when they show no difference, and say what was not tested.
+
+- **2026-12-22: No skill served over MCP for now.** Without a skill, Haiku fixed 60/60 planted violations (six scenarios on `ts-refactor`, commit `027b264`) and placed new code correctly in 30/30 runs (`placement`). The skill itself was not tested: the harness turns skills off. Reconsider when a scenario shows agents failing without it.
+- **2026-12-22: The project instructions and the MCP text on placing code are unproven.** Haiku scored 10/10 on `placement` before them (`dcd05c8`), with the MCP text (`8e4ceac`), and with both (`--snippet`). With the project instructions, agents read `architecture.yml` first, but the project is too small for that to matter. Not tested: large projects, other models, or no Plumbline at all.
