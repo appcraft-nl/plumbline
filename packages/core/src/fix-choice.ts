@@ -37,6 +37,8 @@ export interface NameFix {
   signals: NameSignals;
   /** Escalate: the importer's files that use the name, which go up. Split: the files to move out, its own first. */
   files?: string[];
+  /** Move, when only imports are known: where it goes instead if its own side turns out to use it. */
+  ifShared?: string;
   /** Move types, design decision: the files of its own path the name's file needs. */
   needs?: string[];
 }
@@ -100,7 +102,10 @@ function decide(graph: ModuleGraph, config: PlumblineConfig, { from, to }: Depen
     return fix('move-types', ownSide.length || (shared && !lower) ? 'low' : 'high', shared ? lower : from, ownSide.length ? { needs: ownSide } : {});
   }
   if (s.io) return fix('invert', s.io.byPath ? 'low' : 'high', from);
-  if (!ownSide.length) return shared ? fix('demote', lower ? 'high' : 'low', lower) : fix('move', 'high', from);
+  if (!ownSide.length) {
+    if (shared) return fix('demote', lower && !s.importsOnly ? 'high' : 'low', lower);
+    return s.importsOnly ? fix('move', 'low', from, lower ? { ifShared: lower } : {}) : fix('move', 'high', from);
+  }
   if (s.imports.some((f) => moduleOf(f) === from)) {
     const users = s.users.filter((u) => moduleOf(u) === from);
     // Sure only when nothing else in the importer's path needs the code that goes up.

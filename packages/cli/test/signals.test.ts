@@ -164,4 +164,61 @@ describe('reaching I/O', () => {
     }, 'src/domain', 'src/infra');
     expect(s[0]!.io).toEqual({ what: 'src/infra', through: ['src/infra/mailer.ts'], byPath: true });
   });
+
+  it('is found through a global that does I/O, in the file itself or one it imports', async () => {
+    const s = await signalsOf({
+      'src/app/http.ts': 'export const get = (url: string) => fetch(url);\n',
+      'src/app/rates.ts': "import { get } from './http';\nexport const rate = (c: string) => get(c);\n",
+      'src/app/draft.ts': "export const save = (d: string) => window.localStorage.setItem('d', d);\n",
+      'src/domain/order.ts': "import { get } from '../app/http';\nimport { rate } from '../app/rates';\nimport { save } from '../app/draft';\n",
+    }, 'src/domain', 'src/app');
+    expect(Object.fromEntries(s.map((n) => [n.name, n.io]))).toEqual({
+      get: { what: 'fetch', through: ['src/app/http.ts'], global: true },
+      rate: { what: 'fetch', through: ['src/app/rates.ts', 'src/app/http.ts'], global: true },
+      save: { what: 'localStorage', through: ['src/app/draft.ts'], global: true },
+    });
+  });
+});
+
+describe('the globals that do I/O a file uses', () => {
+  const globalsOf = async (source: string) => (await project({ 'src/app/a.ts': source })).files.get('src/app/a.ts')!.ioGlobals;
+
+  it.each([
+    ['called', 'export const f = () => fetch("/");\n', ['fetch']],
+    ['constructed', 'export const s = new WebSocket("wss://x");\n', ['WebSocket']],
+    ['read from the global object', 'export const f = () => globalThis.fetch("/");\n', ['fetch']],
+    ['passed on', 'export const c = (make: (o: object) => void) => make({ fetch });\n', ['fetch']],
+    ['used beside a function that binds the name', 'export const a = (fetch: () => void) => fetch();\nexport const b = () => fetch("/");\n', ['fetch']],
+  ])('are found when %s', async (_, source, expected) => {
+    expect(await globalsOf(source)).toEqual(expected);
+  });
+
+  it.each([
+    ['a parameter', 'export const f = (fetch: (u: string) => void) => fetch("/");\n'],
+    ['a parameter without parentheses', 'export const f = fetch => fetch("/");\n'],
+    ['a destructured parameter', 'export function f({ fetch }: { fetch: () => void }) { fetch(); }\n'],
+    ['a variable of an enclosing block', 'export function f() { const fetch = () => 1; return () => fetch(); }\n'],
+    ['a function of the file', 'function fetch() { return 1; }\nexport const f = () => fetch();\n'],
+    ['an import', "import { fetch } from './b';\nexport const f = () => fetch();\n"],
+    ['a member of something else', 'export const f = (repo: { fetch(): void }) => repo.fetch();\n'],
+    ['only a type', 'export type F = typeof fetch;\nexport const f = (get: typeof fetch) => get("/");\n'],
+  ])('do not include %s', async (_, source) => {
+    expect(await globalsOf(source)).toEqual([]);
+  });
+});
+
+describe('a language whose plugin reports only imports', () => {
+  it('is marked, since uses in the file itself and built-ins that do I/O are not seen', async () => {
+    const python = await signalsOf({
+      'src/app/text.py': 'def slugify(s):\n    return s.lower()\n\ndef title(s):\n    return slugify(s).title()\n',
+      'src/domain/record.py': 'from src.app.text import slugify\n',
+    }, 'src/domain', 'src/app');
+    expect(python).toMatchObject([{ name: 'slugify', usedInFile: false, importsOnly: true }]);
+    rmSync(dir, { recursive: true, force: true });
+    const typescript = await signalsOf({
+      'src/app/text.ts': 'export const slugify = (s: string) => s;\n',
+      'src/domain/record.ts': "import { slugify } from '../app/text';\n",
+    }, 'src/domain', 'src/app');
+    expect(typescript[0]).not.toHaveProperty('importsOnly');
+  });
 });

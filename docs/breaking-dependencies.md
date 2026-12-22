@@ -72,8 +72,8 @@ moving code that does I/O down a layer drags the I/O with it, so it is inverted 
 ### What the signals can't settle
 - **Ownership.** Whether `Money` belongs in billing or in a shared module is a question about the domain. Signals say
   whether a move is possible, not whether it is right.
-- **Purity.** "Reaches I/O" is an approximation from imports. Hidden side effects (globals, singletons, the clock)
-  slip past it.
+- **Purity.** "Reaches I/O" is an approximation from imports and, in TypeScript and JavaScript, globals such as `fetch`.
+  Other hidden side effects (singletons, the clock, logging) slip past it.
 - **Fire-and-forget** needs a look at the call sites, not just the imports, so it is the weakest signal.
 - **Several names on one dependency** can each need a different technique.
 

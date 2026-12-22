@@ -42,6 +42,8 @@ export interface FileFacts extends Required<ParsedSource> {
   edges: Edge[];
   /** Imports that did not resolve to a project file (packages, stdlib, or broken). */
   external: ImportRef[];
+  /** Its language plugin reports imports but no facts about the file itself (exports, own uses, I/O globals). */
+  importsOnly: boolean;
 }
 
 export interface UpdateResult {
@@ -317,6 +319,7 @@ export class Project {
       ...normalizeParsedSource(found),
       edges: existing?.edges ?? [],
       external: existing?.external ?? [],
+      importsOnly: !plugin.fileFacts && !plugin.localUses,
     });
     return true;
   }

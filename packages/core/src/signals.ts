@@ -34,10 +34,12 @@ const IO_FOLDERS = new Set(['infra', 'infrastructure', 'adapter', 'adapters']);
 
 /** How a name's file reaches I/O. */
 export interface IoReach {
-  /** The import that does I/O as written (`node:fs`), or with `byPath` the I/O folder (`src/infra`). */
+  /** The import that does I/O as written (`node:fs`), with `global` the global (`fetch`), or with `byPath` the I/O folder (`src/infra`). */
   what: string;
   /** The files from the name's own file to the one that does the I/O. */
   through: string[];
+  /** A global the last file uses, not an import. */
+  global?: true;
   /** Only the folder says so, not an import: weaker evidence. */
   byPath?: true;
 }
@@ -61,6 +63,11 @@ export interface NameSignals {
   imports: string[];
   /** How its file reaches I/O within `IO_HOPS` imports; undefined when it does not. */
   io?: IoReach;
+  /**
+   * Only imports are known of its file's language: other uses in the file or its package, and I/O through built-ins
+   * (Python's `open`), are not seen, so `usedInFile: false` and no `io` prove nothing.
+   */
+  importsOnly?: true;
 }
 
 type Files = ReadonlyMap<string, FileFacts>;
@@ -98,7 +105,7 @@ export function nameSignals(graph: ModuleGraph, config: PlumblineConfig, edges: 
       name, file, kind: declaredAs === 'type' || typeOnly ? 'type' : 'value', ...(declaredAs ? { declaredAs } : {}), typeOnly,
       users: [...users].sort(), usedInFile: name !== '*' && !!facts?.localUses.includes(name),
       imports: [...new Set((facts?.edges ?? []).map((d) => d.to))].filter((to) => to !== file),
-      ...withIo(reachesIo(files, config, file)),
+      ...withIo(reachesIo(files, config, file)), ...(facts?.importsOnly ? { importsOnly: true as const } : {}),
     } satisfies NameSignals;
   });
 }
@@ -135,8 +142,8 @@ function usersIndex(graph: ModuleGraph): Map<string, Map<string, Set<string>>> {
 }
 
 /**
- * Whether a file reaches I/O within `IO_HOPS` imports: through an import of an I/O package (nearest first), or else
- * by being or importing a file in an I/O folder such as `infra`.
+ * Whether a file reaches I/O within `IO_HOPS` imports: through an import of an I/O package or an I/O global (nearest
+ * first), or else by being or importing a file in an I/O folder such as `infra`.
  */
 export function reachesIo(files: Files, config: Pick<PlumblineConfig, 'io'>, file: string): IoReach | undefined {
   const patterns = [...DEFAULT_IO_PACKAGES, ...config.io];
@@ -146,6 +153,8 @@ export function reachesIo(files: Files, config: Pick<PlumblineConfig, 'io'>, fil
     for (const path of level) {
       const ref = files.get(path)?.external.find((r) => !onlyTypes(r) && isIoPackage(r.specifier, patterns));
       if (ref) return { what: ref.specifier, through: paths.get(path)! };
+      const global = files.get(path)?.ioGlobals[0];
+      if (global) return { what: global, through: paths.get(path)!, global: true };
     }
     if (hop === IO_HOPS) break;
     const next: string[] = [];

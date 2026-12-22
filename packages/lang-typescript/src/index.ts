@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import type { ImportRef, LanguagePlugin, ResolveContext } from '@plumbline/core';
+import { ioGlobals } from './globals.js';
 import { namedImports, fileFacts } from './names.js';
 import { compilerConfigs, resolveAlias, type CompilerConfig } from './config.js';
 
@@ -121,7 +122,7 @@ export const typescript: LanguagePlugin = {
     return files;
   },
   toImports: namedImports,
-  fileFacts,
+  fileFacts: (root) => ({ ...fileFacts(root), ioGlobals: ioGlobals(root) }),
   setup,
   resolve(ref: ImportRef, fromFile: string, ctx: ResolveContext, raw: unknown): string[] {
     const state = raw as State;

@@ -10,7 +10,7 @@ export interface ParseCache {
 }
 
 /** Bump when the format or recorded parse facts change. */
-const VERSION = 7;
+const VERSION = 8;
 
 /** Reject incomplete or corrupt entries so the source can be parsed again. */
 const strings = (value: unknown) => Array.isArray(value) && value.every(name => typeof name === 'string');
@@ -25,7 +25,7 @@ function validParsedSource(parsed: ParsedSource | undefined): parsed is ParsedSo
       && optional(ref.reexportAs, pairs) && optional(ref.forwardedAs, pairs)
       && optional(ref.reference, boolean) && optional(ref.reexport, boolean))
     && optional(parsed.exports, strings) && optional(parsed.types, strings)
-    && optional(parsed.localUses, strings) && optional(parsed.passThrough, boolean);
+    && optional(parsed.localUses, strings) && optional(parsed.ioGlobals, strings) && optional(parsed.passThrough, boolean);
 }
 
 interface Entry {

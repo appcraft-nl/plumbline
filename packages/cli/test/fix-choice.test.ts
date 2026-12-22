@@ -175,6 +175,52 @@ describe('the fix for a violation', () => {
   });
 });
 
+describe('the fix for code whose I/O is a global', () => {
+  it('inverts it instead of calling it pure', async () => {
+    const { violation } = await choose({
+      'src/orders/rates.ts': 'export const loadRate = async (c: string) => Number(await (await fetch(c)).text());\n',
+      'src/domain/order.ts': ORDER("import { loadRate } from '../orders/rates';"),
+    }, 'src/domain', 'src/orders');
+    expect(violation).toMatchObject({ technique: 'invert', confidence: 'high' });
+    expect(violation!.fix).toContain('Invert the dependency on `loadRate` from src/orders/rates.ts, which does I/O '
+      + '(src/orders/rates.ts uses the global `fetch`)');
+  });
+});
+
+describe('the fix in a language whose plugin reports only imports', () => {
+  const TEXT = 'def slugify(s):\n    return s.lower()\n\ndef title(s):\n    return slugify(s).title()\n';
+
+  it('moves with low confidence, and says what to check first', async () => {
+    const { violation } = await choose({
+      'src/orders/text.py': TEXT, 'src/domain/record.py': 'from src.orders.text import slugify\n',
+    }, 'src/domain', 'src/orders');
+    expect(violation).toMatchObject({ technique: 'move', confidence: 'low' });
+    expect(violation!.fix).toBe('Keep src/domain independent of src/orders. Move `slugify` from src/orders/text.py into src/domain: '
+      + 'only src/domain imports it, it imports nothing that does I/O, and its file imports nothing else from src/orders. '
+      + 'Check first, since Plumbline sees only the imports of this language: if it does I/O without an import (a built-in), '
+      + 'invert the dependency instead; if other code in src/orders uses it, that code can import it from src/domain.');
+  });
+
+  it('names the shared path for a sibling, which may not import it back', async () => {
+    const { violation } = await choose({
+      'src/stock/text.py': TEXT, 'src/orders/place.py': 'from src.stock.text import slugify\n',
+    }, 'src/orders', 'src/stock');
+    expect(violation).toMatchObject({ technique: 'move', confidence: 'low' });
+    expect(violation!.fix).toContain('if other code in src/stock uses it, move it into src/domain instead.');
+  });
+
+  it('demotes with low confidence, and says to check for I/O', async () => {
+    const { violation } = await choose({
+      'src/stock/text.py': TEXT, 'src/orders/place.py': 'from src.stock.text import slugify\n',
+      'src/stock/level.py': 'from src.stock.text import slugify\n',
+    }, 'src/orders', 'src/stock');
+    expect(violation).toMatchObject({ technique: 'demote', confidence: 'low' });
+    expect(violation!.fix).toContain('Check first, since Plumbline sees only the imports of this language: if it does I/O without an import '
+      + '(a built-in), invert the dependency instead.');
+    expect(violation!.fix).not.toContain('it does no I/O');
+  });
+});
+
 describe('the fix for a cycle', () => {
   it('is chosen for each import that breaks it', async () => {
     const p = await project({

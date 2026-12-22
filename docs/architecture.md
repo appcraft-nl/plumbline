@@ -81,7 +81,8 @@ importing the same file under another specifier. For a dependency on a higher la
 that breaks a cycle, Plumbline chooses the fix from the code instead of leaving it to the agent: per name that crosses
 the dependency, it looks at whether the name is a type or a value, which files use it (its own file too), what its
 file imports, and whether that file reaches I/O within two imports (a Node built-in such as `fs`, a common database,
-HTTP or mail client, a package listed under `io`, or, as weaker evidence, a file in an `infra` or `adapters` folder).
+HTTP or mail client, a package listed under `io`, in TypeScript and JavaScript a network or storage global such as
+`fetch` or `localStorage`, or, as weaker evidence, a file in an `infra` or `adapters` folder).
 The first technique that fits wins:
 
 | Technique | When | What the fix says |
@@ -104,7 +105,8 @@ For the techniques themselves, what only hides a dependency, and how to choose, 
 
 Violations in `check --json` and MCP `check_rules` carry the `technique` and a `confidence`: `high` when the code
 settles it, `low` when it rests on weaker signals (the fix then says what to check first), `none` for a design
-decision. Several names on one dependency each get their own sentence, and the violation the technique that needs
+decision. In languages other than TypeScript and JavaScript only imports are known, so `move` and `demote` are `low`
+there: the fix says to check for I/O through a built-in and, for `move`, for other uses of the name on its own side. Several names on one dependency each get their own sentence, and the violation the technique that needs
 most. Without imports to go by (`can_import` before the import exists), the fix moves the code down only if it is pure
 (no I/O, and no imports that would have to move with it) and inverts the dependency otherwise. Moving code that does
 I/O down is on the `avoid` list. A cycle that only layer or rule errors close (every import to remove breaks

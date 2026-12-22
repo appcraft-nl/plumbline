@@ -24,7 +24,7 @@ examples/           ts-shop, js-shop, python-shop, go-shop, java-shop, csharp-sh
   (`LanguagePlugin` in `packages/core/src/language.ts`). Where an import names a package or namespace rather than a
   file (Java, C#), the query also captures what each file declares, and the resolver looks the name up. The shared
   engine runs in Node.js with WASM grammars. Plugins can supply `fileFacts(root)` to collect optional file metadata
-  in one call: pass-through status, own exports, type-only exports and exports used locally. When this hook is
+  in one call: pass-through status, own exports, type-only exports, exports used locally and globals that do I/O. When this hook is
   present it takes precedence over the legacy `passThrough`, `exports`, `types` and `localUses` callbacks;
   plugins that only implement the legacy hooks continue to work. Return plain serializable values because the
   parser releases the syntax tree after collecting facts. The parser collects imports and declarations from
@@ -58,8 +58,10 @@ examples/           ts-shop, js-shop, python-shop, go-shop, java-shop, csharp-sh
 Tree-sitter sees syntax only: dependency injection, reflection and string-built imports are invisible. Outside
 TypeScript and JavaScript, re-exports through barrel files count as a dependency on the barrel. Imports that cannot be resolved to scanned
 project files are counted as external, including missing imports and third-party packages. The fix chosen for a
-violation finds I/O by imports, so globals such as `fetch`, `console` or a clock are not seen; types and the names a
-file uses itself are known for TypeScript and JavaScript only, and other languages are judged by file. Per language:
+violation finds I/O by imports, and in TypeScript and JavaScript by network and storage globals (`fetch`, `WebSocket`,
+`localStorage`…) too; `console`, the clock and built-ins of other languages (Python's `open`) are not seen. Types and the
+names a file uses itself are known for TypeScript and JavaScript only: in other languages a fix that moves code has
+`low` confidence and says what to check first. Per language:
 
 - **Go**: a package import resolves to the scanned source files in that package.
 - **Java**: an import resolves to the file named after the type. Types used from their own package need no import,

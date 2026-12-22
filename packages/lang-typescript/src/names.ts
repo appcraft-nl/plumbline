@@ -12,7 +12,7 @@ const DECLARATIONS = new Set([
   'interface_declaration', 'type_alias_declaration', 'enum_declaration', 'internal_module', 'module',
 ]);
 
-const children = (node: SyntaxNode | null | undefined) => (node?.namedChildren ?? []).filter((n): n is SyntaxNode => !!n);
+export const children = (node: SyntaxNode | null | undefined) => (node?.namedChildren ?? []).filter((n): n is SyntaxNode => !!n);
 const child = (node: SyntaxNode, type: string) => children(node).find((n) => n.type === type);
 
 /** `export { a, b as c }` (with or without a source) as [exported, local] pairs. */
@@ -72,7 +72,7 @@ function bindings(owner: SyntaxNode): [imported: string, local: string][] {
 
 /** Identifiers by name, once per tree: where a file uses what it binds. */
 const identifiersByTree = new WeakMap<Tree, Map<string, SyntaxNode[]>>();
-function identifiers(root: SyntaxNode, name: string): SyntaxNode[] {
+export function identifiers(root: SyntaxNode, name: string): SyntaxNode[] {
   let byName = identifiersByTree.get(root.tree);
   if (!byName) {
     byName = new Map();
@@ -237,7 +237,7 @@ function importedTypes(owner: SyntaxNode, names: string[]): string[] {
 }
 
 /** Local names the file binds by importing them. */
-function importedLocals(root: SyntaxNode): Set<string> {
+export function importedLocals(root: SyntaxNode): Set<string> {
   const out = new Set<string>();
   for (const stmt of children(root)) {
     if (stmt.type === 'import_statement') for (const [, local] of bindings(child(stmt, 'import_require_clause') ?? stmt)) out.add(local);
@@ -258,7 +258,7 @@ function importedLocals(root: SyntaxNode): Set<string> {
 }
 
 /** Local names bound by a destructuring pattern, excluding property keys and default values. */
-function boundNames(pattern: SyntaxNode | null): string[] {
+export function boundNames(pattern: SyntaxNode | null): string[] {
   if (!pattern) return [];
   if (pattern.type === 'identifier' || pattern.type === 'shorthand_property_identifier_pattern') return [pattern.text];
   if (pattern.type === 'pair_pattern') return boundNames(pattern.childForFieldName('value'));
@@ -268,7 +268,7 @@ function boundNames(pattern: SyntaxNode | null): string[] {
 }
 
 /** The names of what a declaration declares: `const a = 1, b = 2` gives a and b. */
-function declared(node: SyntaxNode): string[] {
+export function declared(node: SyntaxNode): string[] {
   if (node.type === 'lexical_declaration' || node.type === 'variable_declaration') {
     return children(node).filter((d) => d.type === 'variable_declarator').flatMap((d) => {
       const name = d.childForFieldName('name');

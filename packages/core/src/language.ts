@@ -45,6 +45,8 @@ export interface FileMetadata {
   types?: string[];
   /** Of those exports, names the file also uses itself. */
   localUses?: string[];
+  /** Globals that do I/O the file uses (`fetch`), which no import shows. */
+  ioGlobals?: string[];
 }
 
 /** What parsing one file finds, before resolving imports. */
@@ -62,6 +64,7 @@ export function normalizeParsedSource(parsed: ParsedSource): Required<ParsedSour
     exports: parsed.exports ?? [],
     types: parsed.types ?? [],
     localUses: parsed.localUses ?? [],
+    ioGlobals: parsed.ioGlobals ?? [],
   };
 }
 

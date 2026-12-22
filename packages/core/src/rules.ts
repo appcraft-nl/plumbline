@@ -180,7 +180,7 @@ const listPaths = (paths: string[]) => joinAnd(paths.length > 3 ? [...paths.slic
 /** How a name's file reaches I/O: `a.ts imports b.ts, which imports node:fs`. */
 function ioEvidence({ signals: { io } }: NameFix): string {
   const [first, ...rest] = io!.through;
-  const end = io!.byPath ? `is in ${io!.what}` : `imports ${io!.what}`;
+  const end = io!.byPath ? `is in ${io!.what}` : io!.global ? `uses the global ${code(io!.what)}` : `imports ${io!.what}`;
   return [first, ...rest.map((f) => `imports ${f}, which`)].join(' ') + ` ${end}`;
 }
 
@@ -204,6 +204,10 @@ function describeChoice(config: PlumblineConfig, from: string, to: string, choic
     const [does, theFile, fileImports] = names.plural ? ['do', 'files', 'files import'] : ['does', 'file', 'file imports'];
     const low = group.some((n) => n.confidence === 'low');
     const target = group[0]!.target;
+    const importsOnly = group.some((n) => n.signals.importsOnly);
+    const pure = importsOnly ? `${names.plural ? 'they import' : 'it imports'} nothing that does I/O` : `${names.plural ? 'they do' : 'it does'} no I/O`;
+    const checkIo = `Check first, since Plumbline sees only the imports of this language: if ${names.plural ? 'they do' : 'it does'} I/O without an import `
+      + '(a built-in), invert the dependency instead';
     if (technique === 'move-types') {
       const types = group.filter((n) => n.signals.declaredAs !== 'value');
       const classes = group.filter((n) => n.signals.declaredAs === 'value');
@@ -216,13 +220,19 @@ function describeChoice(config: PlumblineConfig, from: string, to: string, choic
       const needs = [...new Set(group.flatMap((n) => n.needs ?? []))];
       if (needs.length) sentences.push(`Check first what ${names.plural ? 'they refer' : 'it refers'} to in ${listPaths(needs)}: that has to move too.`);
     } else if (technique === 'move') {
-      sentences.push(`Move ${names.text} into ${target}: only ${from} uses ${it}, ${names.plural ? 'they do' : 'it does'} no I/O, `
+      sentences.push(`Move ${names.text} into ${target}: only ${from} ${importsOnly ? 'imports' : 'uses'} ${it}, ${pure}, `
         + `and ${its} ${fileImports} nothing else from ${to}.`);
+      if (importsOnly) {
+        const shared = group.find((n) => n.signals.importsOnly)!.ifShared;
+        sentences.push(`${checkIo}; if other code in ${to} uses ${it}, `
+          + (shared === from ? `that code can import ${it} from ${from}.` : `move ${it} into ${shared ?? 'a path both may depend on'} instead.`));
+      }
     } else if (technique === 'demote') {
       const others = [...new Set(group.flatMap((n) => [...(n.signals.usedInFile ? [n.signals.file] : []), ...n.signals.users]))]
         .filter((u) => !containsPath(from, u));
-      sentences.push(`Move ${names.text} down into ${into(target)}: ${names.plural ? 'they do' : 'it does'} no I/O and ${its} ${fileImports} `
+      sentences.push(`Move ${names.text} down into ${into(target)}: ${pure} and ${its} ${fileImports} `
         + `nothing else from ${to}, and ${listPaths(others)} use${others.length === 1 ? 's' : ''} ${it} too, which may still import ${it} there.`);
+      if (importsOnly) sentences.push(`${checkIo}.`);
     } else if (technique === 'invert') {
       sentences.push(`Invert the dependency on ${names.text}, which ${does} I/O (${joinAnd([...new Set(group.map(ioEvidence))])}): `
         + `declare what ${from} needs in ${from} (an interface or a function type), implement it in ${to}, and pass the implementation in `
