@@ -74,6 +74,16 @@ cycles: warn
 3. Summarize for the user's review: the layers and why they are in that order, the explicit rules, the responsibilities
    you are least sure of, folders left out, and the existing violations with file and line evidence. Don't fix those
    violations unasked.
+4. If the project's `AGENTS.md` or `CLAUDE.md` does not mention Plumbline yet, offer to add these instructions, so that
+   later sessions use the architecture. Add them only when the user agrees, to the file the project already uses
+   (`AGENTS.md` when it has neither), and leave the rest of that file alone. Don't copy the layers into it: a copy drifts.
+
+```markdown
+Use the Plumbline skill for structural changes and cross-folder imports.
+Before creating a file, read architecture.yml and put it in the path whose `responsibility` fits; if none fits, ask.
+Check can_import before adding a cross-folder import, and run check_rules after editing.
+Use the equivalent Plumbline CLI commands when MCP is unavailable.
+```
 
 The CLI `plumbline init` remains available for a quick heuristic starter based on the current dependency order. It
 cannot know responsibilities, so it writes a TODO for each.

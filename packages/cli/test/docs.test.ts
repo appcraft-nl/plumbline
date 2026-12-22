@@ -20,4 +20,11 @@ describe('the docs', () => {
     expect(check).toContain('`design-decision`');
     expect(check).toContain('`confidence`');
   });
+
+  it('give the same project instructions in the guide and the init skill, with where to put a new file', () => {
+    const snippet = (path: string) => /```markdown\n([\s\S]*?)```/.exec(read(path))?.[1];
+    const guide = snippet('docs/coding-agents.md');
+    expect(guide).toMatch(/Before creating a file, .*`responsibility`/s);
+    expect(snippet('skill/plumbline/init.md')).toBe(guide);
+  });
 });

@@ -63,9 +63,14 @@ Add these instructions to your project's `AGENTS.md` or `CLAUDE.md` so the workf
 
 ```markdown
 Use the Plumbline skill for structural changes and cross-folder imports.
-Read architecture.yml before structural work, check can_import before adding cross-folder imports,
-and run check_rules after editing. Use the equivalent Plumbline CLI commands when MCP is unavailable.
+Before creating a file, read architecture.yml and put it in the path whose `responsibility` fits; if none fits, ask.
+Check can_import before adding a cross-folder import, and run check_rules after editing.
+Use the equivalent Plumbline CLI commands when MCP is unavailable.
 ```
+
+The `init` skill offers to add them for you. Point to `architecture.yml` rather than copying its layers here: a copy
+drifts. The line about new files matters because Plumbline cannot report code in the wrong path when all its imports
+are allowed.
 
 Commit `architecture.yml` and run `plumbline check` in CI once the CLI is installed there.
 Use `plumbline check --format github` for GitHub Actions annotations.

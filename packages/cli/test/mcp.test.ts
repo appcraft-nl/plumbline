@@ -40,6 +40,13 @@ describe('MCP server', () => {
     ]);
   });
 
+  it('tells an agent without the skill where new code goes and how to follow a fix', async () => {
+    const { client } = await connect();
+    const instructions = client.getInstructions()!;
+    for (const term of ['responsibility', 'technique', 'design-decision', 'confidence', 'introduced', 'avoid']) expect(instructions, term).toContain(term);
+    expect(instructions).toContain('marked existing, and fix them only when the user asks');
+  });
+
   it('lists the agent tools', async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name).sort();

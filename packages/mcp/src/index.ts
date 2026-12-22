@@ -48,7 +48,11 @@ export function createServer(project: Project, options: ServerOptions = {}): Mcp
       instructions:
         'Plumbline knows this codebase\'s folder structure and its declared architecture rules. ' +
         'Before adding an import that crosses into another folder, call can_import. ' +
-        'Call get_architecture to learn the layers and rules, and check_rules after editing to confirm nothing broke.',
+        'Call get_architecture to learn the layers and rules, and check_rules after editing to confirm nothing broke. ' +
+        'Put a new file in the path whose responsibility fits; if none fits, ask the user. ' +
+        'Fix the violations marked introduced; report those marked existing, and fix them only when the user asks. Do what a violation\'s fix says, with its technique, ' +
+        'and nothing on its avoid list. When confidence is low, do the check the fix names first. ' +
+        'When the technique is design-decision, ask the user instead of changing code. Never edit the architecture file to make a check pass unless the user asks.',
     },
   );
   const refresh = async () => {
