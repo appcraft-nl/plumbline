@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildDsm, buildModuleGraph, checkGraph, checkImport, formatEdge } from '@plumbline/core';
 import { openProject } from '../src/index.js';
-import { example, tempDir, writeProjectFiles } from './helpers.js';
+import { example, expectImportParity, tempDir, writeProjectFiles } from './helpers.js';
 
 const ARCHITECTURE = `
 layers:
@@ -89,6 +89,39 @@ describe('pass-through files', () => {
     expect(dsm.cells).toContainEqual(expect.objectContaining({ from: 'src/ui', to: 'src/app', violation: 'error' }));
     expect(dsm.cells.find((c) => c.from === 'src/ui' && c.to === 'src/domain')).toBeUndefined();
     expect(dsm.stats.errors).toBe(1);
+  });
+
+  it.each([
+    { names: ['cost'], statement: "import { cost } from '../app/pricing';" },
+    { names: [], statement: "import '../app/pricing';" },
+    { names: ['*'], statement: "import * as pricing from '../app/pricing';" },
+  ])('matches an actual import through a cyclic barrel for $names', async ({ names, statement }) => {
+    const p = await project({
+      ...DOMAIN,
+      'src/app/pricing.ts': "export * from './more';",
+      'src/app/more.ts': "export { price as cost } from '../domain/pricing';\nexport * from './pricing';",
+    });
+    const actual = await expectImportParity(p, 'src/ui/Cart.tsx', 'src/app/pricing.ts', names, statement);
+    expect(actual).toHaveLength(1);
+    expect(actual[0]!.edges).toEqual([expect.objectContaining({
+      from: 'src/ui/Cart.tsx', to: 'src/domain/pricing.ts', line: 1, specifier: '../app/pricing',
+      via: ['src/app/pricing.ts', 'src/app/more.ts'], names: names[0] === 'cost' ? ['price'] : names,
+    })]);
+  });
+
+  it('translates type-only aliases while still checking every destination of a barrel', async () => {
+    const p = await project({
+      ...DOMAIN,
+      'src/domain/other.ts': 'export const other = 1;',
+      'src/app/pricing.ts': "export type { Money as Cost } from '../domain/pricing';\nexport { other } from '../domain/other';",
+    });
+    const actual = await expectImportParity(p, 'src/ui/Cart.tsx', 'src/app/pricing.ts', ['Cost'],
+      "import type { Cost } from '../app/pricing';");
+    expect(actual).toHaveLength(1);
+    expect(actual[0]!.edges).toEqual([
+      expect.objectContaining({ to: 'src/domain/pricing.ts', names: ['Money'], types: ['Money'] }),
+      expect.objectContaining({ to: 'src/domain/other.ts', names: [] }),
+    ]);
   });
 
   it('are followed when asking whether an import is allowed', async () => {

@@ -1,8 +1,8 @@
 import { extname, resolve } from 'node:path';
-import { buildModuleGraph, nameOrigin, reexported, type ModuleGraph } from './graph.js';
+import { buildModuleGraph, forwardedDestinations, type ModuleGraph } from './graph.js';
 import { containsPath, FALLBACK_DEPTH, moduleOf } from './modules.js';
 import { relativeInside } from './posix.js';
-import type { Edge, Project } from './project.js';
+import type { Project } from './project.js';
 import { checkPair, findPath, type Violation } from './rules.js';
 
 export function normalizeTarget(project: Project, target: string): string {
@@ -66,25 +66,6 @@ function architecturePaths(project: Project, path: string): string[] {
   return [moduleOf(path, project.config, FALLBACK_DEPTH, kind)];
 }
 
-/** Names a file exports that it re-exports from other files: by name, and what `export *` brings in. */
-function passedOnNames(project: Project, file: string): string[] {
-  const out = new Set<string>();
-  const seen = new Set<string>();
-  const visit = (path: string, star: boolean) => {
-    const facts = project.files.get(path);
-    if (!facts || seen.has(path)) return;
-    seen.add(path);
-    if (star) for (const name of facts.exports) out.add(name);
-    for (const e of facts.edges) {
-      for (const [as] of e.reexportAs ?? []) out.add(as);
-      if (e.reexport && !e.reexportAs && e.names?.includes('*')) visit(e.to, true);
-    }
-  };
-  visit(file, false);
-  out.delete('default');
-  return [...out];
-}
-
 /**
  * Checks a proposed dependency between existing or planned paths. A folder covers all its scanned files. `names` are
  * what the import would name; when the target file re-exports one of them, the file that defines it is checked too.
@@ -105,32 +86,17 @@ export function checkImport(project: Project, source: string, target: string, gr
       }
     }
   }
-  // Importing a pass-through file is importing what it re-exports.
-  if (project.files.get(to)?.passThrough) {
-    const ends = new Set(reexported(project, to).map(({ file }) => project.moduleOf(file)));
-    for (const a of fromPaths) for (const c of ends) if (!toPaths.includes(c)) violations.push(...checkPair(project.config, a, c, [], { through: [to] }));
-  }
-  // Importing a name a file with code of its own re-exports is importing it from the file that defines it.
+  const { destinations, advisory } = forwardedDestinations(project, to, names);
   const reexports: { name: string; file: string }[] = [];
-  const targetFile = project.files.get(to);
-  if (targetFile && !targetFile.passThrough) {
-    const ends = new Map<string, Edge[]>();
-    for (const name of names?.filter((n) => n !== '*') ?? passedOnNames(project, to)) {
-      const origin = nameOrigin(project, to, name);
-      if (!origin) continue;
-      const end = project.moduleOf(origin.file);
-      if (toPaths.includes(end)) continue;
-      const edge: Edge = { from, to: origin.file, line: 0, specifier: target, names: [origin.name], via: [to, ...origin.via.slice(1)] };
-      ends.set(end, [...(ends.get(end) ?? []), edge]);
-      if (!names && fromPaths.some((a) => a !== end && checkPair(project.config, a, end).some((v) => v.severity === 'error'))) {
-        reexports.push({ name, file: origin.file });
-      }
+  if (!advisory) {
+    const modules = new Set(destinations.map((d) => d.module));
+    for (const a of fromPaths) {
+      for (const b of modules) violations.push(...checkPair(project.config, a, b, [], { through: [to] }));
     }
-    if (names) {
-      for (const a of fromPaths) {
-        for (const [end, edges] of ends) {
-          violations.push(...checkPair(project.config, a, end, edges, { through: [to] }).map((v) => ({ ...v, edges: [] })));
-        }
+  } else {
+    for (const { file, module, names: forwardedNames } of destinations) {
+      if (fromPaths.some((a) => checkPair(project.config, a, module).some((v) => v.severity === 'error'))) {
+        for (const { imported } of forwardedNames) reexports.push({ name: imported, file });
       }
     }
   }

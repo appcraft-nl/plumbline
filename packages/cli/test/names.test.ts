@@ -9,7 +9,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildModuleGraph, checkGraph, checkImport, formatEdge } from '@plumbline/core';
 import { createServer } from '@plumbline/mcp';
 import { openProject } from '../src/index.js';
-import { bin, tempDir, writeProjectFiles } from './helpers.js';
+import { bin, expectImportParity, tempDir, writeProjectFiles } from './helpers.js';
 
 const ARCHITECTURE = `
 layers:
@@ -192,8 +192,7 @@ describe('asking whether an import is allowed', () => {
     const check = checkImport(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts', undefined, ['checkout', 'formatPrice']);
     expect(check.allowed).toBe(false);
     expect(check.violations).toEqual([expect.objectContaining({ kind: 'rule', from: 'src/ui', to: 'src/domain', edges: [] })]);
-    expect(check.violations[0]!.fix).toBe('src/ui uses `formatPrice` from src/domain/pricing.ts: call it from code in src/app that does what '
-      + 'src/ui needs, or move it to src/ui if only src/ui needs it. Ensure a good layer-boundary fit by refactoring the logic that is now inside "src/ui" towards "src/app". src/app/checkout.ts only passes it on: importing it there counts as importing src/domain.');
+    expect(check.violations[0]!.fix).toMatch(/src\/app\/checkout\.ts only passes it on: importing it there counts as importing src\/domain\.$/);
     expect(checkImport(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts', undefined, ['checkout']).allowed).toBe(true);
   });
 
@@ -203,6 +202,87 @@ describe('asking whether an import is allowed', () => {
     expect(check.allowed).toBe(true);
     expect(check.reexports).toEqual([{ name: 'formatPrice', file: 'src/domain/pricing.ts' }]);
     expect(checkImport(p, 'src/app/orders.ts', 'src/app/more.ts').reexports).toBeUndefined();
+  });
+
+  it.each([
+    { names: ['checkout'], statement: "import { checkout } from '../app/checkout';", forbidden: false },
+    { names: [], statement: "import '../app/checkout';", forbidden: false },
+    { names: ['*'], statement: "import * as app from '../app/checkout';", forbidden: false },
+    { names: ['cost', 'formatPrice', 'Money'], statement: "import { cost, formatPrice, type Money } from '../app/checkout';", forbidden: true },
+  ])('matches a rescan of a mixed facade for $names', async ({ names, statement, forbidden }) => {
+    const p = await project({
+      ...DOMAIN,
+      'src/domain/types.ts': 'export type Currency = number;',
+      'src/app/checkout.ts': "export * from './more';\n" + CHECKOUT,
+      'src/app/more.ts': "export * from './checkout';\nexport { formatPrice as cost, formatPrice } from '../domain/pricing';\nexport type { Currency as Money } from '../domain/types';\nexport const own = 1;",
+    });
+    const omitted = checkImport(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts');
+    expect(omitted.allowed).toBe(true);
+    expect(omitted.reexports).toEqual([
+      { name: 'cost', file: 'src/domain/pricing.ts' }, { name: 'formatPrice', file: 'src/domain/pricing.ts' },
+      { name: 'Money', file: 'src/domain/types.ts' },
+    ]);
+    const actual = await expectImportParity(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts', names, statement);
+    if (!forbidden) { expect(actual).toEqual([]); return; }
+    expect(actual).toHaveLength(1);
+    expect(actual[0]!.edges).toEqual([
+      expect.objectContaining({ names: ['formatPrice'], via: ['src/app/checkout.ts', 'src/app/more.ts'], line: 1 }),
+      expect.objectContaining({ names: ['Currency'], types: ['Currency'], via: ['src/app/checkout.ts', 'src/app/more.ts'], line: 1 }),
+    ]);
+    expect(checkImport(p, 'src/app/new.ts', 'src/app/checkout.ts', undefined, names).allowed).toBe(true);
+    const folder = checkImport(p, 'src', 'src/app/checkout.ts', undefined, names);
+    expect(folder.fromPaths).toEqual(['src/app', 'src/domain', 'src/ui']);
+    expect(folder.violations.filter((v) => v.to === 'src/domain').map((v) => v.from)).toEqual(['src/ui']);
+  });
+
+  it('groups distinct routes to one origin into one violation and omits default from advice', async () => {
+    const p = await project({
+      'src/domain/pricing.ts': 'export const price = 1; export default 2;',
+      'src/app/left.ts': "export { price as left } from '../domain/pricing';",
+      'src/app/right.ts': "export { price as right } from '../domain/pricing';",
+      'src/app/checkout.ts': "export { left } from './left';\nexport { right } from './right';\nexport { default } from '../domain/pricing';\n" + CHECKOUT,
+    });
+    const omitted = checkImport(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts');
+    expect(omitted.reexports).toEqual([
+      { name: 'left', file: 'src/domain/pricing.ts' }, { name: 'right', file: 'src/domain/pricing.ts' },
+    ]);
+    expect(checkImport(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts', undefined, ['default']).allowed).toBe(false);
+    const actual = await expectImportParity(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts', ['left', 'right'],
+      "import { left, right } from '../app/checkout';");
+    expect(actual).toHaveLength(1);
+    expect(actual[0]!.edges.map(({ names, via }) => ({ names, via }))).toEqual([
+      { names: ['price'], via: ['src/app/checkout.ts', 'src/app/left.ts'] },
+      { names: ['price'], via: ['src/app/checkout.ts', 'src/app/right.ts'] },
+    ]);
+    const folder = checkImport(p, 'src/ui/Cart.tsx', 'src');
+    expect(folder.toPaths).toEqual(['src/app', 'src/domain', 'src/ui']);
+    expect(folder.violations).toEqual([expect.objectContaining({ from: 'src/ui', to: 'src/domain', kind: 'rule', edges: [] })]);
+  });
+
+  it('preserves warning severity and excludes origins in the target module', async () => {
+    const p = await project({
+      'architecture.yml': ARCHITECTURE + '    severity: warn\n',
+      ...DOMAIN,
+      'src/app/local.ts': 'export const local = 1;',
+      'src/app/checkout.ts': "export { local } from './local';\nexport { formatPrice } from '../domain/pricing';\n" + CHECKOUT,
+    });
+    const actual = await expectImportParity(p, 'src/ui/Cart.tsx', 'src/app/checkout.ts', ['local', 'formatPrice'],
+      "import { local, formatPrice } from '../app/checkout';");
+    expect(actual).toEqual([expect.objectContaining({ severity: 'warn', to: 'src/domain' })]);
+    expect(checkImport(p, 'src/ui/Other.ts', 'src/app/checkout.ts').reexports).toBeUndefined();
+  });
+
+  it.each(['off', 'warn', 'error'] as const)('preserves direct cycle checks with cycles: %s', async (cycles) => {
+    const p = await project({
+      'architecture.yml': `cycles: ${cycles}\n`,
+      'src/app/checkout.ts': "import '../ui/cart';\nexport { formatPrice } from '../domain/pricing';\n" + CHECKOUT,
+      'src/ui/cart.ts': 'export const cart = 1;',
+      ...DOMAIN,
+    });
+    const check = checkImport(p, 'src/ui/cart.ts', 'src/app/checkout.ts', undefined, ['formatPrice']);
+    expect(check.allowed).toBe(cycles !== 'error');
+    expect(check.wouldCreateCycle).toEqual(['src/ui', 'src/app', 'src/ui']);
+    expect(check.violations).toEqual([]);
   });
 
   it('takes names in the MCP tool and the CLI', async () => {

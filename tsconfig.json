@@ -1,0 +1,4 @@
+{
+  // Let editors discover the test project; packages use their own build configurations.
+  "extends": "./tsconfig.test.json"
+}

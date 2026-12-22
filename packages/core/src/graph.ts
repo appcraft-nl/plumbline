@@ -29,12 +29,9 @@ export function buildModuleGraph(project: Project): ModuleGraph {
     for (const e of f.edges) {
       const to = project.moduleOf(e.to);
       if (to !== f.module) add(deps, f.module, to, e);
-      const ends = project.files.get(e.to)?.passThrough
-        ? reexported(project, e.to).map(({ file, via }) => ({ ...e, to: file, via: [e.to, ...via] }))
-        : namesReexported(project, e);
-      for (const edge of ends) {
+      for (const edge of forwardedEdges(project, e)) {
         const end = project.moduleOf(edge.to);
-        if (end !== f.module && end !== to) add(forwarded, f.module, end, edge);
+        if (end !== f.module) add(forwarded, f.module, end, edge);
       }
     }
   }
@@ -106,22 +103,80 @@ export function nameOrigin(project: { files: ReadonlyMap<string, FileFacts> }, f
   return follow(file, name, []);
 }
 
-/** An import's names that its file re-exports from elsewhere, as edges to the files that define them (with `via`). */
-function namesReexported(project: Project, edge: Edge): Edge[] {
-  const out = new Map<string, Edge>();
-  for (const name of edge.names ?? []) {
-    if (name === '*') continue;
-    const origin = nameOrigin(project, edge.to, name);
-    if (!origin) continue;
-    const key = [origin.file, ...origin.via].join('\0');
-    const types = edge.types?.includes(name) ? [origin.name] : [];
-    const known = out.get(key);
-    if (known) {
-      known.names = [...known.names!, origin.name];
-      if (types.length) known.types = [...(known.types ?? []), ...types];
-    } else out.set(key, { ...edge, to: origin.file, names: [origin.name], via: origin.via, types });
+/** Names a file passes on, including those brought in by `export *`, in discovery order. */
+function passedOnNames(project: Project, file: string): string[] {
+  const out = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (path: string, star: boolean) => {
+    const facts = project.files.get(path);
+    if (!facts || seen.has(path)) return;
+    seen.add(path);
+    if (star) for (const name of facts.exports) out.add(name);
+    for (const e of facts.edges) {
+      for (const [as] of e.reexportAs ?? []) out.add(as);
+      if (e.reexport && !e.reexportAs && e.names?.includes('*')) visit(e.to, true);
+    }
+  };
+  visit(file, false);
+  out.delete('default');
+  return [...out];
+}
+
+interface ForwardedDestination {
+  file: string;
+  module: string;
+  via: string[];
+  names: { imported: string; origin: string }[];
+}
+
+/**
+ * Where an import leads through re-exports, excluding the target's own module. A pass-through file forwards every
+ * import to all its destinations; a mixed file forwards only named imports. Omitted names discover advisory candidates.
+ */
+export function forwardedDestinations(project: Project, target: string, names?: readonly string[]): {
+  destinations: ForwardedDestination[];
+  advisory: boolean;
+} {
+  const targetModule = project.moduleOf(target);
+  const passThrough = project.files.get(target)?.passThrough;
+  const advisory = names === undefined && !passThrough;
+  const imported = names ?? (advisory ? passedOnNames(project, target) : []);
+  const origins = [...new Set(imported)].flatMap((name) => {
+    const origin = name === '*' ? undefined : nameOrigin(project, target, name);
+    return origin ? [{ ...origin, imported: name }] : [];
+  });
+  const destinations = passThrough
+    ? reexported(project, target).map(({ file, via }) => ({
+        file, via: [target, ...via],
+        names: origins.filter((o) => o.file === file).map((o) => ({ imported: o.imported, origin: o.name }))
+          .concat(imported.includes('*') ? [{ imported: '*', origin: '*' }] : []),
+      }))
+    : origins.map(({ file, via, name, imported }) => ({ file, via, names: [{ imported, origin: name }] }));
+  return {
+    advisory,
+    destinations: destinations.map((d) => ({ ...d, module: project.moduleOf(d.file) })).filter((d) => d.module !== targetModule),
+  };
+}
+
+/** Group each import's destinations by defining file and forwarding route, retaining its statement identity. */
+function forwardedEdges(project: Project, edge: Edge): Edge[] {
+  const groups = new Map<string, ForwardedDestination>();
+  for (const destination of forwardedDestinations(project, edge.to, edge.names ?? []).destinations) {
+    const key = [destination.file, ...destination.via].join('\0');
+    const known = groups.get(key);
+    if (known) known.names.push(...destination.names);
+    else groups.set(key, destination);
   }
-  return [...out.values()].map(({ reexportAs: _, forwardedAs: __, types, ...e }) => (types?.length ? { ...e, types } : e));
+  return [...groups.values()].map(({ file, via, names }) => {
+    const typeOnly = new Map<string, boolean>();
+    for (const { imported, origin } of names) {
+      typeOnly.set(origin, (typeOnly.get(origin) ?? true) && (edge.types?.includes(imported) ?? false));
+    }
+    const resolved = [...typeOnly.keys()];
+    const types = resolved.filter((name) => typeOnly.get(name));
+    const { reexportAs: _, forwardedAs: __, names: ___, types: ____, ...statement } = edge;
+    return { ...statement, to: file, via, ...(edge.names ? { names: resolved } : {}), ...(types.length ? { types } : {}) };
+  });
 }
 
 /** Cell weight: number of distinct import statements from the row module into the column module. */

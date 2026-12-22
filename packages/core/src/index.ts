@@ -5,7 +5,8 @@ export * from './modules.js';
 export * from './parser.js';
 export * from './parse-cache.js';
 export * from './project.js';
-export * from './graph.js';
+export { buildModuleGraph, reexported, nameOrigin, weight, stronglyConnected, findCycles, orderModules, orderPaths, cycleBreaks,
+  type ModuleGraph, type NameOrigin } from './graph.js';
 export * from './rules.js';
 export * from './signals.js';
 export * from './fix-choice.js';
